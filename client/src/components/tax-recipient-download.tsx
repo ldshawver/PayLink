@@ -1,150 +1,195 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
-import { fill2026NecCopyB } from "@/lib/fill-1099-nec";
-import type { RecipientTaxForm } from "@/lib/tax-recipient-copy";
+
+const TEMPLATE = new URL("../assets/irs-1099-nec-2026.pdf", import.meta.url).href;
+const ALL = "all-contractors";
+
+interface Contractor { id: string; firstName: string; lastName: string }
+interface PreparedForm {
+  name: string;
+  payroll: string;
+  invoices: string;
+  compensation: string;
+  unverified: string;
+  fields?: Record<string, string | null>;
+  pending?: boolean;
+}
+
+function downloadFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function csvCell(value: string) {
+  const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
 
 export function TaxRecipientDownload({ companyId, contractors }: {
-  companyId: string;
-  contractors: { id: string; firstName: string; lastName: string }[];
+  companyId: string; contractors: Contractor[];
 }) {
-  const [kind, setKind] = useState<RecipientTaxForm>("1099-NEC");
-  const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [necError, setNecError] = useState("");
-  const [fillingNec, setFillingNec] = useState(false);
   const [contractorId, setContractorId] = useState("");
-  const [prepared, setPrepared] = useState<{
-    fields: Record<string, string | null>; payroll: string; invoices: string; pending: boolean;
-  } | null>(null);
+  const [period, setPeriod] = useState("annual");
+  const [prepared, setPrepared] = useState<PreparedForm[]>([]);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [w2Error, setW2Error] = useState("");
+  const annual = period === "annual";
+  const exportable = annual ? prepared.filter(row => row.fields && !row.pending) : prepared;
 
-  async function prepareNec() {
-    if (!companyId || !contractorId || fillingNec) return;
-    setFillingNec(true);
-    setNecError("");
-    setPrepared(null);
-    try {
-      const result = await apiRequest("POST", "/api/tax-wizard/1099-nec/prepare", { companyId, workerId: contractorId, year: 2026 });
-      setPrepared(await result.json());
-    } catch (failure) {
-      setNecError(failure instanceof Error ? failure.message : "Unable to load verified payment records.");
-    } finally {
-      setFillingNec(false);
-    }
+  function clearPreview() {
+    setPrepared([]);
+    setIssues([]);
+    setReviewed(false);
   }
 
-  async function fillNec(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (fillingNec || !prepared || prepared.pending) return;
-    setNecError("");
-    const input = new FormData(event.currentTarget);
-    const template = input.get("template");
-    if (!(template instanceof File) || !template.size || template.size > 10 * 1024 * 1024) {
-      setNecError("Choose the original IRS PDF under 10 MB.");
-      return;
-    }
-    setFillingNec(true);
+  async function prepare() {
+    if (!companyId || !contractorId || busy) return;
+    const selected = contractorId === ALL ? contractors : contractors.filter(worker => worker.id === contractorId);
+    if (!selected.length) return;
+    clearPreview();
+    setBusy(true);
+    const rows: PreparedForm[] = [];
+    const skipped: string[] = [];
     try {
-      for (const [index, value] of Object.entries(prepared.fields)) {
-        if (value) input.set(`field-${index}`, value);
+      for (const worker of selected) {
+        const name = [worker.firstName, worker.lastName].join(" ");
+        try {
+          const response = await apiRequest("POST", "/api/tax-wizard/1099-nec/prepare", {
+            companyId, workerId: worker.id, year: 2026, ...(annual ? {} : { quarter: Number(period) }),
+          });
+          const row = await response.json() as PreparedForm;
+          rows.push({
+            ...row, name,
+            compensation: row.compensation ?? row.fields?.[18] ?? "0",
+            unverified: row.unverified ?? "0",
+          });
+          if (annual && row.pending) skipped.push(`${name}: review unverified payroll before issuing.`);
+        } catch (failure) {
+          skipped.push(`${name}: ${failure instanceof Error ? failure.message : "Could not load records."}`);
+        }
       }
-      const pdf = await fill2026NecCopyB(await template.arrayBuffer(), input);
-      const url = URL.createObjectURL(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "2026-1099-NEC-Copy-B.pdf";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    } catch (failure) {
-      setNecError(failure instanceof Error ? failure.message : "Unable to prepare the recipient copy.");
+      setPrepared(rows);
+      setIssues(skipped);
     } finally {
-      setFillingNec(false);
+      setBusy(false);
     }
   }
 
-  async function download() {
-    if (!file || busy) return;
-    setError("");
+  async function download(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!exportable.length || busy || (annual && !reviewed)) return;
     setBusy(true);
     try {
-      if (file.size > 10 * 1024 * 1024) throw new Error("Choose a PDF under 10 MB.");
-      const { extractTaxCopyB } = await import("@/lib/tax-recipient-copy");
-      const bytes = await extractTaxCopyB(await file.arrayBuffer(), kind);
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${kind}-recipient-copy-b.pdf`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      if (!annual) {
+        const rows = [
+          ["Contractor", "Quarter", "Confirmed payroll", "Reportable invoice payments", "Confirmed compensation", "Unverified payroll"],
+          ...prepared.map(row => [row.name, `2026 Q${period}`, row.payroll, row.invoices, row.compensation, row.unverified]),
+        ];
+        downloadFile(new Blob([rows.map(row => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }),
+          `2026-Q${period}-contractor-compensation.csv`);
+        return;
+      }
+      const template = await fetch(TEMPLATE);
+      if (!template.ok) throw new Error("Could not load the IRS template. Try again.");
+      const bytes = await template.arrayBuffer();
+      const [{ fill2026NecCopyB }, { PDFDocument }] = await Promise.all([import("@/lib/fill-1099-nec"), import("pdf-lib")]);
+      const bundle = await PDFDocument.create();
+      for (const row of exportable) {
+        if (!row.fields) throw new Error("A recipient record is missing. Reload the preview.");
+        const input = new FormData();
+        input.set("reviewed", "on");
+        for (const [index, value] of Object.entries(row.fields)) if (value) input.set(`field-${index}`, value);
+        const pdf = await PDFDocument.load(await fill2026NecCopyB(bytes, input));
+        const [page] = await bundle.copyPages(pdf, [0]);
+        bundle.addPage(page);
+      }
+      downloadFile(new Blob([new Uint8Array(await bundle.save())], { type: "application/pdf" }),
+        exportable.length === 1 ? "2026-1099-NEC-Copy-B.pdf" : "2026-1099-NEC-Copy-B-admin-bundle.pdf");
     } catch (failure) {
-      setError(failure instanceof Error && /^(Upload|Copy B|Use only|Could not identify|Choose)/.test(failure.message)
-        ? failure.message : "Could not read the IRS PDF. Choose an editable original with Copy B completed.");
+      setIssues([failure instanceof Error ? failure.message : "Unable to prepare the download."]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadW2() {
+    if (!file || busy) return;
+    setW2Error("");
+    setBusy(true);
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error("Choose a W-2 PDF under 10 MB.");
+      const { extractTaxCopyB } = await import("@/lib/tax-recipient-copy");
+      const bytes = await extractTaxCopyB(await file.arrayBuffer(), "W-2");
+      downloadFile(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), "W-2-recipient-copy-b.pdf");
+    } catch {
+      setW2Error("Use an editable IRS W-2 PDF with the top Copy B completed and the bottom form empty.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="space-y-3 rounded-lg border p-4" aria-labelledby="recipient-tax-download-title">
-      <h3 id="recipient-tax-download-title" className="font-medium">Download a reviewed recipient copy</h3>
+    <section className="space-y-3 rounded-lg border p-4" aria-label="Tax form downloads">
       <details className="rounded border p-3">
-        <summary className="cursor-pointer font-medium">Fill a 2026 Form 1099-NEC</summary>
-        <form className="mt-3 space-y-3" autoComplete="off" onSubmit={fillNec}>
-          <p className="text-sm text-muted-foreground">
-            Select the payer in the Tax Wizard and choose a contractor. MyPayLink loads the saved tax profile and confirmed 2026 payments.
-          </p>
-          <a className="text-sm underline" href="https://www.irs.gov/pub/irs-pdf/f1099nec.pdf" target="_blank" rel="noreferrer">
-            Open IRS Form 1099-NEC template
-          </a>
-          <label className="block text-sm">Original IRS PDF
-            <input className="block" name="template" type="file" accept="application/pdf,.pdf" required data-testid="input-nec-template" />
+        <summary className="cursor-pointer font-medium">2026 Form 1099-NEC and quarterly compensation</summary>
+        <form className="mt-3 space-y-3" onSubmit={download}>
+          {!companyId && <p className="text-sm text-muted-foreground">Select the payer company in the Tax Wizard.</p>}
+          <label className="grid gap-1 text-sm">Period
+            <select className="rounded border bg-background p-2" value={period} disabled={busy}
+              onChange={event => { setPeriod(event.target.value); clearPreview(); }} data-testid="select-nec-period">
+              <option value="annual">Annual · Copy B PDF</option>
+              {[1, 2, 3, 4].map(quarter => <option key={quarter} value={quarter}>Q{quarter} · Compensation CSV</option>)}
+            </select>
           </label>
           <label className="grid gap-1 text-sm">Contractor
-            <select value={contractorId} disabled={fillingNec} data-testid="select-nec-contractor"
-              onChange={event => { setContractorId(event.target.value); setPrepared(null); setNecError(""); }}>
+            <select className="rounded border bg-background p-2" value={contractorId} disabled={busy || !companyId}
+              onChange={event => { setContractorId(event.target.value); clearPreview(); }} data-testid="select-nec-contractor">
               <option value="">Select a contractor</option>
+              <option value={ALL}>All contractors</option>
               {contractors.map(worker => <option key={worker.id} value={worker.id}>{worker.firstName} {worker.lastName}</option>)}
             </select>
           </label>
-          <Button type="button" variant="outline" onClick={prepareNec} disabled={!companyId || !contractorId || fillingNec} data-testid="button-prepare-nec">
-            Load 2026 form data
+          <Button type="button" variant="outline" onClick={prepare} disabled={!companyId || !contractorId || busy} data-testid="button-prepare-nec">
+            {busy ? "Working…" : "Load preview"}
           </Button>
-          {prepared && <div className="space-y-1 text-sm" key={contractorId}>
-            <p>{prepared.fields[0]} · {prepared.fields[10]}</p>
-            <p>Recipient address: {[11, 12, 13, 14, 16].map(index => prepared.fields[index]).filter(Boolean).join(", ")}</p>
-            <p>Recipient TIN ending in {prepared.fields[9]?.slice(-4)}</p>
-            <p>Confirmed payroll: ${prepared.payroll} · Reportable invoice payments: ${prepared.invoices}</p>
-            <p>Box 1a: ${prepared.fields[18]}</p>
-            {prepared.pending && <p role="alert">Review unverified payroll before downloading a recipient form.</p>}
-            <label className="block"><input name="reviewed" type="checkbox" required /> I verified the saved tax details against the W-9 and reconciled these amounts.</label>
-          </div>}
-          <Button type="submit" disabled={fillingNec || !prepared || prepared.pending} data-testid="button-fill-nec-copy-b">
-            {fillingNec ? "Preparing…" : "Fill and download 2026 Copy B"}
+          {prepared.length > 0 && <ul className="space-y-1 text-sm" data-testid="list-nec-preview">
+            {prepared.map((row, index) => <li key={index}>
+              {row.name} · ${row.compensation} confirmed. Payroll ${row.payroll}, invoices ${row.invoices}.
+              {!annual && ` Unverified payroll: $${row.unverified}.`}
+            </li>)}
+          </ul>}
+          {issues.length > 0 && <ul className="space-y-1 text-sm text-destructive" role="alert">
+            {issues.map((issue, index) => <li key={index}>{issue}</li>)}
+          </ul>}
+          {annual && exportable.length > 0 && <label className="block text-sm">
+            <input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
+            {" "}I verified the tax profiles and reconciled these amounts.
+            {issues.length > 0 && " The download excludes the contractors flagged above."}
+            {exportable.length > 1 && " The combined PDF contains multiple recipients and is for administrator use only."}
+          </label>}
+          <Button type="submit" disabled={busy || !exportable.length || (annual && !reviewed)}
+            data-testid="button-fill-nec-copy-b">
+            {annual ? "Download Copy B PDF" : "Export quarterly CSV"}
           </Button>
-          {necError && <p className="text-sm text-destructive" role="alert">{necError}</p>}
         </form>
       </details>
-      <p className="text-sm text-muted-foreground">
-        Fill in and verify Copy B on the official editable IRS PDF first. Your document stays in this browser.
-      </p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">Form
-          <select className="rounded border bg-background p-2" data-testid="select-recipient-tax-form" value={kind}
-            onChange={(event) => { setKind(event.target.value === "W-2" ? "W-2" : "1099-NEC"); setError(""); }}>
-            <option value="1099-NEC">1099-NEC</option>
-            <option value="W-2">W-2</option>
-          </select>
+      <details className="rounded border p-3">
+        <summary className="cursor-pointer font-medium">Download Copy B from a completed W-2</summary>
+        <label className="mt-3 block text-sm">Completed W-2 PDF
+          <input className="block" type="file" accept="application/pdf,.pdf" data-testid="input-recipient-tax-pdf"
+            onChange={event => { setFile(event.target.files?.[0] ?? null); setW2Error(""); }} />
         </label>
-        <label className="grid gap-1 text-sm">Completed IRS PDF
-          <input type="file" accept="application/pdf,.pdf" data-testid="input-recipient-tax-pdf"
-            onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(""); }} />
-        </label>
-        <Button type="button" onClick={download} disabled={!file || busy} data-testid="button-download-tax-copy-b">
-          {busy ? "Preparing…" : "Download Copy B"}
-        </Button>
-      </div>
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        <Button type="button" onClick={downloadW2} disabled={!file || busy} data-testid="button-download-tax-copy-b">Download W-2 Copy B</Button>
+        {w2Error && <p className="text-sm text-destructive" role="alert">{w2Error}</p>}
+      </details>
     </section>
   );
 }
