@@ -24858,6 +24858,78 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (err) { res.status(500).json({ message: "Failed to fetch tax filing snapshots" }); }
   });
 
+  app.post("/api/tax-wizard/1099-nec/prepare", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
+    try {
+      const { companyId, workerId, year } = req.body ?? {};
+      if (typeof companyId !== "string" || typeof workerId !== "string" || year !== 2026) {
+        return res.status(400).json({ message: "Select a payer, contractor, and tax year 2026." });
+      }
+      const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
+      if (!scope) return;
+      if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
+      const company = await storage.getCompany(companyId);
+      const worker = await storage.getWorker(workerId);
+      if (!company || !worker || worker.companyId !== companyId || worker.workerType !== "contractor") {
+        return res.status(404).json({ message: "Contractor not found for this payer." });
+      }
+      if (!(await storage.contractorHasCurrentW9(companyId, workerId))) {
+        return res.status(409).json({ message: "A W-9 must be on file for this contractor." });
+      }
+      const start = `${year}-01-01`;
+      const end = `${year + 1}-01-01`;
+      const totals = firstRow<{ payroll: string; invoices: string; withholding: string; compensation: string; pending: boolean }>(await db.execute(sql`
+        WITH payroll_items_for_year AS (
+          SELECT i.id, i.gross_pay,
+                 (r.pay_date IS NOT NULL AND (r.status = 'paid' OR (
+                    r.status = 'approved' AND r.ach_status = 'settled' AND r.ach_settled_at IS NOT NULL
+                    AND i.payment_method IN ('ach', 'direct_deposit')
+                 ))) IS TRUE AS confirmed
+          FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id
+          WHERE r.company_id = ${companyId} AND i.worker_id = ${workerId}
+            AND COALESCE(r.pay_date, r.period_end) >= ${start}::date
+            AND COALESCE(r.pay_date, r.period_end) < ${end}::date
+            AND r.status IN ('approved','processed','paid')
+            AND r.voided_at IS NULL AND r.reversed_at IS NULL
+        ), payroll_total AS (
+          SELECT COALESCE(sum(gross_pay) FILTER (WHERE confirmed), 0) AS amount,
+                 COALESCE(bool_or(NOT confirmed AND gross_pay <> 0), false) AS pending
+          FROM payroll_items_for_year
+        ), invoice_total AS (
+          SELECT COALESCE(sum(p.amount), 0) AS amount
+          FROM contractor_payments p JOIN contractor_invoices i ON i.id = p.invoice_id
+          WHERE p.company_id = ${companyId} AND p.contractor_id = ${workerId}
+            AND i.company_id = ${companyId} AND i.contractor_id = ${workerId}
+            AND i.is_1099_reportable = TRUE AND p.status = 'completed' AND p.voided_at IS NULL
+            AND p.paid_at >= ${start}::date AND p.paid_at < ${end}::date
+        )
+        SELECT payroll_total.amount::text AS payroll, invoice_total.amount::text AS invoices,
+               (payroll_total.amount + invoice_total.amount)::text AS compensation, payroll_total.pending,
+               COALESCE((SELECT sum(t.amount) FROM payroll_item_taxes t
+                 JOIN payroll_items_for_year p ON p.id = t.payroll_item_id AND p.confirmed
+                 WHERE t.tax_code = 'fed_income_tax' AND t.is_employer_paid IS NOT TRUE), 0)::text AS withholding
+        FROM payroll_total CROSS JOIN invoice_total
+      `));
+      if (!totals || Number(totals.compensation) <= 0) {
+        return res.status(409).json({ message: "No confirmed 2026 contractor payments were found. Reconcile approved payroll or record the issued payments first." });
+      }
+      const fields: Record<number, string | null | undefined> = {
+        0: company.legalName || company.name, 1: company.address, 3: company.city, 4: company.phone,
+        5: company.state, 7: company.zip, 8: company.ein,
+        9: worker.ssn, 10: [worker.firstName, worker.middleName, worker.lastName].filter(Boolean).join(" "),
+        11: worker.address, 12: worker.address2, 13: worker.city, 14: worker.state,
+        16: worker.zip, 18: Number(totals.compensation).toFixed(2), 24: Number(totals.withholding).toFixed(2),
+      };
+      const missing = Object.entries(fields).filter(([key, value]) => key !== "12" && !value?.trim());
+      if (missing.length) {
+        return res.status(409).json({ message: "Complete the payer and contractor tax profile before generating Copy B." });
+      }
+      res.set("Cache-Control", "no-store");
+      res.json({ fields, payroll: totals.payroll, invoices: totals.invoices, pending: totals.pending });
+    } catch {
+      res.status(500).json({ message: "Unable to prepare the contractor’s tax form." });
+    }
+  });
+
   app.post("/api/tax-wizard/calculate", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const { companyId, taxYear, taxPeriod, formType, legalEntityId } = req.body;

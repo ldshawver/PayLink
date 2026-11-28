@@ -4215,7 +4215,7 @@ function TaxWizardTab() {
 
   return (
     <div className="space-y-6" data-testid="tax-wizard">
-      <TaxRecipientDownload />
+      <TaxRecipientDownload key={selectedCompanyId} companyId={selectedCompanyId} contractors={contractors} />
       <div className="flex items-center gap-2 flex-wrap">
         {TAX_WIZARD_STEPS.map((step, idx) => {
           const StepIcon = step.icon;
