@@ -8,6 +8,20 @@ import bcrypt from "bcrypt";
 import multer from "multer";
 import { sendScheduleEmailNotification, sendScheduleSmsNotification, normalizePhone, sendGenericNotificationEmail } from "./notifications";
 import { createEmailVerification, getLiveVerificationByToken, consumeEmailVerification } from "./email-verification";
+import { completeChat, readAiEndpoint } from "./ai-client";
+import { resolveAiAvailability, setCompanyAiEnabled, setPlatformAiEnabled } from "./ai-controls";
+import {
+  FORGOT_PASSWORD_MESSAGE,
+  chooseResetUser,
+  consumePasswordReset,
+  createPasswordReset,
+  findResetUsers,
+  getLivePasswordReset,
+  passwordMeetsPolicy,
+  resetIdentifierLimit,
+  revokeUserSessions,
+  setPasswordByPlatformAdmin,
+} from "./password-reset";
 import { TWILIO_SMS_URLS, registerTwilioSmsWebhookRoutes } from "./twilio-sms-webhooks";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -16,6 +30,16 @@ import { execSync } from "child_process";
 import { checkTenantGate } from "./tenant-enforcement";
 import { GRACE_SUBSCRIPTION_STATUSES, TRIAL_SUBSCRIPTION_STATUSES, isKnownSubscriptionStatus, normalizeSubscriptionStatus } from "./subscription-status";
 import { createRateLimiter, requireCsrfToken } from "./security-middleware";
+import {
+  clearSessionCookie,
+  clientIp,
+  grantAuthenticatedSession,
+  grantPendingMfaSession,
+  loginLockout,
+  passwordsMatch,
+  resolveSessionIdleMinutes,
+  singleSessionPerUserEnabled,
+} from "./session-security";
 import { withTenantContext, invalidateTenantCache, invalidateUserCompanyCache, assertUserCanAccessCompany, getTenantIdForCompany, mirrorTenantStatusFromCompany, mapSubscriptionStatusToTenantStatus } from "./tenant-context";
 import { applyTenantPatch } from "./tenant-status-admin";
 import { applyGateOverride } from "./tenant-gate-override";
@@ -623,6 +647,21 @@ const loginRateLimit = createRateLimiter("auth-login", {
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: "Too many login attempts. Please wait 15 minutes and try again.",
+});
+const forgotPasswordRateLimit = createRateLimiter("auth-forgot-password", {
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: "Too many reset requests. Please try again later.",
+});
+const resetPasswordRateLimit = createRateLimiter("auth-reset-password", {
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many reset attempts. Please try again later.",
+});
+const platformPasswordRateLimit = createRateLimiter("platform-password", {
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  message: "Too many password changes. Please try again later.",
 });
 const trialSignupRateLimit = createRateLimiter("trial-signup", {
   windowMs: 60 * 60 * 1000,
@@ -2308,20 +2347,56 @@ export async function registerRoutes(
   app.use("/api/marketplace", requireAuth, marketplaceGate);
   app.use("/api/shift-offers", requireAuth, marketplaceGate);
 
+  async function bindActiveSessionIfEnabled(userId: string, sessionId: string): Promise<void> {
+    if (!singleSessionPerUserEnabled()) return;
+    await db.execute(sql`UPDATE users SET active_session_id = ${sessionId} WHERE id = ${userId}`);
+  }
+
+  function sessionBinder(): ((userId: string, sessionId: string) => Promise<void>) | undefined {
+    return singleSessionPerUserEnabled() ? bindActiveSessionIfEnabled : undefined;
+  }
+
+  function rejectIfLoginLocked(res: Response, account: string, ip: string): boolean {
+    if (!loginLockout.inspect(account, ip).locked) return false;
+    loginLockout.recordFailure(account, ip);
+    const decision = loginLockout.inspect(account, ip);
+    res.setHeader("Retry-After", String(decision.retryAfterSeconds));
+    console.warn(`[auth] login locked scope=${decision.scope}`);
+    res.status(429).json({ message: "Too many login attempts. Please wait and try again." });
+    return true;
+  }
+
+  app.get("/api/auth/session-policy", (_req, res) => {
+    res.json({
+      idleMinutes: resolveSessionIdleMinutes(),
+      singleSessionPerUser: singleSessionPerUserEnabled(),
+    });
+  });
+
+  // Authenticated. The idle middleware has already rolled lastActivityAt or
+  // rejected an expired session before this handler runs.
+  app.post("/api/auth/session/touch", requireAuth, (req, res) => {
+    if (!req.session?.userId && !req.session?.pendingMfaUserId) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    res.json({ ok: true });
+  });
+
   app.post("/api/auth/login", loginRateLimit, async (req, res) => {
     try {
       const { username, password } = req.body;
       if (!username || !password) {
         return res.status(400).json({ message: "Username and password are required" });
       }
+      const ip = clientIp(req);
+      if (rejectIfLoginLocked(res, username, ip)) return;
       const user = await storage.getUserByUsername(username);
-      if (!user) {
+      const valid = await passwordsMatch(password, user?.password);
+      if (!user || !valid) {
+        loginLockout.recordFailure(username, ip);
         return res.status(401).json({ message: "Invalid username or password" });
       }
-      const valid = await bcrypt.compare(password, user.password);
-      if (!valid) {
-        return res.status(401).json({ message: "Invalid username or password" });
-      }
+      loginLockout.recordSuccess(username);
       if (user.isActive === false) {
         return res.status(403).json({ message: "Account is disabled. Contact your administrator." });
       }
@@ -2351,33 +2426,27 @@ export async function registerRoutes(
       // limited session so the user can reach the MFA settings page to enroll.
       // The mfaEnrollmentRequired flag is returned so the UI can redirect them.
       if (mfaRow?.mfa_enforced_at && !mfaRow?.mfa_enabled) {
-        req.session.userId = user.id;
-        req.session.username = user.username;
-        req.session.mfaEnrollmentRequired = true;
-        return req.session.save((err: Error | null) => {
-          if (err) {
-            console.error("Session save error (mfa-enroll):", err);
-            return res.status(500).json({ message: "Login failed" });
-          }
-          res.json({
-            id: user.id, username: user.username, role: user.role,
-            companyId: user.companyId, workerId: user.workerId, worker: null,
-            mfaEnrollmentRequired: true,
-            message: "MFA enrollment required. You will be redirected to set up two-factor authentication.",
-          });
+        await grantAuthenticatedSession(req, {
+          userId: user.id,
+          username: user.username,
+          mfaEnrollmentRequired: true,
+        }, sessionBinder());
+        return res.json({
+          id: user.id, username: user.username, role: user.role,
+          companyId: user.companyId, workerId: user.workerId, worker: null,
+          mfaEnrollmentRequired: true,
+          message: "MFA enrollment required. You will be redirected to set up two-factor authentication.",
         });
       }
 
-      // If MFA is enrolled, do NOT create a full session yet — require a code
+      // If MFA is enrolled, do NOT create a full session yet — require a code.
+      // The session id is still rotated so the pending challenge is not fixed
+      // to a cookie the browser already held.
       if (mfaRow?.mfa_enabled) {
-        // Bind the challenge to this browser session so login-verify cannot be
-        // called without a prior successful password check
-        req.session.pendingMfaUserId = user.id;
+        await grantPendingMfaSession(req, user.id);
         return res.status(202).json({ mfaRequired: true, userId: user.id });
       }
 
-      req.session.userId = user.id;
-      req.session.username = user.username;
       // PR 1: record last sign-in (additive column; best-effort, never blocks login).
       db.execute(sql`UPDATE users SET last_login_at = NOW() WHERE id = ${user.id}`).catch(() => {});
       let workerInfo = null;
@@ -2385,13 +2454,8 @@ export async function registerRoutes(
         const w = await storage.getWorker(user.workerId);
         if (w) workerInfo = { id: w.id, firstName: w.firstName, lastName: w.lastName, companyId: w.companyId };
       }
-      req.session.save((err: Error | null) => {
-        if (err) {
-          console.error("Session save error (login):", err);
-          return res.status(500).json({ message: "Login failed" });
-        }
-        res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
-      });
+      await grantAuthenticatedSession(req, { userId: user.id, username: user.username }, sessionBinder());
+      res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Login failed" });
@@ -2409,6 +2473,9 @@ export async function registerRoutes(
       if (!userId || !token) {
         return res.status(400).json({ message: "userId and token are required" });
       }
+      const ip = clientIp(req);
+      const mfaAccount = `mfa:${userId}`;
+      if (rejectIfLoginLocked(res, mfaAccount, ip)) return;
 
       // Reject if there is no password-validated pending challenge bound to this session
       if (!req.session.pendingMfaUserId || req.session.pendingMfaUserId !== userId) {
@@ -2430,66 +2497,97 @@ export async function registerRoutes(
         return res.status(500).json({ message: "MFA configuration error. Please contact support." });
       }
       if (!verifyTOTP(plainSecret, token)) {
+        loginLockout.recordFailure(mfaAccount, ip);
         return res.status(401).json({ message: "Invalid or expired authentication code" });
       }
+      loginLockout.recordSuccess(mfaAccount);
 
-      // Code verified — consume the pending challenge and grant a full session
-      delete req.session.pendingMfaUserId;
-      req.session.userId = user.id;
-      req.session.username = user.username;
-      // PR 1: record last sign-in (additive column; best-effort, never blocks login).
+      // Code verified — rotate again and grant a full session. regenerate
+      // drops the pending MFA marker that lived on the pre-rotation session.
       db.execute(sql`UPDATE users SET last_login_at = NOW() WHERE id = ${user.id}`).catch(() => {});
       let workerInfo = null;
       if (user.workerId) {
         const w = await storage.getWorker(user.workerId);
         if (w) workerInfo = { id: w.id, firstName: w.firstName, lastName: w.lastName, companyId: w.companyId };
       }
-      req.session.save((err: Error | null) => {
-        if (err) {
-          console.error("Session save error (mfa-verify):", err);
-          return res.status(500).json({ message: "MFA verification failed" });
-        }
-        res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
-      });
+      await grantAuthenticatedSession(req, { userId: user.id, username: user.username }, sessionBinder());
+      res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
     } catch (e) {
       console.error("[MFA login-verify]", e);
       res.status(500).json({ message: "MFA verification failed" });
     }
   });
 
-  app.post("/api/auth/recover", async (req, res) => {
+  // Deprecated. The old shared recovery secret could reset any account.
+  // Password resets are now the emailed single-use token below, with a
+  // platform-admin-only fallback at POST /api/platform/users/:userId/set-password.
+  app.post("/api/auth/recover", (_req, res) => {
+    res.status(410).json({
+      message: "Shared recovery tokens are disabled. Use Forgot password on the sign-in page, or ask a platform administrator to send a reset link.",
+    });
+  });
+
+  app.post("/api/auth/forgot-password", forgotPasswordRateLimit, async (req, res) => {
     try {
-      const { username, recoveryToken, newPassword } = req.body;
-      if (!username || !recoveryToken || !newPassword) {
-        return res.status(400).json({ message: "Username, recovery token, and new password are required" });
+      const identifier = typeof req.body?.identifier === "string" ? req.body.identifier.trim() : "";
+      if (!identifier || identifier.length > 200) {
+        return res.status(400).json({ message: "Username or email is required" });
       }
-      const envToken = process.env.RECOVERY_TOKEN;
-      if (!envToken) {
-        return res.status(503).json({ message: "Recovery is not enabled on this server. Set the RECOVERY_TOKEN environment variable to enable it." });
+      if (resetIdentifierLimit.allowed(identifier)) {
+        const user = chooseResetUser(await findResetUsers(identifier), identifier);
+        if (user?.email) {
+          const { rawToken } = await createPasswordReset(user.id);
+          const actionUrl = `${getAppBaseUrl(req)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+          const recipientName = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username;
+          const sent = await sendGenericNotificationEmail({
+            recipientName,
+            email: user.email,
+            title: "Reset your PayLink password",
+            body: "We received a request to reset your password. The link expires in one hour and works once. If you did not ask for this, you can ignore this email.",
+            actionUrl,
+          });
+          if (!sent.sent) console.error("[password-reset] reset email was not sent");
+        }
       }
-      if (recoveryToken !== envToken) {
-        return res.status(401).json({ message: "Invalid recovery token" });
-      }
-      if (newPassword.length < 6) {
-        return res.status(400).json({ message: "New password must be at least 6 characters" });
-      }
-      const user = await storage.getUserByUsername(username);
-      if (!user) {
-        return res.status(404).json({ message: "User not found" });
-      }
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      await storage.updateUser(user.id, { password: hashedPassword });
-      res.json({ message: "Password reset successfully. You can now sign in with your new password." });
+      res.json({ message: FORGOT_PASSWORD_MESSAGE });
     } catch (error) {
-      console.error(error);
-      res.status(500).json({ message: "Recovery failed" });
+      console.error("[password-reset] request failed:", safeErrorMessage(error, "failed"));
+      res.json({ message: FORGOT_PASSWORD_MESSAGE });
+    }
+  });
+
+  app.post("/api/auth/reset-password", resetPasswordRateLimit, async (req, res) => {
+    try {
+      const token = typeof req.body?.token === "string" ? req.body.token : "";
+      const newPassword = req.body?.newPassword;
+      if (!token) return res.status(400).json({ message: "Reset token is required" });
+      if (!passwordMeetsPolicy(newPassword)) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+      const live = await getLivePasswordReset(token);
+      if (!live) return res.status(400).json({ message: "This reset link is invalid or has expired." });
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+      try {
+        await consumePasswordReset(live.id, live.userId, passwordHash);
+      } catch {
+        return res.status(400).json({ message: "This reset link is invalid or has expired." });
+      }
+      await revokeUserSessions(live.userId);
+      res.json({ message: "Password updated. You can sign in with your new password." });
+    } catch (error) {
+      console.error("[password-reset] consume failed:", safeErrorMessage(error, "failed"));
+      res.status(500).json({ message: "Password reset failed" });
     }
   });
 
   app.post("/api/auth/logout", (req, res) => {
+    const userId = req.session?.userId;
+    const sid = req.sessionID;
     req.session.destroy((err) => {
       if (err) return res.status(500).json({ message: "Logout failed" });
-      const isProduction = process.env.NODE_ENV === "production";
+      if (userId && singleSessionPerUserEnabled()) {
+        db.execute(sql`UPDATE users SET active_session_id = NULL WHERE id = ${userId} AND active_session_id = ${sid}`).catch(() => {});
+      }
 
 const INDEPENDENT_CONTRACTOR_GROUPS = new Set(["hourly_contractor", "invoiced_contractor", "independent_contractor"]);
 function isIndependentContractorWorker(worker: any): boolean {
@@ -2502,12 +2600,7 @@ function hashSigningToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-      res.clearCookie("connect.sid", {
-        path: "/",
-        domain: isProduction ? ".mypaylink.app" : undefined,
-        sameSite: "lax",
-        secure: isProduction,
-      });
+      clearSessionCookie(res);
       const baseUrl = process.env.APP_BASE_URL
         ? process.env.APP_BASE_URL.replace(/\/+$/, "")
         : `${req.protocol}://${req.get("host")}`;
@@ -2603,10 +2696,15 @@ function hashSigningToken(token: string): string {
       if (!employeeNumber || !pin) {
         return res.status(400).json({ message: "Employee number and PIN are required" });
       }
+      const ip = clientIp(req);
+      const pinAccount = `pin:${employeeNumber}`;
+      if (rejectIfLoginLocked(res, pinAccount, ip)) return;
       const worker = await storage.getWorkerByEmployeeNumberAndPin(employeeNumber, pin);
       if (!worker) {
+        loginLockout.recordFailure(pinAccount, ip);
         return res.status(401).json({ message: "Invalid employee number or PIN. If you have not set up a PIN, ask your administrator." });
       }
+      loginLockout.recordSuccess(pinAccount);
       if (!worker.isActive) {
         return res.status(403).json({ message: "This employee account is inactive" });
       }
@@ -2625,16 +2723,9 @@ function hashSigningToken(token: string): string {
       if (user.isActive === false) {
         return res.status(403).json({ message: "Account is disabled. Contact your administrator." });
       }
-      req.session.userId = user.id;
-      req.session.username = user.username;
       const workerInfo = { id: worker.id, firstName: worker.firstName, lastName: worker.lastName, companyId: worker.companyId };
-      req.session.save((err: Error | null) => {
-        if (err) {
-          console.error("Session save error (pin-login):", err);
-          return res.status(500).json({ message: "Login failed" });
-        }
-        res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
-      });
+      await grantAuthenticatedSession(req, { userId: user.id, username: user.username }, sessionBinder());
+      res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId, workerId: user.workerId, worker: workerInfo });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Login failed" });
@@ -2642,7 +2733,7 @@ function hashSigningToken(token: string): string {
   });
 
   app.use("/api", (req, res, next) => {
-    if (req.path === "/auth/login" || req.path === "/auth/logout" || req.path === "/auth/me" || req.path === "/auth/pin-login" || req.path === "/auth/token-restore" || req.path === "/auth/verify-email" || req.path === "/auth/resend-verification" || req.path === "/time-clock/auth" || req.path === "/time-clock/punch" || req.path === "/time-clock/punches" || req.path === "/time-clock/sign-in" || req.path === "/time-clock/clock-in-session" || req.path === "/time-clock/clock-out-session" || req.path === "/time-clock/break-start" || req.path === "/time-clock/break-end" || req.path === "/time-clock/session-info"
+    if (req.path === "/auth/login" || req.path === "/auth/logout" || req.path === "/auth/me" || req.path === "/auth/pin-login" || req.path === "/auth/session-policy" || req.path === "/auth/token-restore" || req.path === "/auth/verify-email" || req.path === "/auth/resend-verification" || req.path === "/auth/forgot-password" || req.path === "/auth/reset-password" || req.path === "/time-clock/auth" || req.path === "/time-clock/punch" || req.path === "/time-clock/punches" || req.path === "/time-clock/sign-in" || req.path === "/time-clock/clock-in-session" || req.path === "/time-clock/clock-out-session" || req.path === "/time-clock/break-start" || req.path === "/time-clock/break-end" || req.path === "/time-clock/session-info"
       || req.path.startsWith("/pay/") || req.path === "/stripe/publishable-key" || req.path.startsWith("/payments/stripe-status/")
       || req.path === "/webhooks/product-events" || req.path === "/webhooks/documenso" || req.path.startsWith("/webhooks/esign/")
       || req.path === "/demo/provision"
@@ -4931,24 +5022,21 @@ function hashSigningToken(token: string): string {
       else if (flags.some(f => f.severity === "warning")) overallRisk = "medium";
 
       // ── 7. AI summary (optional — summarizes rule results, does not invent) ─
-      const apiKey = process.env.OPENAI_API_KEY;
+      // Uses the self-hosted endpoint only. When it is off, the rule summary below is used.
       let summary = "";
-
-      if (apiKey && flags.length > 0) {
+      const preflightAi = await resolveAiAvailability(run.companyId, "text");
+      if (preflightAi.available && preflightAi.endpoint && flags.length > 0) {
         try {
-          const OpenAI = (await import("openai")).default;
-          const openai = new OpenAI({ apiKey });
           const ruleOutput = flags.map(f => `[${f.severity.toUpperCase()}] ${f.title}: ${f.detail}`).join("\n");
           const aiPrompt = `You are summarizing the results of a structured payroll preflight check. The rule engine found these issues:\n\n${ruleOutput}\n\nWrite a 1-2 sentence plain-English summary of what was found and what the payroll manager should do. Do not invent new issues. Do not repeat every flag — just give the overall picture.`;
-          const response = await openai.chat.completions.create({
-            model: "gpt-4o",
+          summary = (await completeChat({
+            endpoint: preflightAi.endpoint,
             messages: [{ role: "user", content: aiPrompt }],
-            max_tokens: 200,
+            maxTokens: 200,
             temperature: 0.2,
-          });
-          summary = response.choices[0]?.message?.content?.trim() || "";
+          })).trim();
         } catch {
-          // AI summary failure is non-fatal
+          // A local-model failure is non-fatal. There is no external fallback.
         }
       }
 
@@ -11493,22 +11581,82 @@ function hashSigningToken(token: string): string {
     }
   });
 
+  app.get("/api/ai/status", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const availability = await resolveAiAvailability(user.companyId || null, "text");
+    const vision = await resolveAiAvailability(user.companyId || null, "vision");
+    const canManageCompany = !!user.companyId && ["admin", "owner", "tenant_owner", "tenant_admin"].includes(user.role || "");
+    res.json({
+      available: availability.available,
+      visionAvailable: vision.available,
+      code: availability.available ? vision.code : availability.code,
+      message: availability.available ? (vision.available ? availability.message : vision.message) : availability.message,
+      platformEnabled: availability.platformEnabled,
+      companyEnabled: availability.companyEnabled,
+      canManageCompany,
+    });
+  });
+
+  app.patch("/api/platform/ai-settings", requireAuth, requirePlatformAdminRole(), requireCsrfToken, async (req, res) => {
+    try {
+      const actor = await storage.getUser(req.session.userId!);
+      if (!actor) return res.status(401).json({ message: "User not found" });
+      if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ message: "enabled must be true or false" });
+      await setPlatformAiEnabled(req.body.enabled, actor.id);
+      await writeAuditLog({
+        actorUserId: actor.id,
+        targetResource: "ai_controls",
+        changeType: "platform_ai_enabled",
+        afterValue: String(req.body.enabled),
+        note: "Self-hosted AI platform switch. No customer content is included.",
+      });
+      res.json({ enabled: req.body.enabled });
+    } catch (e) {
+      res.status(503).json({ message: safeErrorMessage(e, "AI setting could not be saved. Apply migration 0040 and try again.") });
+    }
+  });
+
+  app.patch("/api/company/ai-settings", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
+    try {
+      const actor = await storage.getUser(req.session.userId!);
+      if (!actor?.companyId) return res.status(400).json({ message: "No company is associated with this account" });
+      if (isPlatformUser(actor.role) && !actor.companyId) return res.status(400).json({ message: "Platform accounts use the platform AI switch" });
+      if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ message: "enabled must be true or false" });
+      await setCompanyAiEnabled(actor.companyId, req.body.enabled, actor.id);
+      await writeAuditLog({
+        actorUserId: actor.id,
+        targetResource: "ai_controls",
+        changeType: "company_ai_enabled",
+        companyId: actor.companyId,
+        afterValue: String(req.body.enabled),
+        note: "Company AI switch. No customer content is included.",
+      });
+      res.json({ enabled: req.body.enabled });
+    } catch (e) {
+      res.status(503).json({ message: safeErrorMessage(e, "AI setting could not be saved. Apply migration 0040 and try again.") });
+    }
+  });
+
   app.post("/api/receipts/ai-scan", requireAuth, upload.single("file"), async (req: any, res) => {
     try {
       if (!req.file) return res.status(400).json({ message: "No receipt image provided" });
-      const apiKey = process.env.OPENAI_API_KEY;
-      if (!apiKey) return res.status(500).json({ message: "OpenAI API key not configured" });
+      const scanUser = await storage.getUser(req.session.userId!);
+      const ai = await resolveAiAvailability(scanUser?.companyId || null, "vision");
+      if (!ai.available || !ai.endpoint?.visionModel) {
+        return res.status(503).json({ message: ai.message, code: ai.code });
+      }
 
       const fs = await import("fs");
       const imageBuffer = fs.readFileSync(req.file.path);
       const base64Image = imageBuffer.toString("base64");
       const mimeType = req.file.mimetype || "image/jpeg";
 
-      const OpenAI = (await import("openai")).default;
-      const openai = new OpenAI({ apiKey });
-
-      const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+      const content = await completeChat({
+        endpoint: ai.endpoint,
+        model: ai.endpoint.visionModel,
+        maxTokens: 2000,
+        json: true,
         messages: [
           {
             role: "system",
@@ -11536,10 +11684,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
             ]
           }
         ],
-        max_tokens: 2000,
       });
-
-      const content = response.choices[0]?.message?.content || "{}";
       const cleaned = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
       const parsed = JSON.parse(cleaned);
 
@@ -11972,18 +12117,23 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       if (!req.file) return res.status(400).json({ message: "No file uploaded" });
       const filePath = `/uploads/${req.file.filename}`;
-      const openaiKey = process.env.OPENAI_API_KEY;
-      if (!openaiKey) return res.status(500).json({ message: "AI not configured" });
+      const scanUser = await storage.getUser(req.session.userId!);
+      const ai = await resolveAiAvailability(scanUser?.companyId || null, "vision");
+      if (!ai.available || !ai.endpoint?.visionModel) {
+        return res.status(503).json({ message: ai.message, code: ai.code });
+      }
 
       const fs = await import("fs");
       const base64 = fs.readFileSync(req.file.path).toString("base64");
       const mimeType = req.file.mimetype || "image/jpeg";
 
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
-        body: JSON.stringify({
-          model: "gpt-4o",
+      let content = "{}";
+      try {
+        content = await completeChat({
+          endpoint: ai.endpoint,
+          model: ai.endpoint.visionModel,
+          maxTokens: 1500,
+          json: true,
           messages: [{
             role: "user",
             content: [
@@ -11991,17 +12141,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
               { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}`, detail: "high" } },
             ],
           }],
-          response_format: { type: "json_object" },
-          max_tokens: 1500,
-        }),
-      });
-
-      const result: any = await response.json();
-      if (!response.ok) {
-        console.error("AI scan OpenAI error:", result);
-        return res.status(502).json({ message: result?.error?.message || "AI extraction provider failed" });
+        });
+      } catch {
+        console.error("[AI] expense scan failed");
+        return res.status(502).json({ message: "The self-hosted AI service could not read this image." });
       }
-      const content = result.choices?.[0]?.message?.content || "{}";
       let extracted;
       try {
         const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/) || content.match(/\{[\s\S]*\}/);
@@ -16751,13 +16895,6 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       const { action, context } = req.body;
       // action: draft_scope | improve_scope | suggest_exclusions | suggest_assumptions | suggest_line_items | suggest_payment_terms | generate_summary | flag_missing | suggest_warranty | fill_all
-      // Support both OpenAI (OPENAI_API_KEY) and xAI/Grok (XAI_API_KEY).
-      // xAI's API is OpenAI-SDK-compatible — only the baseURL and model differ.
-      const openaiApiKey = process.env.OPENAI_API_KEY;
-      const xaiApiKey = process.env.XAI_API_KEY;
-      const aiApiKey = openaiApiKey || xaiApiKey;
-      if (!aiApiKey) return res.status(503).json({ message: "AI assistance requires OPENAI_API_KEY or XAI_API_KEY" });
-      const useXai = !openaiApiKey && !!xaiApiKey;
 
       // Tenant/ownership guard — prevent IDOR. Uses the same access rules as
       // the rest of the proposal API: contractor owner OR same-tenant admin/manager.
@@ -16795,19 +16932,16 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         return res.status(400).json({ message: "Unknown action" });
       }
 
-      const { default: OpenAI } = await import("openai");
-      const openai = new OpenAI({
-        apiKey: aiApiKey,
-        ...(useXai ? { baseURL: "https://api.x.ai/v1" } : {}),
-      });
-      const aiModel = useXai ? "grok-3-fast-beta" : "gpt-4o";
-      const completion = await openai.chat.completions.create({
-        model: aiModel,
+      const proposalAi = await resolveAiAvailability(access.prop?.company_id || null, "text");
+      if (!proposalAi.available || !proposalAi.endpoint) {
+        return res.status(503).json({ message: proposalAi.message, code: proposalAi.code });
+      }
+      const text = await completeChat({
+        endpoint: proposalAi.endpoint,
         messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-        max_tokens: 1000,
+        maxTokens: 1000,
         temperature: 0.5,
       });
-      const text = completion.choices[0]?.message?.content || "";
 
       // For suggest_line_items, try to parse JSON
       if (action === "suggest_line_items") {
@@ -28082,15 +28216,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       await consumeEmailVerification(verification.id, verification.userId);
 
-      req.session.userId = user.id;
-      req.session.username = user.username;
-      req.session.save((err: Error | null) => {
-        if (err) {
-          console.error("Session save error (verify-email):", err);
-          return res.status(500).json({ message: "Verified, but sign-in failed. Please log in manually." });
-        }
-        res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId });
-      });
+      await grantAuthenticatedSession(req, { userId: user.id, username: user.username }, sessionBinder());
+      res.json({ id: user.id, username: user.username, role: user.role, companyId: user.companyId });
     } catch (e) {
       console.error("Verify-email error:", e);
       res.status(500).json({ message: safeErrorMessage(e, "Failed to verify email") });
@@ -31397,48 +31524,6 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     return pgRow<any>(await db.execute(sql`SELECT * FROM app_doctor_reports WHERE id = ${reportId}`));
   }
 
-  type AppDoctorAiProvider = "openai" | "xai";
-
-  type AppDoctorAiAttempt = {
-    provider: AppDoctorAiProvider;
-    apiKey?: string;
-    model: string;
-    baseURL?: string;
-  };
-
-  function getAppDoctorAiAttempts(): AppDoctorAiAttempt[] {
-    const openaiApiKey = (process.env.OPENAI_API_KEY || "").trim();
-    const xaiApiKey = (process.env.XAI_API_KEY || "").trim();
-    const preferredProvider = String(process.env.APP_DOCTOR_PROVIDER || "").toLowerCase();
-    const sharedModel = (process.env.APP_DOCTOR_MODEL || "").trim();
-    const attempts: AppDoctorAiAttempt[] = [];
-
-    if (openaiApiKey) {
-      attempts.push({
-        provider: "openai",
-        apiKey: openaiApiKey,
-        model: (process.env.APP_DOCTOR_OPENAI_MODEL || sharedModel || "gpt-4o-mini").trim(),
-      });
-    }
-
-    if (xaiApiKey) {
-      attempts.push({
-        provider: "xai",
-        apiKey: xaiApiKey,
-        model: (process.env.APP_DOCTOR_XAI_MODEL || sharedModel || "grok-3-mini").trim(),
-        baseURL: "https://api.x.ai/v1",
-      });
-    }
-
-    if (preferredProvider === "xai") {
-      attempts.sort((a, b) => (a.provider === "xai" ? -1 : b.provider === "xai" ? 1 : 0));
-    } else if (preferredProvider === "openai") {
-      attempts.sort((a, b) => (a.provider === "openai" ? -1 : b.provider === "openai" ? 1 : 0));
-    }
-
-    return attempts.filter((attempt) => !!attempt.apiKey && !!attempt.model);
-  }
-
   function parseAppDoctorAiJson(content: string | null | undefined): AppDoctorAnalysis {
     const text = String(content || "").trim();
     if (!text) throw new Error("AI provider returned an empty response");
@@ -31514,56 +31599,45 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     const report = pgRow<any>(await db.execute(sql`SELECT * FROM app_doctor_reports WHERE id = ${reportId}`));
     if (!report) return null;
 
-    const attempts = getAppDoctorAiAttempts();
     const failureReasons: string[] = [];
-
-    if (attempts.length === 0) {
-      failureReasons.push("OPENAI_API_KEY and XAI_API_KEY are not configured, or no App Doctor model was selected");
+    const doctorAi = await resolveAiAvailability(report.company_id || null, "text");
+    if (!doctorAi.available || !doctorAi.endpoint) {
+      failureReasons.push(doctorAi.message);
     } else {
-      const { default: OpenAI } = await import("openai");
-      const messages = buildAppDoctorAiMessages(report);
-
-      for (const attempt of attempts) {
-        try {
-          console.log(`[AppDoctor] analyzing report ${reportId} with ${attempt.provider}:${attempt.model}`);
-          const client = new OpenAI({
-            apiKey: attempt.apiKey,
-            ...(attempt.baseURL ? { baseURL: attempt.baseURL } : {}),
-          });
-          const completion = await client.chat.completions.create({
-            model: attempt.model,
-            response_format: { type: "json_object" },
-            messages,
-            temperature: 0.2,
-            max_tokens: 1800,
-          });
-          const parsed = parseAppDoctorAiJson(completion.choices?.[0]?.message?.content);
-          const saved = await saveAppDoctorAnalysis(reportId, {
-            summary: parsed.summary,
-            rootCause: parsed.rootCause,
-            suggestedFix: parsed.suggestedFix,
-            proposedPatch: parsed.proposedPatch,
-            recommendedFiles: parsed.recommendedFiles,
-            testsToRun: parsed.testsToRun,
-            riskLevel: parsed.riskLevel,
-            issueCategory: parsed.issueCategory,
-            severityClass: parsed.severityClass,
-            requiredApproverRole: parsed.requiredApproverRole,
-            testPlan: parsed.testPlan,
-            rollbackPlan: parsed.rollbackPlan,
-          });
-          // External AI succeeded — clear any previously recorded AI-outage state.
-          await db.execute(sql`UPDATE app_doctor_reports SET ai_last_error = NULL, ai_last_error_at = NULL WHERE id = ${reportId}::varchar`).catch(() => {});
-          return saved;
-        } catch (aiError: any) {
-          const reason = `${attempt.provider}:${attempt.model} failed (${aiError?.message || aiError})`;
-          failureReasons.push(reason);
-          console.error("[AppDoctor] external AI analysis failed; trying fallback if available:", reason);
-        }
+      try {
+        console.log(`[AppDoctor] analyzing report ${reportId} with the self-hosted model`);
+        const content = await completeChat({
+          endpoint: doctorAi.endpoint,
+          messages: buildAppDoctorAiMessages(report),
+          temperature: 0.2,
+          maxTokens: 1800,
+          json: true,
+        });
+        const parsed = parseAppDoctorAiJson(content);
+        const saved = await saveAppDoctorAnalysis(reportId, {
+          summary: parsed.summary,
+          rootCause: parsed.rootCause,
+          suggestedFix: parsed.suggestedFix,
+          proposedPatch: parsed.proposedPatch,
+          recommendedFiles: parsed.recommendedFiles,
+          testsToRun: parsed.testsToRun,
+          riskLevel: parsed.riskLevel,
+          issueCategory: parsed.issueCategory,
+          severityClass: parsed.severityClass,
+          requiredApproverRole: parsed.requiredApproverRole,
+          testPlan: parsed.testPlan,
+          rollbackPlan: parsed.rollbackPlan,
+        });
+        await db.execute(sql`UPDATE app_doctor_reports SET ai_last_error = NULL, ai_last_error_at = NULL WHERE id = ${reportId}::varchar`).catch(() => {});
+        return saved;
+      } catch (aiError: any) {
+        const reason = `self-hosted AI failed (${aiError?.message || "request failed"})`;
+        failureReasons.push(reason);
+        console.error("[AppDoctor] self-hosted AI analysis failed; using the local diagnosis:", reason);
       }
     }
 
-    const localReason = failureReasons.join("; ") || "AI providers failed";
+    const localReason = failureReasons.join("; ") || "Self-hosted AI is unavailable";
     // Record the AI outage SEPARATELY from issue validity — a failed AI call must
     // never archive an issue or block the local diagnostic path.
     await db.execute(sql`
@@ -32171,8 +32245,8 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
         environment: getAppEnvironment(),
         version: getAppVersion(),
         aiConfig: {
-          provider: process.env.XAI_API_KEY ? "xai" : process.env.OPENAI_API_KEY ? "openai" : "none",
-          model: process.env.APP_DOCTOR_MODEL || "grok-3-mini",
+          provider: readAiEndpoint().endpoint ? "local" : "unavailable",
+          model: readAiEndpoint().endpoint?.model || "not configured",
           repairEnabled: process.env.APP_DOCTOR_REPAIR_ENABLED !== "false",
           prEnabled: process.env.APP_DOCTOR_PR_ENABLED === "true",
           githubConfigured: !!(process.env.GITHUB_TOKEN && process.env.GITHUB_REPO),
@@ -36246,6 +36320,63 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     }
   });
 
+  // Emergency replacement for the retired shared recovery token. Emails a
+  // single-use link; the admin never sees or chooses the new password.
+  app.post("/api/platform/users/:userId/send-password-reset", requireAuth, requirePlatformAdminRole(), platformPasswordRateLimit, requireCsrfToken, async (req, res) => {
+    try {
+      const actor = await storage.getUser(req.session.userId!);
+      if (!actor) return res.status(401).json({ message: "User not found" });
+      const userId = Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId;
+      if (!userId) return res.status(400).json({ message: "User id is required" });
+      const target = await storage.getUser(userId);
+      if (!target) return res.status(404).json({ message: "User not found" });
+      if (!target.email) {
+        return res.status(409).json({ message: "This account has no email address. A platform administrator can set a password directly instead." });
+      }
+      const { rawToken } = await createPasswordReset(target.id);
+      const actionUrl = `${getAppBaseUrl(req)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const sent = await sendGenericNotificationEmail({
+        recipientName: target.username,
+        email: target.email,
+        title: "Reset your PayLink password",
+        body: "A platform administrator sent you a password reset link. It expires in one hour and works once.",
+        actionUrl,
+      });
+      await writeAuditLog({
+        actorUserId: actor.id,
+        targetUserId: target.id,
+        targetResource: "users",
+        changeType: "platform_admin_password_reset_email",
+        companyId: target.companyId,
+        note: sent.sent ? "reset email queued" : "reset email was not sent",
+      });
+      if (!sent.sent) return res.status(503).json({ message: "The reset link could not be emailed. SMTP is not available." });
+      res.json({ message: "Reset link sent." });
+    } catch (e) {
+      res.status(500).json({ message: safeErrorMessage(e, "Failed to send password reset") });
+    }
+  });
+
+  // Used when email is down. The new password is not written to the audit log.
+  app.post("/api/platform/users/:userId/set-password", requireAuth, requirePlatformAdminRole(), platformPasswordRateLimit, requireCsrfToken, async (req, res) => {
+    try {
+      const actor = await storage.getUser(req.session.userId!);
+      if (!actor) return res.status(401).json({ message: "User not found" });
+      if (!passwordMeetsPolicy(req.body?.newPassword)) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+      const userId = Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId;
+      if (!userId) return res.status(400).json({ message: "User id is required" });
+      const passwordHash = await bcrypt.hash(req.body.newPassword, 10);
+      const updated = await setPasswordByPlatformAdmin(actor.id, userId, passwordHash);
+      if (!updated) return res.status(404).json({ message: "User not found" });
+      await revokeUserSessions(userId);
+      res.json({ message: "Password updated." });
+    } catch (e) {
+      res.status(500).json({ message: safeErrorMessage(e, "Failed to set password") });
+    }
+  });
+
   // Assign a company to a tenant — super_admin only
   //
   // The URL's :id is the sole authoritative tenant id for this operation.
@@ -38005,7 +38136,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
       { id: "integration_bus", name: "Integration Event Bus (Webhooks)", module: "platform", enabled: true, gated: false },
       { id: "notifications", name: "Notifications (Email + SMS)", module: "platform", enabled: true, gated: !(process.env.SMTP_USER && process.env.SMTP_PASS), missingFor: [!process.env.SMTP_USER && "SMTP_USER", !process.env.SMTP_PASS && "SMTP_PASS", !process.env.TWILIO_ACCOUNT_SID && "TWILIO (SMS only)"].filter(Boolean) },
       { id: "stripe_billing", name: "Stripe Billing & Subscriptions", module: "billing", enabled: !!process.env.STRIPE_SECRET_KEY, gated: !process.env.STRIPE_SECRET_KEY, missingFor: [!process.env.STRIPE_SECRET_KEY && "STRIPE_SECRET_KEY"].filter(Boolean) },
-      { id: "ai_receipt_scan", name: "AI Receipt Scanning", module: "expense", enabled: !!process.env.OPENAI_API_KEY, gated: !process.env.OPENAI_API_KEY, missingFor: [!process.env.OPENAI_API_KEY && "OPENAI_API_KEY"].filter(Boolean) },
+      { id: "ai_receipt_scan", name: "AI Receipt Scanning", module: "expense", enabled: !!readAiEndpoint().endpoint?.visionModel, gated: !readAiEndpoint().endpoint?.visionModel, missingFor: [!process.env.AI_BASE_URL && "AI_BASE_URL", !process.env.AI_MODEL && "AI_MODEL", !process.env.AI_VISION_MODEL && "AI_VISION_MODEL"].filter(Boolean) },
       { id: "biometric_auth", name: "Biometric Authentication (Mobile)", module: "mobile", enabled: true, gated: false },
       { id: "push_notifications", name: "Push Notifications (Mobile)", module: "mobile", enabled: true, gated: false },
       { id: "pwa", name: "Progressive Web App (PWA)", module: "web", enabled: true, gated: false },
@@ -38020,7 +38151,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
         { module: "notifications_email", requiresEnvVars: ["SMTP_USER", "SMTP_PASS"] },
         { module: "notifications_sms", requiresEnvVars: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"] },
         { module: "stripe_billing", requiresEnvVars: ["STRIPE_SECRET_KEY"] },
-        { module: "ai_receipt_scan", requiresEnvVars: ["OPENAI_API_KEY"] },
+        { module: "ai_receipt_scan", requiresEnvVars: ["AI_BASE_URL", "AI_MODEL", "AI_VISION_MODEL"] },
       ],
     };
     res.json({ features, registries, count: features.length, generatedAt: new Date().toISOString() });
@@ -38380,7 +38511,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
         { id: "invoicing", module: "billing", enabled: true },
         { id: "notifications", module: "platform", enabled: !!(smtpUser && smtpPass) },
         { id: "stripe_billing", module: "billing", enabled: !!process.env.STRIPE_SECRET_KEY },
-        { id: "ai_receipt_scan", module: "expense", enabled: !!process.env.OPENAI_API_KEY },
+        { id: "ai_receipt_scan", module: "expense", enabled: !!readAiEndpoint().endpoint?.visionModel },
         { id: "tenant_enforcement", module: "platform", enabled: true },
         { id: "platform_audit", module: "platform", enabled: true },
       ];
@@ -38418,7 +38549,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
           twilio: { configured: !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && twilioPhone), hasSid: !!process.env.TWILIO_ACCOUNT_SID, hasToken: !!process.env.TWILIO_AUTH_TOKEN, hasPhone: !!twilioPhone },
           stripe: { configured: !!process.env.STRIPE_SECRET_KEY, hasSecret: !!process.env.STRIPE_SECRET_KEY, hasWebhook: !!process.env.STRIPE_WEBHOOK_SECRET },
           db: { hasUrl: !!process.env.DATABASE_URL, connected: dbConnected, tableCount },
-          openai: { configured: !!process.env.OPENAI_API_KEY },
+          localAi: { configured: !!readAiEndpoint().endpoint, vision: !!readAiEndpoint().endpoint?.visionModel },
         },
         database: { tables },
         features,
