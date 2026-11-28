@@ -1,4 +1,5 @@
 import { useState, Fragment } from "react";
+import { TaxRecipientDownload } from "@/components/tax-recipient-download";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -4214,6 +4215,7 @@ function TaxWizardTab() {
 
   return (
     <div className="space-y-6" data-testid="tax-wizard">
+      <TaxRecipientDownload />
       <div className="flex items-center gap-2 flex-wrap">
         {TAX_WIZARD_STEPS.map((step, idx) => {
           const StepIcon = step.icon;
