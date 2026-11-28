@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-11-28",
   "version": 1,
-  "routeCount": 1154,
+  "routeCount": 1155,
   "entries": [
     {
       "id": "DELETE /api/absence-policies/:id",
@@ -123,7 +123,7 @@
       "id": "DELETE /api/agreement-templates/:id",
       "method": "DELETE",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:36398",
+      "source": "server/routes.ts:36473",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -150,7 +150,7 @@
       "id": "DELETE /api/automation-rules/:id",
       "method": "DELETE",
       "path": "/api/automation-rules/:id",
-      "source": "server/routes.ts:31083",
+      "source": "server/routes.ts:31158",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -177,7 +177,7 @@
       "id": "DELETE /api/biz-document-attachments/:id",
       "method": "DELETE",
       "path": "/api/biz-document-attachments/:id",
-      "source": "server/routes.ts:37217",
+      "source": "server/routes.ts:37292",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -204,7 +204,7 @@
       "id": "DELETE /api/biz-document-items/:id",
       "method": "DELETE",
       "path": "/api/biz-document-items/:id",
-      "source": "server/routes.ts:37179",
+      "source": "server/routes.ts:37254",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -231,7 +231,7 @@
       "id": "DELETE /api/biz-documents/:id",
       "method": "DELETE",
       "path": "/api/biz-documents/:id",
-      "source": "server/routes.ts:36981",
+      "source": "server/routes.ts:37056",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -315,7 +315,7 @@
       "id": "DELETE /api/check-templates/:id",
       "method": "DELETE",
       "path": "/api/check-templates/:id",
-      "source": "server/routes.ts:24509",
+      "source": "server/routes.ts:24584",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -395,7 +395,7 @@
       "id": "DELETE /api/contractor-documents/:id",
       "method": "DELETE",
       "path": "/api/contractor-documents/:id",
-      "source": "server/routes.ts:35427",
+      "source": "server/routes.ts:35502",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -620,7 +620,7 @@
       "id": "DELETE /api/customers/:id",
       "method": "DELETE",
       "path": "/api/customers/:id",
-      "source": "server/routes.ts:29047",
+      "source": "server/routes.ts:29122",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -703,7 +703,7 @@
       "id": "DELETE /api/device-tokens",
       "method": "DELETE",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:33663",
+      "source": "server/routes.ts:33738",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -756,7 +756,7 @@
       "id": "DELETE /api/document-acls/:id",
       "method": "DELETE",
       "path": "/api/document-acls/:id",
-      "source": "server/routes.ts:30602",
+      "source": "server/routes.ts:30677",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -785,7 +785,7 @@
       "id": "DELETE /api/document-folders/:id",
       "method": "DELETE",
       "path": "/api/document-folders/:id",
-      "source": "server/routes.ts:30445",
+      "source": "server/routes.ts:30520",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -814,7 +814,7 @@
       "id": "DELETE /api/document-retention-policies/:id",
       "method": "DELETE",
       "path": "/api/document-retention-policies/:id",
-      "source": "server/routes.ts:30648",
+      "source": "server/routes.ts:30723",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -843,7 +843,7 @@
       "id": "DELETE /api/documents/:id",
       "method": "DELETE",
       "path": "/api/documents/:id",
-      "source": "server/routes.ts:30405",
+      "source": "server/routes.ts:30480",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -873,7 +873,7 @@
       "id": "DELETE /api/eligibility-rule-sets/:id",
       "method": "DELETE",
       "path": "/api/eligibility-rule-sets/:id",
-      "source": "server/routes.ts:27836",
+      "source": "server/routes.ts:27911",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -1049,7 +1049,7 @@
       "id": "DELETE /api/engagement-events/:id",
       "method": "DELETE",
       "path": "/api/engagement-events/:id",
-      "source": "server/routes.ts:33083",
+      "source": "server/routes.ts:33158",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1157,7 +1157,7 @@
       "id": "DELETE /api/funding-accounts/:id",
       "method": "DELETE",
       "path": "/api/funding-accounts/:id",
-      "source": "server/routes.ts:26667",
+      "source": "server/routes.ts:26742",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1242,7 +1242,7 @@
       "id": "DELETE /api/inventory/:id",
       "method": "DELETE",
       "path": "/api/inventory/:id",
-      "source": "server/routes.ts:39253",
+      "source": "server/routes.ts:39328",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1299,7 +1299,7 @@
       "id": "DELETE /api/invoice-templates/:id",
       "method": "DELETE",
       "path": "/api/invoice-templates/:id",
-      "source": "server/routes.ts:29086",
+      "source": "server/routes.ts:29161",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1329,7 +1329,7 @@
       "id": "DELETE /api/invoices/:id",
       "method": "DELETE",
       "path": "/api/invoices/:id",
-      "source": "server/routes.ts:29159",
+      "source": "server/routes.ts:29234",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1415,7 +1415,7 @@
       "id": "DELETE /api/kpi/labor-goals/:id",
       "method": "DELETE",
       "path": "/api/kpi/labor-goals/:id",
-      "source": "server/routes.ts:40101",
+      "source": "server/routes.ts:40176",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1444,7 +1444,7 @@
       "id": "DELETE /api/kpi/revenue-goals/:id",
       "method": "DELETE",
       "path": "/api/kpi/revenue-goals/:id",
-      "source": "server/routes.ts:40196",
+      "source": "server/routes.ts:40271",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1530,7 +1530,7 @@
       "id": "DELETE /api/my/languages/:id",
       "method": "DELETE",
       "path": "/api/my/languages/:id",
-      "source": "server/routes.ts:27039",
+      "source": "server/routes.ts:27114",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -1555,7 +1555,7 @@
       "id": "DELETE /api/my/memberships/:id",
       "method": "DELETE",
       "path": "/api/my/memberships/:id",
-      "source": "server/routes.ts:27075",
+      "source": "server/routes.ts:27150",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -1580,7 +1580,7 @@
       "id": "DELETE /api/my/qualifications/:id",
       "method": "DELETE",
       "path": "/api/my/qualifications/:id",
-      "source": "server/routes.ts:27004",
+      "source": "server/routes.ts:27079",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -1633,7 +1633,7 @@
       "id": "DELETE /api/onboarding-documents/:id",
       "method": "DELETE",
       "path": "/api/onboarding-documents/:id",
-      "source": "server/routes.ts:33032",
+      "source": "server/routes.ts:33107",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1660,7 +1660,7 @@
       "id": "DELETE /api/onboarding-projects/:id",
       "method": "DELETE",
       "path": "/api/onboarding-projects/:id",
-      "source": "server/routes.ts:32908",
+      "source": "server/routes.ts:32983",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1687,7 +1687,7 @@
       "id": "DELETE /api/onboarding-tasks/:id",
       "method": "DELETE",
       "path": "/api/onboarding-tasks/:id",
-      "source": "server/routes.ts:32973",
+      "source": "server/routes.ts:33048",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1714,7 +1714,7 @@
       "id": "DELETE /api/onboarding-template-tasks/:id",
       "method": "DELETE",
       "path": "/api/onboarding-template-tasks/:id",
-      "source": "server/routes.ts:32830",
+      "source": "server/routes.ts:32905",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1741,7 +1741,7 @@
       "id": "DELETE /api/onboarding-templates/:id",
       "method": "DELETE",
       "path": "/api/onboarding-templates/:id",
-      "source": "server/routes.ts:32776",
+      "source": "server/routes.ts:32851",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1969,7 +1969,7 @@
       "id": "DELETE /api/payment-method-configs/:id",
       "method": "DELETE",
       "path": "/api/payment-method-configs/:id",
-      "source": "server/routes.ts:29537",
+      "source": "server/routes.ts:29612",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -1998,7 +1998,7 @@
       "id": "DELETE /api/payroll-payment-methods/:id",
       "method": "DELETE",
       "path": "/api/payroll-payment-methods/:id",
-      "source": "server/routes.ts:26596",
+      "source": "server/routes.ts:26671",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2027,7 +2027,7 @@
       "id": "DELETE /api/payroll-payment-records/:id",
       "method": "DELETE",
       "path": "/api/payroll-payment-records/:id",
-      "source": "server/routes.ts:26772",
+      "source": "server/routes.ts:26847",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2169,7 +2169,7 @@
       "id": "DELETE /api/product-api-keys/:id",
       "method": "DELETE",
       "path": "/api/product-api-keys/:id",
-      "source": "server/routes.ts:33200",
+      "source": "server/routes.ts:33275",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2330,7 +2330,7 @@
       "id": "DELETE /api/recurring-billing/:id",
       "method": "DELETE",
       "path": "/api/recurring-billing/:id",
-      "source": "server/routes.ts:29913",
+      "source": "server/routes.ts:29988",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -2680,7 +2680,7 @@
       "id": "DELETE /api/schedule-preferences/:id",
       "method": "DELETE",
       "path": "/api/schedule-preferences/:id",
-      "source": "server/routes.ts:27337",
+      "source": "server/routes.ts:27412",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2820,7 +2820,7 @@
       "id": "DELETE /api/system-documents/:id",
       "method": "DELETE",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:35122",
+      "source": "server/routes.ts:35197",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -2845,7 +2845,7 @@
       "id": "DELETE /api/tax-wizard/snapshots/:id",
       "method": "DELETE",
       "path": "/api/tax-wizard/snapshots/:id",
-      "source": "server/routes.ts:24414",
+      "source": "server/routes.ts:24489",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2904,7 +2904,7 @@
       "id": "DELETE /api/tenants/:id/companies/:companyId",
       "method": "DELETE",
       "path": "/api/tenants/:id/companies/:companyId",
-      "source": "server/routes.ts:36247",
+      "source": "server/routes.ts:36322",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -2962,7 +2962,7 @@
       "id": "DELETE /api/time-off-requests/:id",
       "method": "DELETE",
       "path": "/api/time-off-requests/:id",
-      "source": "server/routes.ts:27287",
+      "source": "server/routes.ts:27362",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3020,7 +3020,7 @@
       "id": "DELETE /api/trade-transactions/:id",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:35183",
+      "source": "server/routes.ts:35258",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3047,7 +3047,7 @@
       "id": "DELETE /api/trade-transactions/:id/attachments/:attachId",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id/attachments/:attachId",
-      "source": "server/routes.ts:35264",
+      "source": "server/routes.ts:35339",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3075,7 +3075,7 @@
       "id": "DELETE /api/trade-transactions/:id/items/:itemId",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id/items/:itemId",
-      "source": "server/routes.ts:35239",
+      "source": "server/routes.ts:35314",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3189,7 +3189,7 @@
       "id": "DELETE /api/webhook-configs/:id",
       "method": "DELETE",
       "path": "/api/webhook-configs/:id",
-      "source": "server/routes.ts:28811",
+      "source": "server/routes.ts:28886",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -3218,7 +3218,7 @@
       "id": "DELETE /api/worker-agreements/:id",
       "method": "DELETE",
       "path": "/api/worker-agreements/:id",
-      "source": "server/routes.ts:36446",
+      "source": "server/routes.ts:36521",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3330,7 +3330,7 @@
       "id": "DELETE /api/worker-onboarding/:id",
       "method": "DELETE",
       "path": "/api/worker-onboarding/:id",
-      "source": "server/routes.ts:36552",
+      "source": "server/routes.ts:36627",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3386,7 +3386,7 @@
       "id": "GET /api/1099-summaries",
       "method": "GET",
       "path": "/api/1099-summaries",
-      "source": "server/routes.ts:35516",
+      "source": "server/routes.ts:35591",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3416,7 +3416,7 @@
       "id": "GET /api/1099-summaries/:id",
       "method": "GET",
       "path": "/api/1099-summaries/:id",
-      "source": "server/routes.ts:35528",
+      "source": "server/routes.ts:35603",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3446,7 +3446,7 @@
       "id": "GET /api/1099-summaries/export",
       "method": "GET",
       "path": "/api/1099-summaries/export",
-      "source": "server/routes.ts:35474",
+      "source": "server/routes.ts:35549",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3634,7 +3634,7 @@
       "id": "GET /api/admin/license-requests",
       "method": "GET",
       "path": "/api/admin/license-requests",
-      "source": "server/routes.ts:34488",
+      "source": "server/routes.ts:34563",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3661,7 +3661,7 @@
       "id": "GET /api/admin/lifecycle-overview",
       "method": "GET",
       "path": "/api/admin/lifecycle-overview",
-      "source": "server/routes.ts:35748",
+      "source": "server/routes.ts:35823",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requireRole(\"platform_super_admin\"))",
       "auth": {
@@ -3688,7 +3688,7 @@
       "id": "GET /api/admin/notification-status",
       "method": "GET",
       "path": "/api/admin/notification-status",
-      "source": "server/routes.ts:34034",
+      "source": "server/routes.ts:34109",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3720,7 +3720,7 @@
       "id": "GET /api/admin/notification-templates",
       "method": "GET",
       "path": "/api/admin/notification-templates",
-      "source": "server/routes.ts:33948",
+      "source": "server/routes.ts:34023",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3747,7 +3747,7 @@
       "id": "GET /api/admin/sms-config",
       "method": "GET",
       "path": "/api/admin/sms-config",
-      "source": "server/routes.ts:34309",
+      "source": "server/routes.ts:34384",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3774,7 +3774,7 @@
       "id": "GET /api/admin/smtp-config",
       "method": "GET",
       "path": "/api/admin/smtp-config",
-      "source": "server/routes.ts:34126",
+      "source": "server/routes.ts:34201",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3801,7 +3801,7 @@
       "id": "GET /api/agreement-templates",
       "method": "GET",
       "path": "/api/agreement-templates",
-      "source": "server/routes.ts:36364",
+      "source": "server/routes.ts:36439",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -3829,7 +3829,7 @@
       "id": "GET /api/agreement-templates/:id",
       "method": "GET",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:36374",
+      "source": "server/routes.ts:36449",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -3854,7 +3854,7 @@
       "id": "GET /api/app-doctor/diagnostics",
       "method": "GET",
       "path": "/api/app-doctor/diagnostics",
-      "source": "server/routes.ts:32032",
+      "source": "server/routes.ts:32107",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -3885,7 +3885,7 @@
       "id": "GET /api/app-doctor/operations",
       "method": "GET",
       "path": "/api/app-doctor/operations",
-      "source": "server/routes.ts:32163",
+      "source": "server/routes.ts:32238",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -3916,7 +3916,7 @@
       "id": "GET /api/app-doctor/repair-tickets",
       "method": "GET",
       "path": "/api/app-doctor/repair-tickets",
-      "source": "server/routes.ts:32179",
+      "source": "server/routes.ts:32254",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -3947,7 +3947,7 @@
       "id": "GET /api/app-doctor/reports",
       "method": "GET",
       "path": "/api/app-doctor/reports",
-      "source": "server/routes.ts:31749",
+      "source": "server/routes.ts:31824",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -3978,7 +3978,7 @@
       "id": "GET /api/audit-log",
       "method": "GET",
       "path": "/api/audit-log",
-      "source": "server/routes.ts:35655",
+      "source": "server/routes.ts:35730",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4008,7 +4008,7 @@
       "id": "GET /api/audit-log/export-csv",
       "method": "GET",
       "path": "/api/audit-log/export-csv",
-      "source": "server/routes.ts:35700",
+      "source": "server/routes.ts:35775",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4095,7 +4095,7 @@
       "id": "GET /api/auth/mfa/enforce-status",
       "method": "GET",
       "path": "/api/auth/mfa/enforce-status",
-      "source": "server/routes.ts:41157",
+      "source": "server/routes.ts:41232",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4128,7 +4128,7 @@
       "id": "GET /api/auth/mfa/status",
       "method": "GET",
       "path": "/api/auth/mfa/status",
-      "source": "server/routes.ts:41094",
+      "source": "server/routes.ts:41169",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -4153,7 +4153,7 @@
       "id": "GET /api/automation-rules",
       "method": "GET",
       "path": "/api/automation-rules",
-      "source": "server/routes.ts:31057",
+      "source": "server/routes.ts:31132",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4184,7 +4184,7 @@
       "id": "GET /api/billing/summary",
       "method": "GET",
       "path": "/api/billing/summary",
-      "source": "server/routes.ts:28888",
+      "source": "server/routes.ts:28963",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4213,7 +4213,7 @@
       "id": "GET /api/biz-document-templates",
       "method": "GET",
       "path": "/api/biz-document-templates",
-      "source": "server/routes.ts:36848",
+      "source": "server/routes.ts:36923",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4240,7 +4240,7 @@
       "id": "GET /api/biz-documents",
       "method": "GET",
       "path": "/api/biz-documents",
-      "source": "server/routes.ts:36881",
+      "source": "server/routes.ts:36956",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4267,7 +4267,7 @@
       "id": "GET /api/biz-documents/:id",
       "method": "GET",
       "path": "/api/biz-documents/:id",
-      "source": "server/routes.ts:36941",
+      "source": "server/routes.ts:37016",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4294,7 +4294,7 @@
       "id": "GET /api/biz-documents/:id/attachments",
       "method": "GET",
       "path": "/api/biz-documents/:id/attachments",
-      "source": "server/routes.ts:37189",
+      "source": "server/routes.ts:37264",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4321,7 +4321,7 @@
       "id": "GET /api/biz-documents/:id/history",
       "method": "GET",
       "path": "/api/biz-documents/:id/history",
-      "source": "server/routes.ts:37227",
+      "source": "server/routes.ts:37302",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4348,7 +4348,7 @@
       "id": "GET /api/biz-documents/:id/items",
       "method": "GET",
       "path": "/api/biz-documents/:id/items",
-      "source": "server/routes.ts:37118",
+      "source": "server/routes.ts:37193",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4375,7 +4375,7 @@
       "id": "GET /api/biz-documents/:id/pdf",
       "method": "GET",
       "path": "/api/biz-documents/:id/pdf",
-      "source": "server/routes.ts:37359",
+      "source": "server/routes.ts:37434",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4402,7 +4402,7 @@
       "id": "GET /api/biz-documents/:id/print",
       "method": "GET",
       "path": "/api/biz-documents/:id/print",
-      "source": "server/routes.ts:37238",
+      "source": "server/routes.ts:37313",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4454,7 +4454,7 @@
       "id": "GET /api/breach-incidents",
       "method": "GET",
       "path": "/api/breach-incidents",
-      "source": "server/routes.ts:41450",
+      "source": "server/routes.ts:41525",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requireRole(\"platform_super_admin\", \"platform_admin\"))",
       "auth": {
@@ -4511,7 +4511,7 @@
       "id": "GET /api/check-print-audit",
       "method": "GET",
       "path": "/api/check-print-audit",
-      "source": "server/routes.ts:24529",
+      "source": "server/routes.ts:24604",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4544,7 +4544,7 @@
       "id": "GET /api/check-templates",
       "method": "GET",
       "path": "/api/check-templates",
-      "source": "server/routes.ts:24423",
+      "source": "server/routes.ts:24498",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4572,7 +4572,7 @@
       "id": "GET /api/check-templates/:id",
       "method": "GET",
       "path": "/api/check-templates/:id",
-      "source": "server/routes.ts:24437",
+      "source": "server/routes.ts:24512",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4599,7 +4599,7 @@
       "id": "GET /api/checks/:payrollItemId/pdf",
       "method": "GET",
       "path": "/api/checks/:payrollItemId/pdf",
-      "source": "server/routes.ts:25892",
+      "source": "server/routes.ts:25967",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4629,7 +4629,7 @@
       "id": "GET /api/checks/calibration-pdf",
       "method": "GET",
       "path": "/api/checks/calibration-pdf",
-      "source": "server/routes.ts:25839",
+      "source": "server/routes.ts:25914",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4908,7 +4908,7 @@
       "id": "GET /api/company-branding",
       "method": "GET",
       "path": "/api/company-branding",
-      "source": "server/routes.ts:36814",
+      "source": "server/routes.ts:36889",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4935,7 +4935,7 @@
       "id": "GET /api/compliance/company/:companyId",
       "method": "GET",
       "path": "/api/compliance/company/:companyId",
-      "source": "server/routes.ts:41702",
+      "source": "server/routes.ts:41777",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -4962,7 +4962,7 @@
       "id": "GET /api/compliance/jurisdictions",
       "method": "GET",
       "path": "/api/compliance/jurisdictions",
-      "source": "server/routes.ts:41669",
+      "source": "server/routes.ts:41744",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -4987,7 +4987,7 @@
       "id": "GET /api/compliance/wage-orders",
       "method": "GET",
       "path": "/api/compliance/wage-orders",
-      "source": "server/routes.ts:41679",
+      "source": "server/routes.ts:41754",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -5012,7 +5012,7 @@
       "id": "GET /api/compliance/worker/:workerId",
       "method": "GET",
       "path": "/api/compliance/worker/:workerId",
-      "source": "server/routes.ts:41730",
+      "source": "server/routes.ts:41805",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -5254,7 +5254,7 @@
       "id": "GET /api/contractor-documents",
       "method": "GET",
       "path": "/api/contractor-documents",
-      "source": "server/routes.ts:35284",
+      "source": "server/routes.ts:35359",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -5311,7 +5311,7 @@
       "id": "GET /api/contractor-documents/:id/download",
       "method": "GET",
       "path": "/api/contractor-documents/:id/download",
-      "source": "server/routes.ts:35396",
+      "source": "server/routes.ts:35471",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -6227,7 +6227,7 @@
       "id": "GET /api/contractor-trade-compensation",
       "method": "GET",
       "path": "/api/contractor-trade-compensation",
-      "source": "server/routes.ts:26489",
+      "source": "server/routes.ts:26564",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6288,7 +6288,7 @@
       "id": "GET /api/contractors",
       "method": "GET",
       "path": "/api/contractors",
-      "source": "server/routes.ts:35933",
+      "source": "server/routes.ts:36008",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6425,7 +6425,7 @@
       "id": "GET /api/customers",
       "method": "GET",
       "path": "/api/customers",
-      "source": "server/routes.ts:28928",
+      "source": "server/routes.ts:29003",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6456,7 +6456,7 @@
       "id": "GET /api/customers/:id",
       "method": "GET",
       "path": "/api/customers/:id",
-      "source": "server/routes.ts:28940",
+      "source": "server/routes.ts:29015",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6564,7 +6564,7 @@
       "id": "GET /api/dashboard/clock-status",
       "method": "GET",
       "path": "/api/dashboard/clock-status",
-      "source": "server/routes.ts:39918",
+      "source": "server/routes.ts:39993",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6591,7 +6591,7 @@
       "id": "GET /api/dashboard/exceptions",
       "method": "GET",
       "path": "/api/dashboard/exceptions",
-      "source": "server/routes.ts:39271",
+      "source": "server/routes.ts:39346",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6618,7 +6618,7 @@
       "id": "GET /api/dashboard/my-requests",
       "method": "GET",
       "path": "/api/dashboard/my-requests",
-      "source": "server/routes.ts:39648",
+      "source": "server/routes.ts:39723",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6645,7 +6645,7 @@
       "id": "GET /api/dashboard/pending-approvals",
       "method": "GET",
       "path": "/api/dashboard/pending-approvals",
-      "source": "server/routes.ts:39780",
+      "source": "server/routes.ts:39855",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6700,7 +6700,7 @@
       "id": "GET /api/debug/permissions/me",
       "method": "GET",
       "path": "/api/debug/permissions/me",
-      "source": "server/routes.ts:35594",
+      "source": "server/routes.ts:35669",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6752,7 +6752,7 @@
       "id": "GET /api/device-tokens",
       "method": "GET",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:33675",
+      "source": "server/routes.ts:33750",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -6802,7 +6802,7 @@
       "id": "GET /api/document-acls",
       "method": "GET",
       "path": "/api/document-acls",
-      "source": "server/routes.ts:30576",
+      "source": "server/routes.ts:30651",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6827,7 +6827,7 @@
       "id": "GET /api/document-audit-logs",
       "method": "GET",
       "path": "/api/document-audit-logs",
-      "source": "server/routes.ts:30544",
+      "source": "server/routes.ts:30619",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6852,7 +6852,7 @@
       "id": "GET /api/document-audit-logs/export",
       "method": "GET",
       "path": "/api/document-audit-logs/export",
-      "source": "server/routes.ts:30557",
+      "source": "server/routes.ts:30632",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -6879,7 +6879,7 @@
       "id": "GET /api/document-folders",
       "method": "GET",
       "path": "/api/document-folders",
-      "source": "server/routes.ts:29923",
+      "source": "server/routes.ts:29998",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7032,7 +7032,7 @@
       "id": "GET /api/document-retention-policies",
       "method": "GET",
       "path": "/api/document-retention-policies",
-      "source": "server/routes.ts:30623",
+      "source": "server/routes.ts:30698",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7057,7 +7057,7 @@
       "id": "GET /api/document-retention/compute",
       "method": "GET",
       "path": "/api/document-retention/compute",
-      "source": "server/routes.ts:30799",
+      "source": "server/routes.ts:30874",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -7082,7 +7082,7 @@
       "id": "GET /api/document-versions",
       "method": "GET",
       "path": "/api/document-versions",
-      "source": "server/routes.ts:30468",
+      "source": "server/routes.ts:30543",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -7107,7 +7107,7 @@
       "id": "GET /api/documents",
       "method": "GET",
       "path": "/api/documents",
-      "source": "server/routes.ts:30293",
+      "source": "server/routes.ts:30368",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7132,7 +7132,7 @@
       "id": "GET /api/documents/:id",
       "method": "GET",
       "path": "/api/documents/:id",
-      "source": "server/routes.ts:30301",
+      "source": "server/routes.ts:30376",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7187,7 +7187,7 @@
       "id": "GET /api/eligibility-rule-sets",
       "method": "GET",
       "path": "/api/eligibility-rule-sets",
-      "source": "server/routes.ts:27811",
+      "source": "server/routes.ts:27886",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7455,7 +7455,7 @@
       "id": "GET /api/engagement-events",
       "method": "GET",
       "path": "/api/engagement-events",
-      "source": "server/routes.ts:33046",
+      "source": "server/routes.ts:33121",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7480,7 +7480,7 @@
       "id": "GET /api/engagement-events/:id",
       "method": "GET",
       "path": "/api/engagement-events/:id",
-      "source": "server/routes.ts:33055",
+      "source": "server/routes.ts:33130",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7532,7 +7532,7 @@
       "id": "GET /api/esign/providers",
       "method": "GET",
       "path": "/api/esign/providers",
-      "source": "server/routes.ts:33214",
+      "source": "server/routes.ts:33289",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -7866,7 +7866,7 @@
       "id": "GET /api/feature-flags",
       "method": "GET",
       "path": "/api/feature-flags",
-      "source": "server/routes.ts:40672",
+      "source": "server/routes.ts:40747",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7893,7 +7893,7 @@
       "id": "GET /api/feature-registry",
       "method": "GET",
       "path": "/api/feature-registry",
-      "source": "server/routes.ts:40609",
+      "source": "server/routes.ts:40684",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -7918,7 +7918,7 @@
       "id": "GET /api/feature-registry/log",
       "method": "GET",
       "path": "/api/feature-registry/log",
-      "source": "server/routes.ts:40703",
+      "source": "server/routes.ts:40778",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -7945,7 +7945,7 @@
       "id": "GET /api/feature-registry/my-features",
       "method": "GET",
       "path": "/api/feature-registry/my-features",
-      "source": "server/routes.ts:40833",
+      "source": "server/routes.ts:40908",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -7972,7 +7972,7 @@
       "id": "GET /api/feature-registry/tenant/:companyId",
       "method": "GET",
       "path": "/api/feature-registry/tenant/:companyId",
-      "source": "server/routes.ts:40635",
+      "source": "server/routes.ts:40710",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -8102,7 +8102,7 @@
       "id": "GET /api/funding-accounts",
       "method": "GET",
       "path": "/api/funding-accounts",
-      "source": "server/routes.ts:26637",
+      "source": "server/routes.ts:26712",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8213,7 +8213,7 @@
       "id": "GET /api/integration-events",
       "method": "GET",
       "path": "/api/integration-events",
-      "source": "server/routes.ts:28823",
+      "source": "server/routes.ts:28898",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8238,7 +8238,7 @@
       "id": "GET /api/inventory",
       "method": "GET",
       "path": "/api/inventory",
-      "source": "server/routes.ts:39204",
+      "source": "server/routes.ts:39279",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8269,7 +8269,7 @@
       "id": "GET /api/invoice-approval-workflows",
       "method": "GET",
       "path": "/api/invoice-approval-workflows",
-      "source": "server/routes.ts:31002",
+      "source": "server/routes.ts:31077",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8294,7 +8294,7 @@
       "id": "GET /api/invoice-templates",
       "method": "GET",
       "path": "/api/invoice-templates",
-      "source": "server/routes.ts:29059",
+      "source": "server/routes.ts:29134",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8358,7 +8358,7 @@
       "id": "GET /api/invoices",
       "method": "GET",
       "path": "/api/invoices",
-      "source": "server/routes.ts:29098",
+      "source": "server/routes.ts:29173",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8389,7 +8389,7 @@
       "id": "GET /api/invoices/:id",
       "method": "GET",
       "path": "/api/invoices/:id",
-      "source": "server/routes.ts:29109",
+      "source": "server/routes.ts:29184",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8419,7 +8419,7 @@
       "id": "GET /api/invoices/:id/full",
       "method": "GET",
       "path": "/api/invoices/:id/full",
-      "source": "server/routes.ts:29175",
+      "source": "server/routes.ts:29250",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8852,7 +8852,7 @@
       "id": "GET /api/kpi/financial-summary",
       "method": "GET",
       "path": "/api/kpi/financial-summary",
-      "source": "server/routes.ts:40397",
+      "source": "server/routes.ts:40472",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8883,7 +8883,7 @@
       "id": "GET /api/kpi/labor-cost-summary",
       "method": "GET",
       "path": "/api/kpi/labor-cost-summary",
-      "source": "server/routes.ts:40212",
+      "source": "server/routes.ts:40287",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8914,7 +8914,7 @@
       "id": "GET /api/kpi/labor-goals",
       "method": "GET",
       "path": "/api/kpi/labor-goals",
-      "source": "server/routes.ts:40022",
+      "source": "server/routes.ts:40097",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -8943,7 +8943,7 @@
       "id": "GET /api/kpi/revenue-goals",
       "method": "GET",
       "path": "/api/kpi/revenue-goals",
-      "source": "server/routes.ts:40117",
+      "source": "server/routes.ts:40192",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9000,7 +9000,7 @@
       "id": "GET /api/license/status",
       "method": "GET",
       "path": "/api/license/status",
-      "source": "server/routes.ts:35792",
+      "source": "server/routes.ts:35867",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9027,7 +9027,7 @@
       "id": "GET /api/marketplace/listings",
       "method": "GET",
       "path": "/api/marketplace/listings",
-      "source": "server/routes.ts:27425",
+      "source": "server/routes.ts:27500",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9055,7 +9055,7 @@
       "id": "GET /api/marketplace/listings/:id",
       "method": "GET",
       "path": "/api/marketplace/listings/:id",
-      "source": "server/routes.ts:27436",
+      "source": "server/routes.ts:27511",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9080,7 +9080,7 @@
       "id": "GET /api/marketplace/requests",
       "method": "GET",
       "path": "/api/marketplace/requests",
-      "source": "server/routes.ts:27526",
+      "source": "server/routes.ts:27601",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9132,7 +9132,7 @@
       "id": "GET /api/messages",
       "method": "GET",
       "path": "/api/messages",
-      "source": "server/routes.ts:34520",
+      "source": "server/routes.ts:34595",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9157,7 +9157,7 @@
       "id": "GET /api/messages/:id",
       "method": "GET",
       "path": "/api/messages/:id",
-      "source": "server/routes.ts:34683",
+      "source": "server/routes.ts:34758",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9182,7 +9182,7 @@
       "id": "GET /api/messages/unread-count",
       "method": "GET",
       "path": "/api/messages/unread-count",
-      "source": "server/routes.ts:34591",
+      "source": "server/routes.ts:34666",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9207,7 +9207,7 @@
       "id": "GET /api/messages/workers",
       "method": "GET",
       "path": "/api/messages/workers",
-      "source": "server/routes.ts:34612",
+      "source": "server/routes.ts:34687",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9234,7 +9234,7 @@
       "id": "GET /api/my/documents",
       "method": "GET",
       "path": "/api/my/documents",
-      "source": "server/routes.ts:26956",
+      "source": "server/routes.ts:27031",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9259,7 +9259,7 @@
       "id": "GET /api/my/languages",
       "method": "GET",
       "path": "/api/my/languages",
-      "source": "server/routes.ts:27015",
+      "source": "server/routes.ts:27090",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9284,7 +9284,7 @@
       "id": "GET /api/my/memberships",
       "method": "GET",
       "path": "/api/my/memberships",
-      "source": "server/routes.ts:27051",
+      "source": "server/routes.ts:27126",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9309,7 +9309,7 @@
       "id": "GET /api/my/paystubs",
       "method": "GET",
       "path": "/api/my/paystubs",
-      "source": "server/routes.ts:26861",
+      "source": "server/routes.ts:26936",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9334,7 +9334,7 @@
       "id": "GET /api/my/paystubs/:id/pdf",
       "method": "GET",
       "path": "/api/my/paystubs/:id/pdf",
-      "source": "server/routes.ts:26919",
+      "source": "server/routes.ts:26994",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9361,7 +9361,7 @@
       "id": "GET /api/my/qualifications",
       "method": "GET",
       "path": "/api/my/qualifications",
-      "source": "server/routes.ts:26974",
+      "source": "server/routes.ts:27049",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9386,7 +9386,7 @@
       "id": "GET /api/my/reviews",
       "method": "GET",
       "path": "/api/my/reviews",
-      "source": "server/routes.ts:26965",
+      "source": "server/routes.ts:27040",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9411,7 +9411,7 @@
       "id": "GET /api/my/worker",
       "method": "GET",
       "path": "/api/my/worker",
-      "source": "server/routes.ts:26790",
+      "source": "server/routes.ts:26865",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9464,7 +9464,7 @@
       "id": "GET /api/notification-preferences",
       "method": "GET",
       "path": "/api/notification-preferences",
-      "source": "server/routes.ts:33686",
+      "source": "server/routes.ts:33761",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9489,7 +9489,7 @@
       "id": "GET /api/notification-preferences/:workerId",
       "method": "GET",
       "path": "/api/notification-preferences/:workerId",
-      "source": "server/routes.ts:27856",
+      "source": "server/routes.ts:27931",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9516,7 +9516,7 @@
       "id": "GET /api/notifications",
       "method": "GET",
       "path": "/api/notifications",
-      "source": "server/routes.ts:31093",
+      "source": "server/routes.ts:31168",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9569,7 +9569,7 @@
       "id": "GET /api/onboarding-documents",
       "method": "GET",
       "path": "/api/onboarding-documents",
-      "source": "server/routes.ts:32990",
+      "source": "server/routes.ts:33065",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9594,7 +9594,7 @@
       "id": "GET /api/onboarding-packet-steps",
       "method": "GET",
       "path": "/api/onboarding-packet-steps",
-      "source": "server/routes.ts:30893",
+      "source": "server/routes.ts:30968",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9619,7 +9619,7 @@
       "id": "GET /api/onboarding-packets",
       "method": "GET",
       "path": "/api/onboarding-packets",
-      "source": "server/routes.ts:30812",
+      "source": "server/routes.ts:30887",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9644,7 +9644,7 @@
       "id": "GET /api/onboarding-packets/:id",
       "method": "GET",
       "path": "/api/onboarding-packets/:id",
-      "source": "server/routes.ts:30875",
+      "source": "server/routes.ts:30950",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9669,7 +9669,7 @@
       "id": "GET /api/onboarding-projects",
       "method": "GET",
       "path": "/api/onboarding-projects",
-      "source": "server/routes.ts:32845",
+      "source": "server/routes.ts:32920",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9694,7 +9694,7 @@
       "id": "GET /api/onboarding-projects/:id",
       "method": "GET",
       "path": "/api/onboarding-projects/:id",
-      "source": "server/routes.ts:32853",
+      "source": "server/routes.ts:32928",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9721,7 +9721,7 @@
       "id": "GET /api/onboarding-projects/:projectId/tasks",
       "method": "GET",
       "path": "/api/onboarding-projects/:projectId/tasks",
-      "source": "server/routes.ts:32922",
+      "source": "server/routes.ts:32997",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9748,7 +9748,7 @@
       "id": "GET /api/onboarding-templates",
       "method": "GET",
       "path": "/api/onboarding-templates",
-      "source": "server/routes.ts:32697",
+      "source": "server/routes.ts:32772",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9773,7 +9773,7 @@
       "id": "GET /api/onboarding-templates/:id",
       "method": "GET",
       "path": "/api/onboarding-templates/:id",
-      "source": "server/routes.ts:32705",
+      "source": "server/routes.ts:32780",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9800,7 +9800,7 @@
       "id": "GET /api/onboarding-templates/:templateId/tasks",
       "method": "GET",
       "path": "/api/onboarding-templates/:templateId/tasks",
-      "source": "server/routes.ts:32790",
+      "source": "server/routes.ts:32865",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9827,7 +9827,7 @@
       "id": "GET /api/onboarding/payroll-preview",
       "method": "GET",
       "path": "/api/onboarding/payroll-preview",
-      "source": "server/routes.ts:28316",
+      "source": "server/routes.ts:28391",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -9854,7 +9854,7 @@
       "id": "GET /api/onboarding/portal/:token",
       "method": "GET",
       "path": "/api/onboarding/portal/:token",
-      "source": "server/routes.ts:36709",
+      "source": "server/routes.ts:36784",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -9879,7 +9879,7 @@
       "id": "GET /api/onboarding/progress",
       "method": "GET",
       "path": "/api/onboarding/progress",
-      "source": "server/routes.ts:28136",
+      "source": "server/routes.ts:28211",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10246,7 +10246,7 @@
       "id": "GET /api/pay/:invoiceId",
       "method": "GET",
       "path": "/api/pay/:invoiceId",
-      "source": "server/routes.ts:29611",
+      "source": "server/routes.ts:29686",
       "category": "public token-protected",
       "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -10271,7 +10271,7 @@
       "id": "GET /api/payment-method-configs",
       "method": "GET",
       "path": "/api/payment-method-configs",
-      "source": "server/routes.ts:29498",
+      "source": "server/routes.ts:29573",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10302,7 +10302,7 @@
       "id": "GET /api/payments",
       "method": "GET",
       "path": "/api/payments",
-      "source": "server/routes.ts:29466",
+      "source": "server/routes.ts:29541",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10333,7 +10333,7 @@
       "id": "GET /api/payments/stripe-status/:paymentIntentId",
       "method": "GET",
       "path": "/api/payments/stripe-status/:paymentIntentId",
-      "source": "server/routes.ts:29873",
+      "source": "server/routes.ts:29948",
       "category": "public token-protected",
       "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -10358,7 +10358,7 @@
       "id": "GET /api/payroll-audit",
       "method": "GET",
       "path": "/api/payroll-audit",
-      "source": "server/routes.ts:27346",
+      "source": "server/routes.ts:27421",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10419,7 +10419,7 @@
       "id": "GET /api/payroll-payment-methods",
       "method": "GET",
       "path": "/api/payroll-payment-methods",
-      "source": "server/routes.ts:26556",
+      "source": "server/routes.ts:26631",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10447,7 +10447,7 @@
       "id": "GET /api/payroll-payment-records",
       "method": "GET",
       "path": "/api/payroll-payment-records",
-      "source": "server/routes.ts:26703",
+      "source": "server/routes.ts:26778",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10478,7 +10478,7 @@
       "id": "GET /api/payroll-payment-records/ytd-summary",
       "method": "GET",
       "path": "/api/payroll-payment-records/ytd-summary",
-      "source": "server/routes.ts:26715",
+      "source": "server/routes.ts:26790",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10715,7 +10715,7 @@
       "id": "GET /api/payroll-runs/:id/checks-pdf",
       "method": "GET",
       "path": "/api/payroll-runs/:id/checks-pdf",
-      "source": "server/routes.ts:26169",
+      "source": "server/routes.ts:26244",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -10745,7 +10745,7 @@
       "id": "GET /api/payroll-runs/:id/compliance-events",
       "method": "GET",
       "path": "/api/payroll-runs/:id/compliance-events",
-      "source": "server/routes.ts:41766",
+      "source": "server/routes.ts:41841",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -11132,7 +11132,7 @@
       "id": "GET /api/permissions/audit-log",
       "method": "GET",
       "path": "/api/permissions/audit-log",
-      "source": "server/routes.ts:35647",
+      "source": "server/routes.ts:35722",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11159,7 +11159,7 @@
       "id": "GET /api/permissions/effective/:userId",
       "method": "GET",
       "path": "/api/permissions/effective/:userId",
-      "source": "server/routes.ts:35583",
+      "source": "server/routes.ts:35658",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -11188,7 +11188,7 @@
       "id": "GET /api/permissions/export-csv",
       "method": "GET",
       "path": "/api/permissions/export-csv",
-      "source": "server/routes.ts:35889",
+      "source": "server/routes.ts:35964",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11215,7 +11215,7 @@
       "id": "GET /api/permissions/matrix",
       "method": "GET",
       "path": "/api/permissions/matrix",
-      "source": "server/routes.ts:35573",
+      "source": "server/routes.ts:35648",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11242,7 +11242,7 @@
       "id": "GET /api/platform/audit/billing",
       "method": "GET",
       "path": "/api/platform/audit/billing",
-      "source": "server/routes.ts:38066",
+      "source": "server/routes.ts:38141",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11267,7 +11267,7 @@
       "id": "GET /api/platform/audit/contracts",
       "method": "GET",
       "path": "/api/platform/audit/contracts",
-      "source": "server/routes.ts:37985",
+      "source": "server/routes.ts:38060",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11292,7 +11292,7 @@
       "id": "GET /api/platform/audit/deploy",
       "method": "GET",
       "path": "/api/platform/audit/deploy",
-      "source": "server/routes.ts:37902",
+      "source": "server/routes.ts:37977",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11317,7 +11317,7 @@
       "id": "GET /api/platform/audit/export",
       "method": "GET",
       "path": "/api/platform/audit/export",
-      "source": "server/routes.ts:38246",
+      "source": "server/routes.ts:38321",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11342,7 +11342,7 @@
       "id": "GET /api/platform/audit/features",
       "method": "GET",
       "path": "/api/platform/audit/features",
-      "source": "server/routes.ts:37943",
+      "source": "server/routes.ts:38018",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11367,7 +11367,7 @@
       "id": "GET /api/platform/audit/integrations",
       "method": "GET",
       "path": "/api/platform/audit/integrations",
-      "source": "server/routes.ts:37747",
+      "source": "server/routes.ts:37822",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11392,7 +11392,7 @@
       "id": "GET /api/platform/audit/licensing",
       "method": "GET",
       "path": "/api/platform/audit/licensing",
-      "source": "server/routes.ts:38021",
+      "source": "server/routes.ts:38096",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11417,7 +11417,7 @@
       "id": "GET /api/platform/audit/logs/app",
       "method": "GET",
       "path": "/api/platform/audit/logs/app",
-      "source": "server/routes.ts:38120",
+      "source": "server/routes.ts:38195",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11442,7 +11442,7 @@
       "id": "GET /api/platform/audit/logs/deploy",
       "method": "GET",
       "path": "/api/platform/audit/logs/deploy",
-      "source": "server/routes.ts:38173",
+      "source": "server/routes.ts:38248",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11467,7 +11467,7 @@
       "id": "GET /api/platform/audit/migrations",
       "method": "GET",
       "path": "/api/platform/audit/migrations",
-      "source": "server/routes.ts:37869",
+      "source": "server/routes.ts:37944",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11492,7 +11492,7 @@
       "id": "GET /api/platform/audit/npm-audit",
       "method": "GET",
       "path": "/api/platform/audit/npm-audit",
-      "source": "server/routes.ts:38415",
+      "source": "server/routes.ts:38490",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11517,7 +11517,7 @@
       "id": "GET /api/platform/audit/permissions",
       "method": "GET",
       "path": "/api/platform/audit/permissions",
-      "source": "server/routes.ts:37887",
+      "source": "server/routes.ts:37962",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11542,7 +11542,7 @@
       "id": "GET /api/platform/audit/readiness",
       "method": "GET",
       "path": "/api/platform/audit/readiness",
-      "source": "server/routes.ts:38490",
+      "source": "server/routes.ts:38565",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11567,7 +11567,7 @@
       "id": "GET /api/platform/audit/roles",
       "method": "GET",
       "path": "/api/platform/audit/roles",
-      "source": "server/routes.ts:37804",
+      "source": "server/routes.ts:37879",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11592,7 +11592,7 @@
       "id": "GET /api/platform/audit/routes",
       "method": "GET",
       "path": "/api/platform/audit/routes",
-      "source": "server/routes.ts:37836",
+      "source": "server/routes.ts:37911",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11617,7 +11617,7 @@
       "id": "GET /api/platform/audit/security",
       "method": "GET",
       "path": "/api/platform/audit/security",
-      "source": "server/routes.ts:38460",
+      "source": "server/routes.ts:38535",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11642,7 +11642,7 @@
       "id": "GET /api/platform/audit/system",
       "method": "GET",
       "path": "/api/platform/audit/system",
-      "source": "server/routes.ts:37731",
+      "source": "server/routes.ts:37806",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11667,7 +11667,7 @@
       "id": "GET /api/platform/audit/tenants",
       "method": "GET",
       "path": "/api/platform/audit/tenants",
-      "source": "server/routes.ts:37855",
+      "source": "server/routes.ts:37930",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11692,7 +11692,7 @@
       "id": "GET /api/platform/companies/:companyId/license",
       "method": "GET",
       "path": "/api/platform/companies/:companyId/license",
-      "source": "server/routes.ts:35842",
+      "source": "server/routes.ts:35917",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -11719,7 +11719,7 @@
       "id": "GET /api/platform/licenses",
       "method": "GET",
       "path": "/api/platform/licenses",
-      "source": "server/routes.ts:35822",
+      "source": "server/routes.ts:35897",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -11744,7 +11744,7 @@
       "id": "GET /api/platform/support-sessions",
       "method": "GET",
       "path": "/api/platform/support-sessions",
-      "source": "server/routes.ts:36102",
+      "source": "server/routes.ts:36177",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -11799,7 +11799,7 @@
       "id": "GET /api/portal/onboarding/validate",
       "method": "GET",
       "path": "/api/portal/onboarding/validate",
-      "source": "server/routes.ts:32544",
+      "source": "server/routes.ts:32619",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -11824,7 +11824,7 @@
       "id": "GET /api/portal/proposals/:id",
       "method": "GET",
       "path": "/api/portal/proposals/:id",
-      "source": "server/routes.ts:42183",
+      "source": "server/routes.ts:42258",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -11849,7 +11849,7 @@
       "id": "GET /api/portal/proposals/:id/attachments",
       "method": "GET",
       "path": "/api/portal/proposals/:id/attachments",
-      "source": "server/routes.ts:42317",
+      "source": "server/routes.ts:42392",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -11874,7 +11874,7 @@
       "id": "GET /api/portal/proposals/:id/attachments/:attId/download",
       "method": "GET",
       "path": "/api/portal/proposals/:id/attachments/:attId/download",
-      "source": "server/routes.ts:42406",
+      "source": "server/routes.ts:42481",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -11899,7 +11899,7 @@
       "id": "GET /api/portal/validate",
       "method": "GET",
       "path": "/api/portal/validate",
-      "source": "server/routes.ts:32483",
+      "source": "server/routes.ts:32558",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -11976,7 +11976,7 @@
       "id": "GET /api/privacy-audit-log",
       "method": "GET",
       "path": "/api/privacy-audit-log",
-      "source": "server/routes.ts:41337",
+      "source": "server/routes.ts:41412",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -12009,7 +12009,7 @@
       "id": "GET /api/privacy-audit-log/export-csv",
       "method": "GET",
       "path": "/api/privacy-audit-log/export-csv",
-      "source": "server/routes.ts:41398",
+      "source": "server/routes.ts:41473",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -12042,7 +12042,7 @@
       "id": "GET /api/product-api-keys",
       "method": "GET",
       "path": "/api/product-api-keys",
-      "source": "server/routes.ts:33145",
+      "source": "server/routes.ts:33220",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -12067,7 +12067,7 @@
       "id": "GET /api/provisioning/templates",
       "method": "GET",
       "path": "/api/provisioning/templates",
-      "source": "server/routes.ts:36274",
+      "source": "server/routes.ts:36349",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -12092,7 +12092,7 @@
       "id": "GET /api/provisioning/tenants",
       "method": "GET",
       "path": "/api/provisioning/tenants",
-      "source": "server/routes.ts:36278",
+      "source": "server/routes.ts:36353",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -12117,7 +12117,7 @@
       "id": "GET /api/provisioning/tenants/:companyId",
       "method": "GET",
       "path": "/api/provisioning/tenants/:companyId",
-      "source": "server/routes.ts:36285",
+      "source": "server/routes.ts:36360",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -12144,7 +12144,7 @@
       "id": "GET /api/provisioning/tenants/:companyId/audit",
       "method": "GET",
       "path": "/api/provisioning/tenants/:companyId/audit",
-      "source": "server/routes.ts:36292",
+      "source": "server/routes.ts:36367",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -12361,7 +12361,7 @@
       "id": "GET /api/recurring-billing",
       "method": "GET",
       "path": "/api/recurring-billing",
-      "source": "server/routes.ts:29887",
+      "source": "server/routes.ts:29962",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -12887,7 +12887,7 @@
       "id": "GET /api/schedule-audit-logs",
       "method": "GET",
       "path": "/api/schedule-audit-logs",
-      "source": "server/routes.ts:27844",
+      "source": "server/routes.ts:27919",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -12945,7 +12945,7 @@
       "id": "GET /api/schedule-preferences",
       "method": "GET",
       "path": "/api/schedule-preferences",
-      "source": "server/routes.ts:27302",
+      "source": "server/routes.ts:27377",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13085,7 +13085,7 @@
       "id": "GET /api/signature-packages",
       "method": "GET",
       "path": "/api/signature-packages",
-      "source": "server/routes.ts:33218",
+      "source": "server/routes.ts:33293",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13112,7 +13112,7 @@
       "id": "GET /api/signature-packages/:id",
       "method": "GET",
       "path": "/api/signature-packages/:id",
-      "source": "server/routes.ts:33227",
+      "source": "server/routes.ts:33302",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13139,7 +13139,7 @@
       "id": "GET /api/signing-documents",
       "method": "GET",
       "path": "/api/signing-documents",
-      "source": "server/routes.ts:29939",
+      "source": "server/routes.ts:30014",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13167,7 +13167,7 @@
       "id": "GET /api/signing-documents/:id/audit-trail",
       "method": "GET",
       "path": "/api/signing-documents/:id/audit-trail",
-      "source": "server/routes.ts:30169",
+      "source": "server/routes.ts:30244",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13192,7 +13192,7 @@
       "id": "GET /api/signing-documents/:id/download-signed",
       "method": "GET",
       "path": "/api/signing-documents/:id/download-signed",
-      "source": "server/routes.ts:30150",
+      "source": "server/routes.ts:30225",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13320,7 +13320,7 @@
       "id": "GET /api/stripe/publishable-key",
       "method": "GET",
       "path": "/api/stripe/publishable-key",
-      "source": "server/routes.ts:29601",
+      "source": "server/routes.ts:29676",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -13345,7 +13345,7 @@
       "id": "GET /api/system-documents",
       "method": "GET",
       "path": "/api/system-documents",
-      "source": "server/routes.ts:35092",
+      "source": "server/routes.ts:35167",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13370,7 +13370,7 @@
       "id": "GET /api/system-documents/:id",
       "method": "GET",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:35099",
+      "source": "server/routes.ts:35174",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13451,7 +13451,7 @@
       "id": "GET /api/tenant-retention-policy",
       "method": "GET",
       "path": "/api/tenant-retention-policy",
-      "source": "server/routes.ts:42042",
+      "source": "server/routes.ts:42117",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13481,7 +13481,7 @@
       "id": "GET /api/tenants",
       "method": "GET",
       "path": "/api/tenants",
-      "source": "server/routes.ts:35952",
+      "source": "server/routes.ts:36027",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -13506,7 +13506,7 @@
       "id": "GET /api/tenants/:id",
       "method": "GET",
       "path": "/api/tenants/:id",
-      "source": "server/routes.ts:36027",
+      "source": "server/routes.ts:36102",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -13584,7 +13584,7 @@
       "id": "GET /api/time-off-requests",
       "method": "GET",
       "path": "/api/time-off-requests",
-      "source": "server/routes.ts:27144",
+      "source": "server/routes.ts:27219",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13612,7 +13612,7 @@
       "id": "GET /api/time-off-requests/:id",
       "method": "GET",
       "path": "/api/time-off-requests/:id",
-      "source": "server/routes.ts:27160",
+      "source": "server/routes.ts:27235",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13695,7 +13695,7 @@
       "id": "GET /api/trade-transactions",
       "method": "GET",
       "path": "/api/trade-transactions",
-      "source": "server/routes.ts:35130",
+      "source": "server/routes.ts:35205",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13723,7 +13723,7 @@
       "id": "GET /api/trade-transactions/:id",
       "method": "GET",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:35154",
+      "source": "server/routes.ts:35229",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13748,7 +13748,7 @@
       "id": "GET /api/trade-transactions/:id/attachments",
       "method": "GET",
       "path": "/api/trade-transactions/:id/attachments",
-      "source": "server/routes.ts:35247",
+      "source": "server/routes.ts:35322",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13773,7 +13773,7 @@
       "id": "GET /api/trade-transactions/:id/audit-logs",
       "method": "GET",
       "path": "/api/trade-transactions/:id/audit-logs",
-      "source": "server/routes.ts:35272",
+      "source": "server/routes.ts:35347",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13798,7 +13798,7 @@
       "id": "GET /api/trade-transactions/:id/items",
       "method": "GET",
       "path": "/api/trade-transactions/:id/items",
-      "source": "server/routes.ts:35227",
+      "source": "server/routes.ts:35302",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -13823,7 +13823,7 @@
       "id": "GET /api/trade-transactions/reporting-summary",
       "method": "GET",
       "path": "/api/trade-transactions/reporting-summary",
-      "source": "server/routes.ts:35142",
+      "source": "server/routes.ts:35217",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -13909,7 +13909,7 @@
       "id": "GET /api/trial/status",
       "method": "GET",
       "path": "/api/trial/status",
-      "source": "server/routes.ts:28089",
+      "source": "server/routes.ts:28164",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14155,7 +14155,7 @@
       "id": "GET /api/webhook-configs",
       "method": "GET",
       "path": "/api/webhook-configs",
-      "source": "server/routes.ts:28774",
+      "source": "server/routes.ts:28849",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -14180,7 +14180,7 @@
       "id": "GET /api/webhook-events",
       "method": "GET",
       "path": "/api/webhook-events",
-      "source": "server/routes.ts:33822",
+      "source": "server/routes.ts:33897",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -14207,7 +14207,7 @@
       "id": "GET /api/webhooks/esign/:provider",
       "method": "GET",
       "path": "/api/webhooks/esign/:provider",
-      "source": "server/routes.ts:33367",
+      "source": "server/routes.ts:33442",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -14232,7 +14232,7 @@
       "id": "GET /api/worker-agreements",
       "method": "GET",
       "path": "/api/worker-agreements",
-      "source": "server/routes.ts:36406",
+      "source": "server/routes.ts:36481",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14260,7 +14260,7 @@
       "id": "GET /api/worker-agreements/:id",
       "method": "GET",
       "path": "/api/worker-agreements/:id",
-      "source": "server/routes.ts:36418",
+      "source": "server/routes.ts:36493",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14370,7 +14370,7 @@
       "id": "GET /api/worker-onboarding",
       "method": "GET",
       "path": "/api/worker-onboarding",
-      "source": "server/routes.ts:36473",
+      "source": "server/routes.ts:36548",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14401,7 +14401,7 @@
       "id": "GET /api/worker-onboarding/:id",
       "method": "GET",
       "path": "/api/worker-onboarding/:id",
-      "source": "server/routes.ts:36486",
+      "source": "server/routes.ts:36561",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14431,7 +14431,7 @@
       "id": "GET /api/worker-onboarding/:id/audit-log",
       "method": "GET",
       "path": "/api/worker-onboarding/:id/audit-log",
-      "source": "server/routes.ts:36697",
+      "source": "server/routes.ts:36772",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14458,7 +14458,7 @@
       "id": "GET /api/worker-onboarding/:id/documents",
       "method": "GET",
       "path": "/api/worker-onboarding/:id/documents",
-      "source": "server/routes.ts:36686",
+      "source": "server/routes.ts:36761",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14485,7 +14485,7 @@
       "id": "GET /api/worker-onboarding/:id/steps",
       "method": "GET",
       "path": "/api/worker-onboarding/:id/steps",
-      "source": "server/routes.ts:36658",
+      "source": "server/routes.ts:36733",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14596,7 +14596,7 @@
       "id": "GET /api/workers/:id/data-export",
       "method": "GET",
       "path": "/api/workers/:id/data-export",
-      "source": "server/routes.ts:41182",
+      "source": "server/routes.ts:41257",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14762,7 +14762,7 @@
       "id": "PATCH /api/1099-summaries/:id",
       "method": "PATCH",
       "path": "/api/1099-summaries/:id",
-      "source": "server/routes.ts:35561",
+      "source": "server/routes.ts:35636",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -14906,7 +14906,7 @@
       "id": "PATCH /api/admin/license-requests/:id/status",
       "method": "PATCH",
       "path": "/api/admin/license-requests/:id/status",
-      "source": "server/routes.ts:34500",
+      "source": "server/routes.ts:34575",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -14933,7 +14933,7 @@
       "id": "PATCH /api/agreement-templates/:id",
       "method": "PATCH",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:36390",
+      "source": "server/routes.ts:36465",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -14961,7 +14961,7 @@
       "id": "PATCH /api/app-doctor/repair-tickets/:id/approve",
       "method": "PATCH",
       "path": "/api/app-doctor/repair-tickets/:id/approve",
-      "source": "server/routes.ts:32265",
+      "source": "server/routes.ts:32340",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -14989,7 +14989,7 @@
       "id": "PATCH /api/app-doctor/repair-tickets/:id/reject",
       "method": "PATCH",
       "path": "/api/app-doctor/repair-tickets/:id/reject",
-      "source": "server/routes.ts:32287",
+      "source": "server/routes.ts:32362",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -15017,7 +15017,7 @@
       "id": "PATCH /api/app-doctor/reports/:id",
       "method": "PATCH",
       "path": "/api/app-doctor/reports/:id",
-      "source": "server/routes.ts:31820",
+      "source": "server/routes.ts:31895",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -15045,7 +15045,7 @@
       "id": "PATCH /api/automation-rules/:id",
       "method": "PATCH",
       "path": "/api/automation-rules/:id",
-      "source": "server/routes.ts:31075",
+      "source": "server/routes.ts:31150",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -15072,7 +15072,7 @@
       "id": "PATCH /api/biz-document-items/:id",
       "method": "PATCH",
       "path": "/api/biz-document-items/:id",
-      "source": "server/routes.ts:37170",
+      "source": "server/routes.ts:37245",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15099,7 +15099,7 @@
       "id": "PATCH /api/biz-documents/:id",
       "method": "PATCH",
       "path": "/api/biz-documents/:id",
-      "source": "server/routes.ts:36960",
+      "source": "server/routes.ts:37035",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15183,7 +15183,7 @@
       "id": "PATCH /api/check-templates/:id",
       "method": "PATCH",
       "path": "/api/check-templates/:id",
-      "source": "server/routes.ts:24481",
+      "source": "server/routes.ts:24556",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15391,7 +15391,7 @@
       "id": "PATCH /api/compliance/company/:companyId/profile",
       "method": "PATCH",
       "path": "/api/compliance/company/:companyId/profile",
-      "source": "server/routes.ts:41719",
+      "source": "server/routes.ts:41794",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15420,7 +15420,7 @@
       "id": "PATCH /api/compliance/worker/:workerId/profile",
       "method": "PATCH",
       "path": "/api/compliance/worker/:workerId/profile",
-      "source": "server/routes.ts:41753",
+      "source": "server/routes.ts:41828",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15859,7 +15859,7 @@
       "id": "PATCH /api/customers/:id",
       "method": "PATCH",
       "path": "/api/customers/:id",
-      "source": "server/routes.ts:29034",
+      "source": "server/routes.ts:29109",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -15970,7 +15970,7 @@
       "id": "PATCH /api/document-folders/:id",
       "method": "PATCH",
       "path": "/api/document-folders/:id",
-      "source": "server/routes.ts:30435",
+      "source": "server/routes.ts:30510",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16025,7 +16025,7 @@
       "id": "PATCH /api/document-retention-policies/:id",
       "method": "PATCH",
       "path": "/api/document-retention-policies/:id",
-      "source": "server/routes.ts:30638",
+      "source": "server/routes.ts:30713",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16054,7 +16054,7 @@
       "id": "PATCH /api/document-retention-policies/:id/legal-basis",
       "method": "PATCH",
       "path": "/api/document-retention-policies/:id/legal-basis",
-      "source": "server/routes.ts:41563",
+      "source": "server/routes.ts:41638",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16083,7 +16083,7 @@
       "id": "PATCH /api/documents/:id",
       "method": "PATCH",
       "path": "/api/documents/:id",
-      "source": "server/routes.ts:30341",
+      "source": "server/routes.ts:30416",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16113,7 +16113,7 @@
       "id": "PATCH /api/eligibility-rule-sets/:id",
       "method": "PATCH",
       "path": "/api/eligibility-rule-sets/:id",
-      "source": "server/routes.ts:27828",
+      "source": "server/routes.ts:27903",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16417,7 +16417,7 @@
       "id": "PATCH /api/funding-accounts/:id",
       "method": "PATCH",
       "path": "/api/funding-accounts/:id",
-      "source": "server/routes.ts:26653",
+      "source": "server/routes.ts:26728",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16503,7 +16503,7 @@
       "id": "PATCH /api/inventory/:id",
       "method": "PATCH",
       "path": "/api/inventory/:id",
-      "source": "server/routes.ts:39234",
+      "source": "server/routes.ts:39309",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16533,7 +16533,7 @@
       "id": "PATCH /api/invoice-approval-workflows/:id",
       "method": "PATCH",
       "path": "/api/invoice-approval-workflows/:id",
-      "source": "server/routes.ts:31044",
+      "source": "server/routes.ts:31119",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16563,7 +16563,7 @@
       "id": "PATCH /api/invoice-templates/:id",
       "method": "PATCH",
       "path": "/api/invoice-templates/:id",
-      "source": "server/routes.ts:29076",
+      "source": "server/routes.ts:29151",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16593,7 +16593,7 @@
       "id": "PATCH /api/invoices/:id",
       "method": "PATCH",
       "path": "/api/invoices/:id",
-      "source": "server/routes.ts:29134",
+      "source": "server/routes.ts:29209",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16729,7 +16729,7 @@
       "id": "PATCH /api/kpi/labor-goals/:id",
       "method": "PATCH",
       "path": "/api/kpi/labor-goals/:id",
-      "source": "server/routes.ts:40065",
+      "source": "server/routes.ts:40140",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16758,7 +16758,7 @@
       "id": "PATCH /api/kpi/revenue-goals/:id",
       "method": "PATCH",
       "path": "/api/kpi/revenue-goals/:id",
-      "source": "server/routes.ts:40160",
+      "source": "server/routes.ts:40235",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -16815,7 +16815,7 @@
       "id": "PATCH /api/marketplace/listings/:id",
       "method": "PATCH",
       "path": "/api/marketplace/listings/:id",
-      "source": "server/routes.ts:27501",
+      "source": "server/routes.ts:27576",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16840,7 +16840,7 @@
       "id": "PATCH /api/marketplace/requests/:id/review",
       "method": "PATCH",
       "path": "/api/marketplace/requests/:id/review",
-      "source": "server/routes.ts:27665",
+      "source": "server/routes.ts:27740",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16897,7 +16897,7 @@
       "id": "PATCH /api/messages/:id/read",
       "method": "PATCH",
       "path": "/api/messages/:id/read",
-      "source": "server/routes.ts:35070",
+      "source": "server/routes.ts:35145",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16922,7 +16922,7 @@
       "id": "PATCH /api/my/preferences",
       "method": "PATCH",
       "path": "/api/my/preferences",
-      "source": "server/routes.ts:26838",
+      "source": "server/routes.ts:26913",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16947,7 +16947,7 @@
       "id": "PATCH /api/my/qualifications/:id",
       "method": "PATCH",
       "path": "/api/my/qualifications/:id",
-      "source": "server/routes.ts:26993",
+      "source": "server/routes.ts:27068",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -16972,7 +16972,7 @@
       "id": "PATCH /api/my/worker",
       "method": "PATCH",
       "path": "/api/my/worker",
-      "source": "server/routes.ts:26800",
+      "source": "server/routes.ts:26875",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17027,7 +17027,7 @@
       "id": "PATCH /api/notifications/:id",
       "method": "PATCH",
       "path": "/api/notifications/:id",
-      "source": "server/routes.ts:31107",
+      "source": "server/routes.ts:31182",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -17052,7 +17052,7 @@
       "id": "PATCH /api/onboarding-documents/:id",
       "method": "PATCH",
       "path": "/api/onboarding-documents/:id",
-      "source": "server/routes.ts:33017",
+      "source": "server/routes.ts:33092",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17079,7 +17079,7 @@
       "id": "PATCH /api/onboarding-packet-steps/:id",
       "method": "PATCH",
       "path": "/api/onboarding-packet-steps/:id",
-      "source": "server/routes.ts:30902",
+      "source": "server/routes.ts:30977",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17106,7 +17106,7 @@
       "id": "PATCH /api/onboarding-packets/:id",
       "method": "PATCH",
       "path": "/api/onboarding-packets/:id",
-      "source": "server/routes.ts:30884",
+      "source": "server/routes.ts:30959",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -17134,7 +17134,7 @@
       "id": "PATCH /api/onboarding-projects/:id",
       "method": "PATCH",
       "path": "/api/onboarding-projects/:id",
-      "source": "server/routes.ts:32889",
+      "source": "server/routes.ts:32964",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17161,7 +17161,7 @@
       "id": "PATCH /api/onboarding-tasks/:id",
       "method": "PATCH",
       "path": "/api/onboarding-tasks/:id",
-      "source": "server/routes.ts:32947",
+      "source": "server/routes.ts:33022",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17188,7 +17188,7 @@
       "id": "PATCH /api/onboarding-template-tasks/:id",
       "method": "PATCH",
       "path": "/api/onboarding-template-tasks/:id",
-      "source": "server/routes.ts:32814",
+      "source": "server/routes.ts:32889",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17215,7 +17215,7 @@
       "id": "PATCH /api/onboarding-templates/:id",
       "method": "PATCH",
       "path": "/api/onboarding-templates/:id",
-      "source": "server/routes.ts:32733",
+      "source": "server/routes.ts:32808",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17242,7 +17242,7 @@
       "id": "PATCH /api/onboarding/progress",
       "method": "PATCH",
       "path": "/api/onboarding/progress",
-      "source": "server/routes.ts:28150",
+      "source": "server/routes.ts:28225",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17530,7 +17530,7 @@
       "id": "PATCH /api/payment-method-configs/:id",
       "method": "PATCH",
       "path": "/api/payment-method-configs/:id",
-      "source": "server/routes.ts:29521",
+      "source": "server/routes.ts:29596",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17619,7 +17619,7 @@
       "id": "PATCH /api/payroll-payment-methods/:id",
       "method": "PATCH",
       "path": "/api/payroll-payment-methods/:id",
-      "source": "server/routes.ts:26573",
+      "source": "server/routes.ts:26648",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17650,7 +17650,7 @@
       "id": "PATCH /api/payroll-payment-records/:id",
       "method": "PATCH",
       "path": "/api/payroll-payment-records/:id",
-      "source": "server/routes.ts:26750",
+      "source": "server/routes.ts:26825",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17769,7 +17769,7 @@
       "id": "PATCH /api/portal/onboarding/steps/:stepId",
       "method": "PATCH",
       "path": "/api/portal/onboarding/steps/:stepId",
-      "source": "server/routes.ts:32578",
+      "source": "server/routes.ts:32653",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -17851,7 +17851,7 @@
       "id": "PATCH /api/product-api-keys/:id",
       "method": "PATCH",
       "path": "/api/product-api-keys/:id",
-      "source": "server/routes.ts:33185",
+      "source": "server/routes.ts:33260",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -17903,7 +17903,7 @@
       "id": "PATCH /api/provisioning/projects/:id",
       "method": "PATCH",
       "path": "/api/provisioning/projects/:id",
-      "source": "server/routes.ts:36355",
+      "source": "server/routes.ts:36430",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requirePlatformRole(), requirePlatformRole())",
       "auth": {
@@ -17928,7 +17928,7 @@
       "id": "PATCH /api/provisioning/tenants/:companyId/gates",
       "method": "PATCH",
       "path": "/api/provisioning/tenants/:companyId/gates",
-      "source": "server/routes.ts:36345",
+      "source": "server/routes.ts:36420",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -18039,7 +18039,7 @@
       "id": "PATCH /api/recurring-billing/:id",
       "method": "PATCH",
       "path": "/api/recurring-billing/:id",
-      "source": "server/routes.ts:29905",
+      "source": "server/routes.ts:29980",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -18389,7 +18389,7 @@
       "id": "PATCH /api/schedule-preferences/:id",
       "method": "PATCH",
       "path": "/api/schedule-preferences/:id",
-      "source": "server/routes.ts:27327",
+      "source": "server/routes.ts:27402",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -18530,7 +18530,7 @@
       "id": "PATCH /api/system-documents/:id",
       "method": "PATCH",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:35114",
+      "source": "server/routes.ts:35189",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -18555,7 +18555,7 @@
       "id": "PATCH /api/tax-wizard/snapshots/:id",
       "method": "PATCH",
       "path": "/api/tax-wizard/snapshots/:id",
-      "source": "server/routes.ts:24394",
+      "source": "server/routes.ts:24469",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -18615,7 +18615,7 @@
       "id": "PATCH /api/tenants/:id",
       "method": "PATCH",
       "path": "/api/tenants/:id",
-      "source": "server/routes.ts:36074",
+      "source": "server/routes.ts:36149",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -18671,7 +18671,7 @@
       "id": "PATCH /api/time-off-requests/:id",
       "method": "PATCH",
       "path": "/api/time-off-requests/:id",
-      "source": "server/routes.ts:27183",
+      "source": "server/routes.ts:27258",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -18698,7 +18698,7 @@
       "id": "PATCH /api/time-off-requests/:id/review",
       "method": "PATCH",
       "path": "/api/time-off-requests/:id/review",
-      "source": "server/routes.ts:27202",
+      "source": "server/routes.ts:27277",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -18791,7 +18791,7 @@
       "id": "PATCH /api/trade-transactions/:id",
       "method": "PATCH",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:35172",
+      "source": "server/routes.ts:35247",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -18933,7 +18933,7 @@
       "id": "PATCH /api/webhook-configs/:id",
       "method": "PATCH",
       "path": "/api/webhook-configs/:id",
-      "source": "server/routes.ts:28800",
+      "source": "server/routes.ts:28875",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -18962,7 +18962,7 @@
       "id": "PATCH /api/worker-agreements/:id",
       "method": "PATCH",
       "path": "/api/worker-agreements/:id",
-      "source": "server/routes.ts:36436",
+      "source": "server/routes.ts:36511",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19050,7 +19050,7 @@
       "id": "PATCH /api/worker-onboarding/:id",
       "method": "PATCH",
       "path": "/api/worker-onboarding/:id",
-      "source": "server/routes.ts:36542",
+      "source": "server/routes.ts:36617",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19080,7 +19080,7 @@
       "id": "PATCH /api/worker-onboarding/:id/steps/:stepId",
       "method": "PATCH",
       "path": "/api/worker-onboarding/:id/steps/:stepId",
-      "source": "server/routes.ts:36673",
+      "source": "server/routes.ts:36748",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19140,7 +19140,7 @@
       "id": "POST /api/1099-summaries/:id/mark-filed",
       "method": "POST",
       "path": "/api/1099-summaries/:id/mark-filed",
-      "source": "server/routes.ts:35550",
+      "source": "server/routes.ts:35625",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19169,7 +19169,7 @@
       "id": "POST /api/1099-summaries/generate",
       "method": "POST",
       "path": "/api/1099-summaries/generate",
-      "source": "server/routes.ts:35537",
+      "source": "server/routes.ts:35612",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19441,7 +19441,7 @@
       "id": "POST /api/admin/provision-demo",
       "method": "POST",
       "path": "/api/admin/provision-demo",
-      "source": "server/routes.ts:28474",
+      "source": "server/routes.ts:28549",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -19466,7 +19466,7 @@
       "id": "POST /api/admin/sms-config/test",
       "method": "POST",
       "path": "/api/admin/sms-config/test",
-      "source": "server/routes.ts:34415",
+      "source": "server/routes.ts:34490",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19495,7 +19495,7 @@
       "id": "POST /api/admin/smtp-config/test",
       "method": "POST",
       "path": "/api/admin/smtp-config/test",
-      "source": "server/routes.ts:34225",
+      "source": "server/routes.ts:34300",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19524,7 +19524,7 @@
       "id": "POST /api/admin/test-notification",
       "method": "POST",
       "path": "/api/admin/test-notification",
-      "source": "server/routes.ts:33980",
+      "source": "server/routes.ts:34055",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -19551,7 +19551,7 @@
       "id": "POST /api/admin/test-sms",
       "method": "POST",
       "path": "/api/admin/test-sms",
-      "source": "server/routes.ts:33922",
+      "source": "server/routes.ts:33997",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -19578,7 +19578,7 @@
       "id": "POST /api/agreement-templates",
       "method": "POST",
       "path": "/api/agreement-templates",
-      "source": "server/routes.ts:36382",
+      "source": "server/routes.ts:36457",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -19606,7 +19606,7 @@
       "id": "POST /api/analytics/event",
       "method": "POST",
       "path": "/api/analytics/event",
-      "source": "server/routes.ts:28395",
+      "source": "server/routes.ts:28470",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -19631,7 +19631,7 @@
       "id": "POST /api/app-doctor/repair-tickets",
       "method": "POST",
       "path": "/api/app-doctor/repair-tickets",
-      "source": "server/routes.ts:32206",
+      "source": "server/routes.ts:32281",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19659,7 +19659,7 @@
       "id": "POST /api/app-doctor/repair-tickets/:id/create-pr",
       "method": "POST",
       "path": "/api/app-doctor/repair-tickets/:id/create-pr",
-      "source": "server/routes.ts:32302",
+      "source": "server/routes.ts:32377",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19687,7 +19687,7 @@
       "id": "POST /api/app-doctor/reports",
       "method": "POST",
       "path": "/api/app-doctor/reports",
-      "source": "server/routes.ts:31781",
+      "source": "server/routes.ts:31856",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19715,7 +19715,7 @@
       "id": "POST /api/app-doctor/reports/:id/analyze",
       "method": "POST",
       "path": "/api/app-doctor/reports/:id/analyze",
-      "source": "server/routes.ts:31807",
+      "source": "server/routes.ts:31882",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19745,7 +19745,7 @@
       "id": "POST /api/app-doctor/reports/:id/revalidate",
       "method": "POST",
       "path": "/api/app-doctor/reports/:id/revalidate",
-      "source": "server/routes.ts:31694",
+      "source": "server/routes.ts:31769",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19775,7 +19775,7 @@
       "id": "POST /api/app-doctor/reports/revalidate-active",
       "method": "POST",
       "path": "/api/app-doctor/reports/revalidate-active",
-      "source": "server/routes.ts:31718",
+      "source": "server/routes.ts:31793",
       "category": "internal diagnostics/health",
       "justification": "path identifies an internal health/diagnostics endpoint",
       "auth": {
@@ -19836,7 +19836,7 @@
       "id": "POST /api/auth/issue-restore-token",
       "method": "POST",
       "path": "/api/auth/issue-restore-token",
-      "source": "server/routes.ts:33763",
+      "source": "server/routes.ts:33838",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -19913,7 +19913,7 @@
       "id": "POST /api/auth/mfa/confirm",
       "method": "POST",
       "path": "/api/auth/mfa/confirm",
-      "source": "server/routes.ts:41005",
+      "source": "server/routes.ts:41080",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19940,7 +19940,7 @@
       "id": "POST /api/auth/mfa/disable",
       "method": "POST",
       "path": "/api/auth/mfa/disable",
-      "source": "server/routes.ts:41046",
+      "source": "server/routes.ts:41121",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19967,7 +19967,7 @@
       "id": "POST /api/auth/mfa/enforce",
       "method": "POST",
       "path": "/api/auth/mfa/enforce",
-      "source": "server/routes.ts:41136",
+      "source": "server/routes.ts:41211",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -19998,7 +19998,7 @@
       "id": "POST /api/auth/mfa/enroll",
       "method": "POST",
       "path": "/api/auth/mfa/enroll",
-      "source": "server/routes.ts:40971",
+      "source": "server/routes.ts:41046",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -20050,7 +20050,7 @@
       "id": "POST /api/auth/mfa/verify",
       "method": "POST",
       "path": "/api/auth/mfa/verify",
-      "source": "server/routes.ts:41111",
+      "source": "server/routes.ts:41186",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -20127,7 +20127,7 @@
       "id": "POST /api/auth/resend-verification",
       "method": "POST",
       "path": "/api/auth/resend-verification",
-      "source": "server/routes.ts:28058",
+      "source": "server/routes.ts:28133",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -20152,7 +20152,7 @@
       "id": "POST /api/auth/token-restore",
       "method": "POST",
       "path": "/api/auth/token-restore",
-      "source": "server/routes.ts:33780",
+      "source": "server/routes.ts:33855",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -20179,7 +20179,7 @@
       "id": "POST /api/auth/verify-email",
       "method": "POST",
       "path": "/api/auth/verify-email",
-      "source": "server/routes.ts:28025",
+      "source": "server/routes.ts:28100",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -20206,7 +20206,7 @@
       "id": "POST /api/automation-rules",
       "method": "POST",
       "path": "/api/automation-rules",
-      "source": "server/routes.ts:31068",
+      "source": "server/routes.ts:31143",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -20233,7 +20233,7 @@
       "id": "POST /api/billing/activate",
       "method": "POST",
       "path": "/api/billing/activate",
-      "source": "server/routes.ts:28862",
+      "source": "server/routes.ts:28937",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20260,7 +20260,7 @@
       "id": "POST /api/biz-documents",
       "method": "POST",
       "path": "/api/biz-documents",
-      "source": "server/routes.ts:36900",
+      "source": "server/routes.ts:36975",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20287,7 +20287,7 @@
       "id": "POST /api/biz-documents/:id/approve",
       "method": "POST",
       "path": "/api/biz-documents/:id/approve",
-      "source": "server/routes.ts:37011",
+      "source": "server/routes.ts:37086",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20317,7 +20317,7 @@
       "id": "POST /api/biz-documents/:id/attachments",
       "method": "POST",
       "path": "/api/biz-documents/:id/attachments",
-      "source": "server/routes.ts:37199",
+      "source": "server/routes.ts:37274",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20344,7 +20344,7 @@
       "id": "POST /api/biz-documents/:id/convert-to-invoice",
       "method": "POST",
       "path": "/api/biz-documents/:id/convert-to-invoice",
-      "source": "server/routes.ts:37079",
+      "source": "server/routes.ts:37154",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20374,7 +20374,7 @@
       "id": "POST /api/biz-documents/:id/items",
       "method": "POST",
       "path": "/api/biz-documents/:id/items",
-      "source": "server/routes.ts:37160",
+      "source": "server/routes.ts:37235",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20401,7 +20401,7 @@
       "id": "POST /api/biz-documents/:id/items/replace",
       "method": "POST",
       "path": "/api/biz-documents/:id/items/replace",
-      "source": "server/routes.ts:37129",
+      "source": "server/routes.ts:37204",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20428,7 +20428,7 @@
       "id": "POST /api/biz-documents/:id/mark-paid",
       "method": "POST",
       "path": "/api/biz-documents/:id/mark-paid",
-      "source": "server/routes.ts:37052",
+      "source": "server/routes.ts:37127",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20458,7 +20458,7 @@
       "id": "POST /api/biz-documents/:id/reject",
       "method": "POST",
       "path": "/api/biz-documents/:id/reject",
-      "source": "server/routes.ts:37024",
+      "source": "server/routes.ts:37099",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20488,7 +20488,7 @@
       "id": "POST /api/biz-documents/:id/request-revision",
       "method": "POST",
       "path": "/api/biz-documents/:id/request-revision",
-      "source": "server/routes.ts:37038",
+      "source": "server/routes.ts:37113",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20518,7 +20518,7 @@
       "id": "POST /api/biz-documents/:id/send-email",
       "method": "POST",
       "path": "/api/biz-documents/:id/send-email",
-      "source": "server/routes.ts:37579",
+      "source": "server/routes.ts:37654",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20548,7 +20548,7 @@
       "id": "POST /api/biz-documents/:id/submit",
       "method": "POST",
       "path": "/api/biz-documents/:id/submit",
-      "source": "server/routes.ts:36996",
+      "source": "server/routes.ts:37071",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20575,7 +20575,7 @@
       "id": "POST /api/biz-documents/:id/void",
       "method": "POST",
       "path": "/api/biz-documents/:id/void",
-      "source": "server/routes.ts:37066",
+      "source": "server/routes.ts:37141",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20633,7 +20633,7 @@
       "id": "POST /api/breach-incidents",
       "method": "POST",
       "path": "/api/breach-incidents",
-      "source": "server/routes.ts:41493",
+      "source": "server/routes.ts:41568",
       "category": "platform-console only",
       "justification": "requires an explicit platform_* role (requireAuth, requireRole(\"platform_super_admin\", \"platform_admin\"))",
       "auth": {
@@ -20717,7 +20717,7 @@
       "id": "POST /api/check-print-audit",
       "method": "POST",
       "path": "/api/check-print-audit",
-      "source": "server/routes.ts:24563",
+      "source": "server/routes.ts:24638",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20744,7 +20744,7 @@
       "id": "POST /api/check-templates",
       "method": "POST",
       "path": "/api/check-templates",
-      "source": "server/routes.ts:24455",
+      "source": "server/routes.ts:24530",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20771,7 +20771,7 @@
       "id": "POST /api/checks/:payrollItemId/reprint",
       "method": "POST",
       "path": "/api/checks/:payrollItemId/reprint",
-      "source": "server/routes.ts:26384",
+      "source": "server/routes.ts:26459",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20801,7 +20801,7 @@
       "id": "POST /api/checks/:payrollItemId/void",
       "method": "POST",
       "path": "/api/checks/:payrollItemId/void",
-      "source": "server/routes.ts:26340",
+      "source": "server/routes.ts:26415",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -20917,7 +20917,7 @@
       "id": "POST /api/company-branding/logo",
       "method": "POST",
       "path": "/api/company-branding/logo",
-      "source": "server/routes.ts:36835",
+      "source": "server/routes.ts:36910",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -21473,7 +21473,7 @@
       "id": "POST /api/contractor-documents/upload",
       "method": "POST",
       "path": "/api/contractor-documents/upload",
-      "source": "server/routes.ts:35307",
+      "source": "server/routes.ts:35382",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23392,7 +23392,7 @@
       "id": "POST /api/contractor-trade-compensation",
       "method": "POST",
       "path": "/api/contractor-trade-compensation",
-      "source": "server/routes.ts:26502",
+      "source": "server/routes.ts:26577",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23423,7 +23423,7 @@
       "id": "POST /api/contractor-trade-compensation/:id/approve",
       "method": "POST",
       "path": "/api/contractor-trade-compensation/:id/approve",
-      "source": "server/routes.ts:26543",
+      "source": "server/routes.ts:26618",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -23615,7 +23615,7 @@
       "id": "POST /api/customers",
       "method": "POST",
       "path": "/api/customers",
-      "source": "server/routes.ts:28950",
+      "source": "server/routes.ts:29025",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23673,7 +23673,7 @@
       "id": "POST /api/demo/login",
       "method": "POST",
       "path": "/api/demo/login",
-      "source": "server/routes.ts:28420",
+      "source": "server/routes.ts:28495",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -23698,7 +23698,7 @@
       "id": "POST /api/demo/provision",
       "method": "POST",
       "path": "/api/demo/provision",
-      "source": "server/routes.ts:28427",
+      "source": "server/routes.ts:28502",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -23751,7 +23751,7 @@
       "id": "POST /api/device-tokens",
       "method": "POST",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:33646",
+      "source": "server/routes.ts:33721",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -23804,7 +23804,7 @@
       "id": "POST /api/document-acls",
       "method": "POST",
       "path": "/api/document-acls",
-      "source": "server/routes.ts:30584",
+      "source": "server/routes.ts:30659",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23831,7 +23831,7 @@
       "id": "POST /api/document-folders",
       "method": "POST",
       "path": "/api/document-folders",
-      "source": "server/routes.ts:29931",
+      "source": "server/routes.ts:30006",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23934,7 +23934,7 @@
       "id": "POST /api/document-retention-policies",
       "method": "POST",
       "path": "/api/document-retention-policies",
-      "source": "server/routes.ts:30631",
+      "source": "server/routes.ts:30706",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23961,7 +23961,7 @@
       "id": "POST /api/document-retention-policies/seed",
       "method": "POST",
       "path": "/api/document-retention-policies/seed",
-      "source": "server/routes.ts:30657",
+      "source": "server/routes.ts:30732",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -23990,7 +23990,7 @@
       "id": "POST /api/document-retention/disposition-review",
       "method": "POST",
       "path": "/api/document-retention/disposition-review",
-      "source": "server/routes.ts:30684",
+      "source": "server/routes.ts:30759",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -24019,7 +24019,7 @@
       "id": "POST /api/document-versions",
       "method": "POST",
       "path": "/api/document-versions",
-      "source": "server/routes.ts:30477",
+      "source": "server/routes.ts:30552",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -24047,7 +24047,7 @@
       "id": "POST /api/documents",
       "method": "POST",
       "path": "/api/documents",
-      "source": "server/routes.ts:30322",
+      "source": "server/routes.ts:30397",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -24075,7 +24075,7 @@
       "id": "POST /api/documents/:id/disposition",
       "method": "POST",
       "path": "/api/documents/:id/disposition",
-      "source": "server/routes.ts:30758",
+      "source": "server/routes.ts:30833",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -24104,7 +24104,7 @@
       "id": "POST /api/documents/:id/send-for-signature",
       "method": "POST",
       "path": "/api/documents/:id/send-for-signature",
-      "source": "server/routes.ts:30004",
+      "source": "server/routes.ts:30079",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -24132,7 +24132,7 @@
       "id": "POST /api/documents/:id/upload",
       "method": "POST",
       "path": "/api/documents/:id/upload",
-      "source": "server/routes.ts:30500",
+      "source": "server/routes.ts:30575",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -24190,7 +24190,7 @@
       "id": "POST /api/eligibility-rule-sets",
       "method": "POST",
       "path": "/api/eligibility-rule-sets",
-      "source": "server/routes.ts:27821",
+      "source": "server/routes.ts:27896",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -24608,7 +24608,7 @@
       "id": "POST /api/engagement-events",
       "method": "POST",
       "path": "/api/engagement-events",
-      "source": "server/routes.ts:33066",
+      "source": "server/routes.ts:33141",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25086,7 +25086,7 @@
       "id": "POST /api/feature-registry/activate",
       "method": "POST",
       "path": "/api/feature-registry/activate",
-      "source": "server/routes.ts:40736",
+      "source": "server/routes.ts:40811",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25113,7 +25113,7 @@
       "id": "POST /api/feature-registry/bulk-activate",
       "method": "POST",
       "path": "/api/feature-registry/bulk-activate",
-      "source": "server/routes.ts:40791",
+      "source": "server/routes.ts:40866",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25192,7 +25192,7 @@
       "id": "POST /api/funding-accounts",
       "method": "POST",
       "path": "/api/funding-accounts",
-      "source": "server/routes.ts:26647",
+      "source": "server/routes.ts:26722",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -25250,7 +25250,7 @@
       "id": "POST /api/funding-accounts/quick-setup",
       "method": "POST",
       "path": "/api/funding-accounts/quick-setup",
-      "source": "server/routes.ts:26676",
+      "source": "server/routes.ts:26751",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25417,7 +25417,7 @@
       "id": "POST /api/integration-events/:id/retry",
       "method": "POST",
       "path": "/api/integration-events/:id/retry",
-      "source": "server/routes.ts:28831",
+      "source": "server/routes.ts:28906",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25446,7 +25446,7 @@
       "id": "POST /api/inventory",
       "method": "POST",
       "path": "/api/inventory",
-      "source": "server/routes.ts:39215",
+      "source": "server/routes.ts:39290",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25476,7 +25476,7 @@
       "id": "POST /api/invoice-approval-workflows",
       "method": "POST",
       "path": "/api/invoice-approval-workflows",
-      "source": "server/routes.ts:31010",
+      "source": "server/routes.ts:31085",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25507,7 +25507,7 @@
       "id": "POST /api/invoice-templates",
       "method": "POST",
       "path": "/api/invoice-templates",
-      "source": "server/routes.ts:29069",
+      "source": "server/routes.ts:29144",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -25535,7 +25535,7 @@
       "id": "POST /api/invoices",
       "method": "POST",
       "path": "/api/invoices",
-      "source": "server/routes.ts:29120",
+      "source": "server/routes.ts:29195",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -25563,7 +25563,7 @@
       "id": "POST /api/invoices/:id/send",
       "method": "POST",
       "path": "/api/invoices/:id/send",
-      "source": "server/routes.ts:29219",
+      "source": "server/routes.ts:29294",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -25593,7 +25593,7 @@
       "id": "POST /api/invoices/:id/send-reminder",
       "method": "POST",
       "path": "/api/invoices/:id/send-reminder",
-      "source": "server/routes.ts:29359",
+      "source": "server/routes.ts:29434",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26229,7 +26229,7 @@
       "id": "POST /api/kpi/labor-goals",
       "method": "POST",
       "path": "/api/kpi/labor-goals",
-      "source": "server/routes.ts:40035",
+      "source": "server/routes.ts:40110",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26258,7 +26258,7 @@
       "id": "POST /api/kpi/revenue-goals",
       "method": "POST",
       "path": "/api/kpi/revenue-goals",
-      "source": "server/routes.ts:40130",
+      "source": "server/routes.ts:40205",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26315,7 +26315,7 @@
       "id": "POST /api/license/request",
       "method": "POST",
       "path": "/api/license/request",
-      "source": "server/routes.ts:33835",
+      "source": "server/routes.ts:33910",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -26340,7 +26340,7 @@
       "id": "POST /api/marketplace/eligibility-check",
       "method": "POST",
       "path": "/api/marketplace/eligibility-check",
-      "source": "server/routes.ts:27761",
+      "source": "server/routes.ts:27836",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26365,7 +26365,7 @@
       "id": "POST /api/marketplace/listings",
       "method": "POST",
       "path": "/api/marketplace/listings",
-      "source": "server/routes.ts:27444",
+      "source": "server/routes.ts:27519",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26390,7 +26390,7 @@
       "id": "POST /api/marketplace/requests",
       "method": "POST",
       "path": "/api/marketplace/requests",
-      "source": "server/routes.ts:27535",
+      "source": "server/routes.ts:27610",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26469,7 +26469,7 @@
       "id": "POST /api/messages",
       "method": "POST",
       "path": "/api/messages",
-      "source": "server/routes.ts:34739",
+      "source": "server/routes.ts:34814",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26497,7 +26497,7 @@
       "id": "POST /api/messages/:id/reply",
       "method": "POST",
       "path": "/api/messages/:id/reply",
-      "source": "server/routes.ts:35000",
+      "source": "server/routes.ts:35075",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26522,7 +26522,7 @@
       "id": "POST /api/my/change-password",
       "method": "POST",
       "path": "/api/my/change-password",
-      "source": "server/routes.ts:27117",
+      "source": "server/routes.ts:27192",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26547,7 +26547,7 @@
       "id": "POST /api/my/change-pin",
       "method": "POST",
       "path": "/api/my/change-pin",
-      "source": "server/routes.ts:27088",
+      "source": "server/routes.ts:27163",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26572,7 +26572,7 @@
       "id": "POST /api/my/languages",
       "method": "POST",
       "path": "/api/my/languages",
-      "source": "server/routes.ts:27027",
+      "source": "server/routes.ts:27102",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26597,7 +26597,7 @@
       "id": "POST /api/my/memberships",
       "method": "POST",
       "path": "/api/my/memberships",
-      "source": "server/routes.ts:27063",
+      "source": "server/routes.ts:27138",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26622,7 +26622,7 @@
       "id": "POST /api/my/qualifications",
       "method": "POST",
       "path": "/api/my/qualifications",
-      "source": "server/routes.ts:26983",
+      "source": "server/routes.ts:27058",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26675,7 +26675,7 @@
       "id": "POST /api/notification-preferences",
       "method": "POST",
       "path": "/api/notification-preferences",
-      "source": "server/routes.ts:27865",
+      "source": "server/routes.ts:27940",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -26700,7 +26700,7 @@
       "id": "POST /api/notifications/dispatch",
       "method": "POST",
       "path": "/api/notifications/dispatch",
-      "source": "server/routes.ts:33723",
+      "source": "server/routes.ts:33798",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26730,7 +26730,7 @@
       "id": "POST /api/onboarding-documents",
       "method": "POST",
       "path": "/api/onboarding-documents",
-      "source": "server/routes.ts:33000",
+      "source": "server/routes.ts:33075",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26757,7 +26757,7 @@
       "id": "POST /api/onboarding-packets",
       "method": "POST",
       "path": "/api/onboarding-packets",
-      "source": "server/routes.ts:30820",
+      "source": "server/routes.ts:30895",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26785,7 +26785,7 @@
       "id": "POST /api/onboarding-packets/:id/revoke-link",
       "method": "POST",
       "path": "/api/onboarding-packets/:id/revoke-link",
-      "source": "server/routes.ts:30984",
+      "source": "server/routes.ts:31059",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26815,7 +26815,7 @@
       "id": "POST /api/onboarding-packets/:id/send-link",
       "method": "POST",
       "path": "/api/onboarding-packets/:id/send-link",
-      "source": "server/routes.ts:30945",
+      "source": "server/routes.ts:31020",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26845,7 +26845,7 @@
       "id": "POST /api/onboarding-projects",
       "method": "POST",
       "path": "/api/onboarding-projects",
-      "source": "server/routes.ts:32868",
+      "source": "server/routes.ts:32943",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26872,7 +26872,7 @@
       "id": "POST /api/onboarding-projects/:projectId/tasks",
       "method": "POST",
       "path": "/api/onboarding-projects/:projectId/tasks",
-      "source": "server/routes.ts:32934",
+      "source": "server/routes.ts:33009",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26899,7 +26899,7 @@
       "id": "POST /api/onboarding-templates",
       "method": "POST",
       "path": "/api/onboarding-templates",
-      "source": "server/routes.ts:32717",
+      "source": "server/routes.ts:32792",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26926,7 +26926,7 @@
       "id": "POST /api/onboarding-templates/:templateId/tasks",
       "method": "POST",
       "path": "/api/onboarding-templates/:templateId/tasks",
-      "source": "server/routes.ts:32802",
+      "source": "server/routes.ts:32877",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26953,7 +26953,7 @@
       "id": "POST /api/onboarding/add-employees-csv",
       "method": "POST",
       "path": "/api/onboarding/add-employees-csv",
-      "source": "server/routes.ts:28220",
+      "source": "server/routes.ts:28295",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -26980,7 +26980,7 @@
       "id": "POST /api/onboarding/bank-info",
       "method": "POST",
       "path": "/api/onboarding/bank-info",
-      "source": "server/routes.ts:28266",
+      "source": "server/routes.ts:28341",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27007,7 +27007,7 @@
       "id": "POST /api/onboarding/business-info",
       "method": "POST",
       "path": "/api/onboarding/business-info",
-      "source": "server/routes.ts:28185",
+      "source": "server/routes.ts:28260",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27034,7 +27034,7 @@
       "id": "POST /api/onboarding/complete-wizard",
       "method": "POST",
       "path": "/api/onboarding/complete-wizard",
-      "source": "server/routes.ts:28375",
+      "source": "server/routes.ts:28450",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27061,7 +27061,7 @@
       "id": "POST /api/onboarding/payroll-setup",
       "method": "POST",
       "path": "/api/onboarding/payroll-setup",
-      "source": "server/routes.ts:28290",
+      "source": "server/routes.ts:28365",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27088,7 +27088,7 @@
       "id": "POST /api/onboarding/portal/:token/sign",
       "method": "POST",
       "path": "/api/onboarding/portal/:token/sign",
-      "source": "server/routes.ts:36778",
+      "source": "server/routes.ts:36853",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27113,7 +27113,7 @@
       "id": "POST /api/onboarding/portal/:token/steps/:stepId/complete",
       "method": "POST",
       "path": "/api/onboarding/portal/:token/steps/:stepId/complete",
-      "source": "server/routes.ts:36739",
+      "source": "server/routes.ts:36814",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27522,7 +27522,7 @@
       "id": "POST /api/pay/:invoiceId/confirm-payment",
       "method": "POST",
       "path": "/api/pay/:invoiceId/confirm-payment",
-      "source": "server/routes.ts:29821",
+      "source": "server/routes.ts:29896",
       "category": "public token-protected",
       "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -27547,7 +27547,7 @@
       "id": "POST /api/pay/:invoiceId/create-payment-intent",
       "method": "POST",
       "path": "/api/pay/:invoiceId/create-payment-intent",
-      "source": "server/routes.ts:29709",
+      "source": "server/routes.ts:29784",
       "category": "public token-protected",
       "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -27572,7 +27572,7 @@
       "id": "POST /api/payment-method-configs",
       "method": "POST",
       "path": "/api/payment-method-configs",
-      "source": "server/routes.ts:29530",
+      "source": "server/routes.ts:29605",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27599,7 +27599,7 @@
       "id": "POST /api/payments",
       "method": "POST",
       "path": "/api/payments",
-      "source": "server/routes.ts:29477",
+      "source": "server/routes.ts:29552",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27627,7 +27627,7 @@
       "id": "POST /api/payments/calculate-fee",
       "method": "POST",
       "path": "/api/payments/calculate-fee",
-      "source": "server/routes.ts:29546",
+      "source": "server/routes.ts:29621",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27684,7 +27684,7 @@
       "id": "POST /api/payroll-payment-methods",
       "method": "POST",
       "path": "/api/payroll-payment-methods",
-      "source": "server/routes.ts:26567",
+      "source": "server/routes.ts:26642",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27712,7 +27712,7 @@
       "id": "POST /api/payroll-payment-methods/quick-setup",
       "method": "POST",
       "path": "/api/payroll-payment-methods/quick-setup",
-      "source": "server/routes.ts:26610",
+      "source": "server/routes.ts:26685",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -27742,7 +27742,7 @@
       "id": "POST /api/payroll-payment-records",
       "method": "POST",
       "path": "/api/payroll-payment-records",
-      "source": "server/routes.ts:26744",
+      "source": "server/routes.ts:26819",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -27976,7 +27976,7 @@
       "id": "POST /api/payroll-runs/:id/preflight",
       "method": "POST",
       "path": "/api/payroll-runs/:id/preflight",
-      "source": "server/routes.ts:41780",
+      "source": "server/routes.ts:41855",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28325,7 +28325,7 @@
       "id": "POST /api/permissions/check",
       "method": "POST",
       "path": "/api/permissions/check",
-      "source": "server/routes.ts:35922",
+      "source": "server/routes.ts:35997",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -28350,7 +28350,7 @@
       "id": "POST /api/platform/audit/contracts/:companyId/sign",
       "method": "POST",
       "path": "/api/platform/audit/contracts/:companyId/sign",
-      "source": "server/routes.ts:38206",
+      "source": "server/routes.ts:38281",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28377,7 +28377,7 @@
       "id": "POST /api/platform/audit/licensing/:companyId/gate-override",
       "method": "POST",
       "path": "/api/platform/audit/licensing/:companyId/gate-override",
-      "source": "server/routes.ts:38233",
+      "source": "server/routes.ts:38308",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28404,7 +28404,7 @@
       "id": "POST /api/platform/support-sessions",
       "method": "POST",
       "path": "/api/platform/support-sessions",
-      "source": "server/routes.ts:36142",
+      "source": "server/routes.ts:36217",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28431,7 +28431,7 @@
       "id": "POST /api/platform/support-sessions/:id/end",
       "method": "POST",
       "path": "/api/platform/support-sessions/:id/end",
-      "source": "server/routes.ts:36178",
+      "source": "server/routes.ts:36253",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -28508,7 +28508,7 @@
       "id": "POST /api/portal/generate-token",
       "method": "POST",
       "path": "/api/portal/generate-token",
-      "source": "server/routes.ts:32465",
+      "source": "server/routes.ts:32540",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28538,7 +28538,7 @@
       "id": "POST /api/portal/onboarding/upload",
       "method": "POST",
       "path": "/api/portal/onboarding/upload",
-      "source": "server/routes.ts:32632",
+      "source": "server/routes.ts:32707",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -28563,7 +28563,7 @@
       "id": "POST /api/portal/proposals/:id/approve",
       "method": "POST",
       "path": "/api/portal/proposals/:id/approve",
-      "source": "server/routes.ts:42310",
+      "source": "server/routes.ts:42385",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -28588,7 +28588,7 @@
       "id": "POST /api/portal/proposals/:id/message",
       "method": "POST",
       "path": "/api/portal/proposals/:id/message",
-      "source": "server/routes.ts:42333",
+      "source": "server/routes.ts:42408",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -28613,7 +28613,7 @@
       "id": "POST /api/portal/submit-invoice",
       "method": "POST",
       "path": "/api/portal/submit-invoice",
-      "source": "server/routes.ts:32505",
+      "source": "server/routes.ts:32580",
       "category": "public token-protected",
       "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -28720,7 +28720,7 @@
       "id": "POST /api/product-api-keys",
       "method": "POST",
       "path": "/api/product-api-keys",
-      "source": "server/routes.ts:33162",
+      "source": "server/routes.ts:33237",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28747,7 +28747,7 @@
       "id": "POST /api/provisioning/event",
       "method": "POST",
       "path": "/api/provisioning/event",
-      "source": "server/routes.ts:36309",
+      "source": "server/routes.ts:36384",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -28774,7 +28774,7 @@
       "id": "POST /api/provisioning/tenants/:companyId/retry",
       "method": "POST",
       "path": "/api/provisioning/tenants/:companyId/retry",
-      "source": "server/routes.ts:36328",
+      "source": "server/routes.ts:36403",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -29057,7 +29057,7 @@
       "id": "POST /api/recurring-billing",
       "method": "POST",
       "path": "/api/recurring-billing",
-      "source": "server/routes.ts:29898",
+      "source": "server/routes.ts:29973",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -29592,7 +29592,7 @@
       "id": "POST /api/schedule-preferences",
       "method": "POST",
       "path": "/api/schedule-preferences",
-      "source": "server/routes.ts:27318",
+      "source": "server/routes.ts:27393",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -29787,7 +29787,7 @@
       "id": "POST /api/signature-packages",
       "method": "POST",
       "path": "/api/signature-packages",
-      "source": "server/routes.ts:33238",
+      "source": "server/routes.ts:33313",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -29814,7 +29814,7 @@
       "id": "POST /api/signature-packages/:id/signing-url",
       "method": "POST",
       "path": "/api/signature-packages/:id/signing-url",
-      "source": "server/routes.ts:33334",
+      "source": "server/routes.ts:33409",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -29841,7 +29841,7 @@
       "id": "POST /api/signing-documents/:id/resend",
       "method": "POST",
       "path": "/api/signing-documents/:id/resend",
-      "source": "server/routes.ts:30120",
+      "source": "server/routes.ts:30195",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -29869,7 +29869,7 @@
       "id": "POST /api/signing-documents/:id/void",
       "method": "POST",
       "path": "/api/signing-documents/:id/void",
-      "source": "server/routes.ts:30135",
+      "source": "server/routes.ts:30210",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -29950,7 +29950,7 @@
       "id": "POST /api/system-documents",
       "method": "POST",
       "path": "/api/system-documents",
-      "source": "server/routes.ts:35107",
+      "source": "server/routes.ts:35182",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -29972,10 +29972,40 @@
       "confidence": "low"
     },
     {
+      "id": "POST /api/tax-wizard/1099-nec/prepare",
+      "method": "POST",
+      "path": "/api/tax-wizard/1099-nec/prepare",
+      "source": "server/routes.ts:24259",
+      "category": "authenticated tenant-scoped",
+      "justification": null,
+      "auth": {
+        "authenticated": true,
+        "resolutionSource": "own-middleware",
+        "detail": "requireAuth, requireRole(\"admin\")",
+        "roleArgs": [
+          "admin"
+        ]
+      },
+      "companyContext": {
+        "sources": [
+          "body",
+          "session"
+        ],
+        "hasMembershipCheck": true,
+        "hasEnforceScopeMiddleware": false
+      },
+      "mutates": true,
+      "csrf": "unprotected-needs-classification",
+      "findings": {
+        "clientSuppliedCompanyIdWithoutMembershipCheck": false
+      },
+      "confidence": "medium"
+    },
+    {
       "id": "POST /api/tax-wizard/calculate",
       "method": "POST",
       "path": "/api/tax-wizard/calculate",
-      "source": "server/routes.ts:24259",
+      "source": "server/routes.ts:24331",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -29989,15 +30019,16 @@
       },
       "companyContext": {
         "sources": [
-          "body"
+          "body",
+          "session"
         ],
-        "hasMembershipCheck": false,
+        "hasMembershipCheck": true,
         "hasEnforceScopeMiddleware": false
       },
       "mutates": true,
       "csrf": "unprotected-needs-classification",
       "findings": {
-        "clientSuppliedCompanyIdWithoutMembershipCheck": true
+        "clientSuppliedCompanyIdWithoutMembershipCheck": false
       },
       "confidence": "medium"
     },
@@ -30060,7 +30091,7 @@
       "id": "POST /api/tenant-retention-policy/run-cleanup",
       "method": "POST",
       "path": "/api/tenant-retention-policy/run-cleanup",
-      "source": "server/routes.ts:42108",
+      "source": "server/routes.ts:42183",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -30089,7 +30120,7 @@
       "id": "POST /api/tenants",
       "method": "POST",
       "path": "/api/tenants",
-      "source": "server/routes.ts:36002",
+      "source": "server/routes.ts:36077",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30114,7 +30145,7 @@
       "id": "POST /api/tenants/:id/companies",
       "method": "POST",
       "path": "/api/tenants/:id/companies",
-      "source": "server/routes.ts:36215",
+      "source": "server/routes.ts:36290",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -30434,7 +30465,7 @@
       "id": "POST /api/time-off-requests",
       "method": "POST",
       "path": "/api/time-off-requests",
-      "source": "server/routes.ts:27174",
+      "source": "server/routes.ts:27249",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30484,7 +30515,7 @@
       "id": "POST /api/trade-transactions",
       "method": "POST",
       "path": "/api/trade-transactions",
-      "source": "server/routes.ts:35162",
+      "source": "server/routes.ts:35237",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30512,7 +30543,7 @@
       "id": "POST /api/trade-transactions/:id/approve",
       "method": "POST",
       "path": "/api/trade-transactions/:id/approve",
-      "source": "server/routes.ts:35221",
+      "source": "server/routes.ts:35296",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30539,7 +30570,7 @@
       "id": "POST /api/trade-transactions/:id/attachments",
       "method": "POST",
       "path": "/api/trade-transactions/:id/attachments",
-      "source": "server/routes.ts:35252",
+      "source": "server/routes.ts:35327",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30567,7 +30598,7 @@
       "id": "POST /api/trade-transactions/:id/cancel",
       "method": "POST",
       "path": "/api/trade-transactions/:id/cancel",
-      "source": "server/routes.ts:35224",
+      "source": "server/routes.ts:35299",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30595,7 +30626,7 @@
       "id": "POST /api/trade-transactions/:id/complete",
       "method": "POST",
       "path": "/api/trade-transactions/:id/complete",
-      "source": "server/routes.ts:35223",
+      "source": "server/routes.ts:35298",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30623,7 +30654,7 @@
       "id": "POST /api/trade-transactions/:id/items",
       "method": "POST",
       "path": "/api/trade-transactions/:id/items",
-      "source": "server/routes.ts:35232",
+      "source": "server/routes.ts:35307",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30651,7 +30682,7 @@
       "id": "POST /api/trade-transactions/:id/reject",
       "method": "POST",
       "path": "/api/trade-transactions/:id/reject",
-      "source": "server/routes.ts:35222",
+      "source": "server/routes.ts:35297",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30678,7 +30709,7 @@
       "id": "POST /api/trade-transactions/:id/submit",
       "method": "POST",
       "path": "/api/trade-transactions/:id/submit",
-      "source": "server/routes.ts:35220",
+      "source": "server/routes.ts:35295",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -30762,7 +30793,7 @@
       "id": "POST /api/trial/signup",
       "method": "POST",
       "path": "/api/trial/signup",
-      "source": "server/routes.ts:27875",
+      "source": "server/routes.ts:27950",
       "category": "public anonymous",
       "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2644)",
       "auth": {
@@ -31090,7 +31121,7 @@
       "id": "POST /api/webhook-configs",
       "method": "POST",
       "path": "/api/webhook-configs",
-      "source": "server/routes.ts:28782",
+      "source": "server/routes.ts:28857",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -31117,7 +31148,7 @@
       "id": "POST /api/webhooks/documenso",
       "method": "POST",
       "path": "/api/webhooks/documenso",
-      "source": "server/routes.ts:30180",
+      "source": "server/routes.ts:30255",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -31142,7 +31173,7 @@
       "id": "POST /api/webhooks/esign/:provider",
       "method": "POST",
       "path": "/api/webhooks/esign/:provider",
-      "source": "server/routes.ts:33380",
+      "source": "server/routes.ts:33455",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -31167,7 +31198,7 @@
       "id": "POST /api/webhooks/product-events",
       "method": "POST",
       "path": "/api/webhooks/product-events",
-      "source": "server/routes.ts:33097",
+      "source": "server/routes.ts:33172",
       "category": "webhook/integration callback",
       "justification": "path identifies an external callback/webhook endpoint",
       "auth": {
@@ -31192,7 +31223,7 @@
       "id": "POST /api/worker-agreements",
       "method": "POST",
       "path": "/api/worker-agreements",
-      "source": "server/routes.ts:36428",
+      "source": "server/routes.ts:36503",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -31220,7 +31251,7 @@
       "id": "POST /api/worker-agreements/:id/sign",
       "method": "POST",
       "path": "/api/worker-agreements/:id/sign",
-      "source": "server/routes.ts:36456",
+      "source": "server/routes.ts:36531",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31333,7 +31364,7 @@
       "id": "POST /api/worker-onboarding",
       "method": "POST",
       "path": "/api/worker-onboarding",
-      "source": "server/routes.ts:36499",
+      "source": "server/routes.ts:36574",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -31361,7 +31392,7 @@
       "id": "POST /api/worker-onboarding/:id/regenerate-token",
       "method": "POST",
       "path": "/api/worker-onboarding/:id/regenerate-token",
-      "source": "server/routes.ts:36562",
+      "source": "server/routes.ts:36637",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31391,7 +31422,7 @@
       "id": "POST /api/worker-onboarding/:id/review",
       "method": "POST",
       "path": "/api/worker-onboarding/:id/review",
-      "source": "server/routes.ts:36576",
+      "source": "server/routes.ts:36651",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31479,7 +31510,7 @@
       "id": "POST /api/workers/:id/anonymize",
       "method": "POST",
       "path": "/api/workers/:id/anonymize",
-      "source": "server/routes.ts:41256",
+      "source": "server/routes.ts:41331",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31538,7 +31569,7 @@
       "id": "PUT /api/admin/notification-templates/:eventType",
       "method": "PUT",
       "path": "/api/admin/notification-templates/:eventType",
-      "source": "server/routes.ts:33957",
+      "source": "server/routes.ts:34032",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -31565,7 +31596,7 @@
       "id": "PUT /api/admin/sms-config",
       "method": "PUT",
       "path": "/api/admin/sms-config",
-      "source": "server/routes.ts:34342",
+      "source": "server/routes.ts:34417",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31594,7 +31625,7 @@
       "id": "PUT /api/admin/smtp-config",
       "method": "PUT",
       "path": "/api/admin/smtp-config",
-      "source": "server/routes.ts:34157",
+      "source": "server/routes.ts:34232",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31623,7 +31654,7 @@
       "id": "PUT /api/company-branding",
       "method": "PUT",
       "path": "/api/company-branding",
-      "source": "server/routes.ts:36824",
+      "source": "server/routes.ts:36899",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31719,7 +31750,7 @@
       "id": "PUT /api/notification-preferences",
       "method": "PUT",
       "path": "/api/notification-preferences",
-      "source": "server/routes.ts:33698",
+      "source": "server/routes.ts:33773",
       "category": "authenticated global/self-service",
       "justification": null,
       "auth": {
@@ -31744,7 +31775,7 @@
       "id": "PUT /api/platform/companies/:companyId/license",
       "method": "PUT",
       "path": "/api/platform/companies/:companyId/license",
-      "source": "server/routes.ts:35860",
+      "source": "server/routes.ts:35935",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
@@ -31771,7 +31802,7 @@
       "id": "PUT /api/tenant-retention-policy",
       "method": "PUT",
       "path": "/api/tenant-retention-policy",
-      "source": "server/routes.ts:42064",
+      "source": "server/routes.ts:42139",
       "category": "authenticated tenant-scoped",
       "justification": null,
       "auth": {
