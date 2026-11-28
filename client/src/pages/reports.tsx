@@ -2028,10 +2028,10 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   };
 
   const handleExportCSV = () => {
-    const headers = ["Contractor", "TIN/SSN", "Compensation including approved payroll", "Of which approved, payment unverified", "Period"];
+    const headers = ["Contractor", "TIN/SSN", "Non-Employee Compensation", "Period"];
     const rows = filtered.map(w => [
       `${w.firstName} ${w.lastName}`, w.ssn || "N/A",
-      getContractorPay(w).toFixed(2), (summary.approvedPendingByWorker?.[w.id] ?? 0).toFixed(2), reportType === "quarterly" ? quarter : year,
+      getContractorPay(w).toFixed(2), reportType === "quarterly" ? quarter : year,
     ]);
     downloadCSV(headers, rows, `1099_nec_${year}${reportType === "quarterly" ? `_${quarter}` : ""}.csv`);
   };
@@ -2061,11 +2061,8 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         <div className="flex items-center gap-2 mt-2">
           <Button variant="outline" size="sm" onClick={() => window.print()} data-testid="button-print-1099"><Printer className="mr-2 h-4 w-4" />Print</Button>
           <Button variant="outline" size="sm" onClick={handleExportCSV} data-testid="button-export-1099"><Download className="mr-2 h-4 w-4" />Export CSV</Button>
-          <SaveReportButton reportType="1099-nec" category="tax" defaultName="Form 1099-NEC" headers={["Contractor", "TIN", "Compensation including approved payroll", "Of which approved, payment unverified"]} rows={filtered.map(c => [c.firstName + " " + c.lastName, c.ssn || "", getContractorPay(c).toFixed(2), (summary.approvedPendingByWorker?.[c.id] ?? 0).toFixed(2)])} />
+          <SaveReportButton reportType="1099-nec" category="tax" defaultName="Form 1099-NEC" headers={["Contractor", "TIN", "Compensation"]} rows={filtered.map(c => [c.firstName + " " + c.lastName, c.ssn || "", "$" + getContractorPay(c).toFixed(2)])} />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Compensation includes approved payroll before payment confirmation. Reconcile unverified amounts with actual payments before filing.
-        </p>
         {filtered.length === 0 ? (
           <p className="text-muted-foreground py-4" data-testid="text-no-1099">No contractors found for the selected period.</p>
         ) : (
@@ -2074,8 +2071,8 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             <TableHeader>
               <TableRow>
                 <TableHead>Contractor</TableHead><TableHead>TIN/SSN</TableHead>
-                <TableHead className="text-right">Compensation including approved payroll</TableHead>
-                <TableHead className="text-right">Of which approved, payment unverified</TableHead>
+                <TableHead className="text-right">Non-Employee Compensation</TableHead>
+                <TableHead className="text-right">Approved, payment unverified</TableHead>
                 <TableHead>SE Tax (Reference)</TableHead>
               </TableRow>
             </TableHeader>
