@@ -2939,7 +2939,6 @@ function hashSigningToken(token: string): string {
           if (run.status === "approved" && !(run.payDate && run.achStatus === "settled" && run.achSettledAt &&
             (item.paymentMethod === "direct_deposit" || item.paymentMethod === "ach"))) {
             approvedPendingByWorker[item.workerId] = (approvedPendingByWorker[item.workerId] ?? 0) + Number(item.grossPay ?? 0);
-            continue;
           }
           if (!workerTotals[item.workerId]) {
             workerTotals[item.workerId] = { workerId: item.workerId, grossPay: 0, regularPay: 0, overtimePay: 0, doubleTimePay: 0, deductions: 0, netPay: 0, regularHours: 0, overtimeHours: 0, doubleTimeHours: 0 };
@@ -24863,6 +24862,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       const { companyId, taxYear, taxPeriod, formType, legalEntityId } = req.body;
       if (!companyId || !taxYear || !formType) return res.status(400).json({ message: "companyId, taxYear, formType required" });
+      const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
+      if (!scope) return;
+      if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
 
       const company = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
@@ -24871,6 +24873,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const taxYearNum = Number(taxYear);
       const yearRuns = allRuns.filter(r => {
         if (r.status !== "processed" && r.status !== "paid") return false;
+        if (formType === "W-2") return !r.voidedAt && !r.reversedAt &&
+          !!r.payDate && r.payDate.startsWith(`${taxYearNum}-`);
         const yr = r.periodStart ? new Date(r.periodStart + "T00:00:00").getFullYear() : 0;
         return yr === taxYearNum;
       });
@@ -24898,15 +24902,51 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       // Aggregate payroll items for all period runs
       let totalWages = 0, totalTaxWithheld = 0, totalEmployerTaxes = 0;
       const workerSummaries: Record<string, { name: string; workerType: string; wages: number; taxWithheld: number; ssWages: number; medicareWages: number }> = {};
+      const employeeTaxBoxes = new Map<string, {
+        wages: number; federalWithheld: number; ssWages: number; ssWithheld: number;
+        medicareWages: number; medicareWithheld: number; incomplete: boolean;
+      }>();
 
       for (const run of periodRuns) {
         const items = await storage.getPayrollItems(run.id);
+        const taxByItem = new Map<string, Awaited<ReturnType<typeof storage.getPayrollItemTaxesByRun>>>();
+        if (formType === "W-2") {
+          for (const line of await storage.getPayrollItemTaxesByRun(run.id)) {
+            if (line.isEmployerPaid === true) continue;
+            const lines = taxByItem.get(line.payrollItemId) ?? [];
+            lines.push(line);
+            taxByItem.set(line.payrollItemId, lines);
+          }
+        }
         for (const item of items) {
           const gross = parseFloat(item.grossPay || "0");
           const deductions = parseFloat(item.deductions || "0");
           totalWages += gross;
           totalTaxWithheld += deductions;
           const worker = workerMap[item.workerId];
+          if (formType === "W-2" && worker?.workerType === "employee") {
+            const box = employeeTaxBoxes.get(item.workerId) ?? {
+              wages: 0, federalWithheld: 0, ssWages: 0, ssWithheld: 0,
+              medicareWages: 0, medicareWithheld: 0, incomplete: false,
+            };
+            const lines = taxByItem.get(item.id) ?? [];
+            const federal = lines.filter(line => line.taxCode === "fed_income_tax");
+            const socialSecurity = lines.filter(line => line.taxCode === "ss_employee");
+            const medicare = lines.filter(line => line.taxCode === "medicare_employee");
+            const additionalMedicare = lines.filter(line => line.taxCode === "additional_medicare");
+            const sum = (entries: typeof lines, key: "amount" | "taxableWages") =>
+              entries.reduce((total, line) => total + Number(line[key] ?? 0), 0);
+            box.incomplete ||= run.status !== "paid" ||
+              federal.length !== 1 || socialSecurity.length !== 1 || medicare.length !== 1 ||
+              [...federal, ...socialSecurity, ...medicare].some(line => line.amount == null || line.taxableWages == null);
+            box.wages += sum(federal, "taxableWages");
+            box.federalWithheld += sum(federal, "amount");
+            box.ssWages += sum(socialSecurity, "taxableWages");
+            box.ssWithheld += sum(socialSecurity, "amount");
+            box.medicareWages += sum(medicare, "taxableWages");
+            box.medicareWithheld += sum(medicare, "amount") + sum(additionalMedicare, "amount");
+            employeeTaxBoxes.set(item.workerId, box);
+          }
           if (!workerSummaries[item.workerId]) {
             workerSummaries[item.workerId] = {
               name: worker ? `${worker.firstName} ${worker.lastName}` : item.workerId,
@@ -24965,11 +25005,15 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           line6_total_taxes: (employees.reduce((s, w) => s + w.taxWithheld, 0) + ssTaxTotal + medicareTaxTotal).toFixed(2),
         };
       } else if (formType === "W-2") {
-        generatedData.w2Records = employees.map(w => ({
-          name: w.name, wages: w.wages.toFixed(2),
-          federalTaxWithheld: w.taxWithheld.toFixed(2),
-          ssWages: Math.min(w.ssWages, 168600).toFixed(2),
-          medicareWages: w.medicareWages.toFixed(2),
+        generatedData.w2Records = Array.from(employeeTaxBoxes, ([workerId, box]) => ({
+          name: workerSummaries[workerId].name,
+          wages: box.wages.toFixed(2),
+          federalTaxWithheld: box.federalWithheld.toFixed(2),
+          ssWages: box.ssWages.toFixed(2),
+          socialSecurityTaxWithheld: box.ssWithheld.toFixed(2),
+          medicareWages: box.medicareWages.toFixed(2),
+          medicareTaxWithheld: box.medicareWithheld.toFixed(2),
+          payrollReviewRequired: box.incomplete,
         }));
       } else if (formType === "1099-NEC") {
         generatedData.necRecords = contractors.map(w => ({
