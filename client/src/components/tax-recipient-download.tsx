@@ -1,19 +1,42 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { fill2026NecCopyB, NEC_FIELDS } from "@/lib/fill-1099-nec";
+import { apiRequest } from "@/lib/queryClient";
+import { fill2026NecCopyB } from "@/lib/fill-1099-nec";
 import type { RecipientTaxForm } from "@/lib/tax-recipient-copy";
 
-export function TaxRecipientDownload() {
+export function TaxRecipientDownload({ companyId, contractors }: {
+  companyId: string;
+  contractors: { id: string; firstName: string; lastName: string }[];
+}) {
   const [kind, setKind] = useState<RecipientTaxForm>("1099-NEC");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [necError, setNecError] = useState("");
   const [fillingNec, setFillingNec] = useState(false);
+  const [contractorId, setContractorId] = useState("");
+  const [prepared, setPrepared] = useState<{
+    fields: Record<string, string | null>; payroll: string; invoices: string; pending: boolean;
+  } | null>(null);
+
+  async function prepareNec() {
+    if (!companyId || !contractorId || fillingNec) return;
+    setFillingNec(true);
+    setNecError("");
+    setPrepared(null);
+    try {
+      const result = await apiRequest("POST", "/api/tax-wizard/1099-nec/prepare", { companyId, workerId: contractorId, year: 2026 });
+      setPrepared(await result.json());
+    } catch (failure) {
+      setNecError(failure instanceof Error ? failure.message : "Unable to load verified payment records.");
+    } finally {
+      setFillingNec(false);
+    }
+  }
 
   async function fillNec(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (fillingNec) return;
+    if (fillingNec || !prepared || prepared.pending) return;
     setNecError("");
     const input = new FormData(event.currentTarget);
     const template = input.get("template");
@@ -23,6 +46,9 @@ export function TaxRecipientDownload() {
     }
     setFillingNec(true);
     try {
+      for (const [index, value] of Object.entries(prepared.fields)) {
+        if (value) input.set(`field-${index}`, value);
+      }
       const pdf = await fill2026NecCopyB(await template.arrayBuffer(), input);
       const url = URL.createObjectURL(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }));
       const link = document.createElement("a");
@@ -66,8 +92,7 @@ export function TaxRecipientDownload() {
         <summary className="cursor-pointer font-medium">Fill a 2026 Form 1099-NEC</summary>
         <form className="mt-3 space-y-3" autoComplete="off" onSubmit={fillNec}>
           <p className="text-sm text-muted-foreground">
-            Use the original December 2026 IRS PDF and enter the values you verified against the W-9 and payment records.
-            Your information stays in this browser.
+            Select the payer in the Tax Wizard and choose a contractor. MyPayLink loads the saved tax profile and confirmed 2026 payments.
           </p>
           <a className="text-sm underline" href="https://www.irs.gov/pub/irs-pdf/f1099nec.pdf" target="_blank" rel="noreferrer">
             Open IRS Form 1099-NEC template
@@ -75,18 +100,26 @@ export function TaxRecipientDownload() {
           <label className="block text-sm">Original IRS PDF
             <input className="block" name="template" type="file" accept="application/pdf,.pdf" required data-testid="input-nec-template" />
           </label>
-          <div className="grid gap-2 md:grid-cols-2">
-            {NEC_FIELDS.map(([label, required, format], index) => (
-              <label key={label} className="grid gap-1 text-sm">
-                {label}{required ? " (required)" : ""}
-                <input className="rounded border bg-background p-2" name={`field-${index}`}
-                  required={required} inputMode={format === "money" ? "decimal" : undefined} maxLength={100} />
-              </label>
-            ))}
-          </div>
-          <label className="block text-sm"><input name="directSales" type="checkbox" /> Box 2 direct sales applies</label>
-          <label className="block text-sm"><input name="reviewed" type="checkbox" required /> I verified the payer, recipient, and actual payment amounts.</label>
-          <Button type="submit" disabled={fillingNec} data-testid="button-fill-nec-copy-b">
+          <label className="grid gap-1 text-sm">Contractor
+            <select value={contractorId} disabled={fillingNec} data-testid="select-nec-contractor"
+              onChange={event => { setContractorId(event.target.value); setPrepared(null); setNecError(""); }}>
+              <option value="">Select a contractor</option>
+              {contractors.map(worker => <option key={worker.id} value={worker.id}>{worker.firstName} {worker.lastName}</option>)}
+            </select>
+          </label>
+          <Button type="button" variant="outline" onClick={prepareNec} disabled={!companyId || !contractorId || fillingNec} data-testid="button-prepare-nec">
+            Load 2026 form data
+          </Button>
+          {prepared && <div className="space-y-1 text-sm" key={contractorId}>
+            <p>{prepared.fields[0]} · {prepared.fields[10]}</p>
+            <p>Recipient address: {[11, 12, 13, 14, 16].map(index => prepared.fields[index]).filter(Boolean).join(", ")}</p>
+            <p>Recipient TIN ending in {prepared.fields[9]?.slice(-4)}</p>
+            <p>Confirmed payroll: ${prepared.payroll} · Reportable invoice payments: ${prepared.invoices}</p>
+            <p>Box 1a: ${prepared.fields[18]}</p>
+            {prepared.pending && <p role="alert">Review unverified payroll before downloading a recipient form.</p>}
+            <label className="block"><input name="reviewed" type="checkbox" required /> I verified the saved tax details against the W-9 and reconciled these amounts.</label>
+          </div>}
+          <Button type="submit" disabled={fillingNec || !prepared || prepared.pending} data-testid="button-fill-nec-copy-b">
             {fillingNec ? "Preparing…" : "Fill and download 2026 Copy B"}
           </Button>
           {necError && <p className="text-sm text-destructive" role="alert">{necError}</p>}
