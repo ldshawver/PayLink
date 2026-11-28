@@ -648,6 +648,7 @@ function PayrollSummaryPanel({ run, items }: { run: PayrollRun; items: PayrollIt
   }
 
 
+  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (
     <div className="rounded-lg border bg-muted/20 p-4 space-y-4 print:bg-white print:border-gray-300" data-testid={`payroll-summary-panel-${run.id}`}>
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -4190,7 +4191,6 @@ function TaxWizardTab() {
 
   const paidEmployeeCount = employees.filter(worker => paidByWorker.has(worker.id)).length;
 
-  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="space-y-6" data-testid="tax-wizard">
