@@ -92,6 +92,7 @@
         "tests/mypaylink-nginx-signing-static.test.ts",
         "tests/paycheck-header-logo-calibration-static.test.ts",
         "tests/payroll-calculator.test.ts",
+        "server/paid-tax-payroll.test.ts",
         "tests/print-check-dead-renderer-removed-static.test.ts",
         "tests/proposal-contract-workflow-static.test.ts",
         "tests/public-contract-signing-static.test.ts",
