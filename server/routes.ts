@@ -2808,7 +2808,6 @@ function hashSigningToken(token: string): string {
           if (run.status === "approved" && !(run.payDate && run.achStatus === "settled" && run.achSettledAt &&
             (item.paymentMethod === "direct_deposit" || item.paymentMethod === "ach"))) {
             approvedPendingByWorker[item.workerId] = (approvedPendingByWorker[item.workerId] ?? 0) + Number(item.grossPay ?? 0);
-            continue;
           }
           if (!workerTotals[item.workerId]) {
             workerTotals[item.workerId] = { workerId: item.workerId, grossPay: 0, regularPay: 0, overtimePay: 0, doubleTimePay: 0, deductions: 0, netPay: 0, regularHours: 0, overtimeHours: 0, doubleTimeHours: 0 };
