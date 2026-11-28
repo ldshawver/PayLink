@@ -24260,6 +24260,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       const { companyId, taxYear, taxPeriod, formType, legalEntityId } = req.body;
       if (!companyId || !taxYear || !formType) return res.status(400).json({ message: "companyId, taxYear, formType required" });
+      const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
+      if (!scope) return;
+      if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
 
       const company = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
