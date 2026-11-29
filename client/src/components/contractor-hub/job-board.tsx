@@ -519,11 +519,12 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
     queryFn: () => jobGet<JobPost[]>(`/api/job-posts?status=all${companyQs(companyId, false)}`),
   });
   const needsCompany = list.error?.status === 400;
-  const companies = useQuery<{ id: string; name: string }[]>({
+  type JobBoardCompany = { id: string; name: string; schedulingOnly?: boolean };
+  const companies = useQuery<JobBoardCompany[]>({
     queryKey: ["/api/companies"],
-    queryFn: () => jobGet<{ id: string; name: string }[]>("/api/companies"),
-    enabled: needsCompany || !!companyId,
+    queryFn: () => jobGet<JobBoardCompany[]>("/api/companies"),
   });
+  const manageableCompanies = (companies.data ?? []).filter((company) => company.schedulingOnly !== true);
 
   const posts = (list.data ?? []).filter((p) => kind === "all" || p.workerClassification === kind);
   const counts = useMemo(() => {
@@ -533,11 +534,11 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
   }, [posts]);
   const visible = applyJobFilters(posts.filter((p) => p.status === tab), filters);
 
-  const companyPicker = (needsCompany || companyId) && (companies.data?.length ?? 0) > 0 && (
+  const companyPicker = manageableCompanies.length > 0 && (
     <Select value={companyId ?? ""} onValueChange={(v) => setCompanyId(v)}>
       <SelectTrigger className="h-9 w-[220px]" data-testid="select-job-company"><SelectValue placeholder="Choose a company" /></SelectTrigger>
       <SelectContent>
-        {companies.data!.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+        {manageableCompanies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
       </SelectContent>
     </Select>
   );
