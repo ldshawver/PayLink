@@ -2758,6 +2758,16 @@ function hashSigningToken(token: string): string {
       const summaryScope = await resolveListScope(req, res, companyId, { allowPlatformAll: true });
       if (!summaryScope) return;
       const effectiveSummaryCo = summaryScope.companyId;
+      let necPeriod: { start: string; end: string } | undefined;
+      if (reconcileApproved) {
+        if (typeof year !== "string" || !/^20\d{2}$/.test(year) ||
+            (quarter !== undefined && quarter !== "" && (typeof quarter !== "string" || !/^Q[1-4]$/.test(quarter)))) {
+          return res.status(400).json({ message: "Select a valid tax year and period." });
+        }
+        const month = quarter ? (Number(quarter.slice(1)) - 1) * 3 : 0;
+        const date = (offset: number) => new Date(Date.UTC(Number(year), month + offset, 1)).toISOString().slice(0, 10);
+        necPeriod = { start: date(0), end: date(quarter ? 3 : 12) };
+      }
       const isTenantSummaryUser = !summaryScope.isPlatform;
       const allRuns = await storage.getPayrollRuns(effectiveSummaryCo);
       // Never expose demo-company runs in normal payroll-summary responses.
@@ -2765,23 +2775,26 @@ function hashSigningToken(token: string): string {
       // seed data doesn't pollute real aggregates.
       const isDemo = (r: typeof allRuns[0]) => (r as any).isDemo === true;
       const allRunsClean = isTenantSummaryUser ? allRuns : allRuns.filter(r => !isDemo(r));
-      const processedRuns = allRunsClean.filter(r => r.status === "processed" || r.status === "paid" ||
-        (reconcileApproved && r.status === "approved" && !r.voidedAt && !r.reversedAt));
+      const processedRuns = allRunsClean.filter(r => reconcileApproved
+        ? !r.voidedAt && !r.reversedAt && ["processed", "paid", "approved"].includes(r.status ?? "")
+        : r.status === "processed" || r.status === "paid");
 
       let filteredRuns = processedRuns;
-      const reportDate = (run: typeof processedRuns[number]) =>
-        reconcileApproved && run.status === "approved"
-          ? new Date(`${run.payDate ?? run.periodEnd}T12:00:00`)
-          : new Date(run.periodEnd);
-      if (year) {
+      if (necPeriod) {
+        const { start, end } = necPeriod;
+        filteredRuns = filteredRuns.filter(run => {
+          const date = run.payDate ?? run.periodEnd;
+          return date >= start && date < end;
+        });
+      } else if (year) {
         filteredRuns = filteredRuns.filter(r => {
-          const d = reportDate(r);
+          const d = new Date(r.periodEnd);
           return d.getFullYear() === parseInt(year as string);
         });
       }
-      if (quarter && quarter !== "") {
+      if (!necPeriod && quarter && quarter !== "") {
         filteredRuns = filteredRuns.filter(r => {
-          const d = reportDate(r);
+          const d = new Date(r.periodEnd);
           const m = d.getMonth();
           const q = m < 3 ? "Q1" : m < 6 ? "Q2" : m < 9 ? "Q3" : "Q4";
           return q === quarter;
@@ -2805,8 +2818,9 @@ function hashSigningToken(token: string): string {
       for (const run of filteredRuns) {
         const items = await storage.getPayrollItems(run.id);
         for (const item of items) {
-          if (run.status === "approved" && !(run.payDate && run.achStatus === "settled" && run.achSettledAt &&
-            (item.paymentMethod === "direct_deposit" || item.paymentMethod === "ach"))) {
+          if (reconcileApproved && !(run.payDate && (run.status === "paid" ||
+            (run.achStatus === "settled" && run.achSettledAt &&
+              (item.paymentMethod === "direct_deposit" || item.paymentMethod === "ach"))))) {
             approvedPendingByWorker[item.workerId] = (approvedPendingByWorker[item.workerId] ?? 0) + Number(item.grossPay ?? 0);
           }
           if (!workerTotals[item.workerId]) {
@@ -2824,6 +2838,22 @@ function hashSigningToken(token: string): string {
           t.regularHours += parseFloat(item.regularHours || "0");
           t.overtimeHours += parseFloat(item.overtimeHours || "0");
           t.doubleTimeHours += parseFloat((item as any).doubleTimeHours || "0");
+        }
+      }
+      const invoicePaymentsByWorker: Record<string, number> = Object.create(null);
+      if (necPeriod && effectiveSummaryCo) {
+        const payments = await db.execute(sql`
+          SELECT p.contractor_id AS worker_id, sum(p.amount)::text AS amount
+          FROM contractor_payments p
+          JOIN contractor_invoices i ON i.id = p.invoice_id AND i.company_id = p.company_id
+            AND i.contractor_id = p.contractor_id
+          WHERE p.company_id = ${effectiveSummaryCo} AND i.is_1099_reportable = TRUE
+            AND p.status = 'completed' AND p.voided_at IS NULL
+            AND p.paid_at >= ${necPeriod.start}::date AND p.paid_at < ${necPeriod.end}::date
+          GROUP BY p.contractor_id
+        `);
+        for (const row of payments.rows) {
+          invoicePaymentsByWorker[String(row.worker_id)] = Number(row.amount);
         }
       }
 
@@ -2897,7 +2927,8 @@ function hashSigningToken(token: string): string {
       };
 
       res.json({ workerTotals: enhancedTotals, grandTotal, runCount: filteredRuns.length,
-        ...(reconcileApproved ? { approvedPendingByWorker } : {}) });
+        ...(reconcileApproved ? { approvedPendingByWorker, invoicePaymentsByWorker,
+          invoicePaymentsIncluded: Boolean(effectiveSummaryCo) } : {}) });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Failed to get payroll summary" });
