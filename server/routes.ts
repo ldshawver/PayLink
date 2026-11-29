@@ -78,6 +78,8 @@ import {
 } from "./auth/stored-resource-guard.js";
 import type { User } from "@shared/schema";
 import { db } from "./db";
+import { workers } from "@shared/schema";
+import { allocateEmployeeNumber, EmployeeNumberExhaustedError, isEmployeeNumberConflict, EMPLOYEE_NUMBER_CONFLICT_MESSAGE } from "./employee-numbers";
 import { createUploadsHandler, findUploadOwners } from "./uploads-access";
 import { isApplicantApiAllowed } from "./job-board/applicant-api-allowlist";
 import { getAppEnvironment, getAppVersion, getCommitHash } from "./app-metadata";
@@ -108,6 +110,25 @@ import {
 import { normalizeWorkerPayRate, isValidWorkerType, isValidContractorType } from "@shared/worker-pay-rate-rules";
 import { redactDiagnosticText } from "./diagnostics-safety";
 import { registerFeedbackRoutes } from "./feedback-routes";
+import {
+  createContractorForOnboarding, listContractorOnboarding, normalizeCreateInput as normalizeContractorCreateInput,
+} from "./contractor-onboarding/create";
+import { sendSetupInvite, completeAccountSetupStep as completeContractorAccountSetupStep } from "./contractor-onboarding/invite";
+import {
+  isEsignKind, listTemplateMappings, normalizeMappingInput, setTemplateMapping, startOnboardingSignature,
+  getOwnSigningLink, esignServerStatus, listEsignState, findOwnContractorOnboardingId,
+} from "./contractor-onboarding/esign";
+import {
+  UPLOADABLE_KINDS, listWorkerPrivateDocs, storePrivateDocument, openPrivateDocument, ownOnboardingSummary,
+  onboardingWorkerForCompany, canAccessWorkerPrivateDocs, privateDocsUnavailable, type PrivateDocKind,
+} from "./private-documents/service";
+import { PRIVATE_DOC_MAX_BYTES } from "./private-documents/store";
+import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
+import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep } from "./contractor-onboarding/esign-complete";
+import { assessOnboarding } from "./contractor-onboarding/adi";
+import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
+import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
+import { isContractorOnboarding, listReviewQueue, normalizeReviewInput, reauthenticateReviewer, reviewOnboarding } from "./contractor-onboarding/review";
 import { provisionDemoTenant } from "./demo-seed";
 import { copyPublishedScheduleWeek } from "./schedule-copy-week";
 import { autoCreateProposalBackedInvoice, buildContractDocumensoReturnUrl, buildContractSigningUrl, canSignContract, findSignerSpecificDocumensoLink, resolveDocumensoSenderIdentity } from "./contract-signing-flow";
@@ -663,6 +684,16 @@ const platformPasswordRateLimit = createRateLimiter("platform-password", {
   windowMs: 60 * 60 * 1000,
   max: 20,
   message: "Too many password changes. Please try again later.",
+});
+// Contractor welcome password setup (public; the emailed token is the credential).
+const envInt = (name: string, dflt: number) => {
+  const n = Number.parseInt(process.env[name] || "", 10);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+};
+const passwordSetupRateLimit = createRateLimiter("contractor-password-setup", {
+  windowMs: 15 * 60 * 1000,
+  max: envInt("PASSWORD_SETUP_RATE_LIMIT_MAX", 20),
+  message: "Too many attempts. Please wait 15 minutes and try again.",
 });
 const trialSignupRateLimit = createRateLimiter("trial-signup", {
   windowMs: 60 * 60 * 1000,
@@ -2075,6 +2106,14 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
+  // PR 8 — the ONE contractor onboarding gate for marketplace work (bids,
+  // proposals, awards, contracts, invoices, payments). See contractor-onboarding/gate.ts.
+  const contractorGate = makeContractorGate({
+    getSessionUser: async (req) => (req.session?.userId ? await storage.getUser(req.session.userId) : undefined),
+    canAccessCompany: (user, companyId) => canAccessStoredCompany(user, companyId),
+  });
+  const GATE_SELF = { self: true } as const;
+
   // ── Health / readiness endpoints (required by deploy health check) ───────────
   app.get("/health", (_req, res) => res.status(200).json({ status: "ok" }));
   app.get("/ready",  (_req, res) => res.status(200).json({ status: "ready" }));
@@ -2736,13 +2775,14 @@ function hashSigningToken(token: string): string {
   app.use("/api", (req, res, next) => {
     if (req.path === "/auth/login" || req.path === "/auth/logout" || req.path === "/auth/me" || req.path === "/auth/pin-login" || req.path === "/auth/session-policy" || req.path === "/auth/token-restore" || req.path === "/auth/verify-email" || req.path === "/auth/resend-verification" || req.path === "/auth/forgot-password" || req.path === "/auth/reset-password" || req.path === "/time-clock/auth" || req.path === "/time-clock/punch" || req.path === "/time-clock/punches" || req.path === "/time-clock/sign-in" || req.path === "/time-clock/clock-in-session" || req.path === "/time-clock/clock-out-session" || req.path === "/time-clock/break-start" || req.path === "/time-clock/break-end" || req.path === "/time-clock/session-info"
       || req.path.startsWith("/pay/") || req.path === "/stripe/publishable-key" || req.path.startsWith("/payments/stripe-status/")
-      || req.path === "/webhooks/product-events" || req.path === "/webhooks/documenso" || req.path.startsWith("/webhooks/esign/")
+      || req.path === "/webhooks/product-events" || req.path === "/webhooks/documenso" || req.path === "/webhooks/documenso/onboarding" || req.path.startsWith("/webhooks/esign/")
       || req.path === "/demo/provision"
       || req.path === "/trial/signup"
       || req.path === "/analytics/event"
       || req.path === "/oauth/tiktok/callback"
       || req.path === "/license/request"
       || req.path === "/account-invites/validate" || req.path === "/account-invites/accept"
+      || req.path === "/contractor-onboarding/password-setup"
       || req.path === "/contractor-signup"
       || req.path.startsWith("/portal/")
       // Public, token-authenticated contract signing: the routes do their own signing-token
@@ -3353,19 +3393,20 @@ function hashSigningToken(token: string): string {
         return res.status(400).json({ message: payRateResult.message });
       }
       req.body.payRate = payRateResult.payRate;
-      // Auto-generate employee number if not provided. Scoped to the target
-      // company (companyId is required above) — never load every tenant's
-      // workers; reduce (not a Math.max variadic spread) avoids a RangeError.
-      if (!req.body.employeeNumber) {
-        const companyWorkers = await storage.getWorkers(req.body.companyId);
-        const highest = companyWorkers.reduce((max: number, w: any) => {
-          const n = parseInt(w.employeeNumber || "0", 10);
-          return !isNaN(n) && n > max ? n : max;
-        }, 0);
-        const nextNum = highest > 0 ? highest + 1 : 1001;
-        req.body.employeeNumber = String(nextNum);
-      }
-      const worker = await storage.createWorker(req.body);
+      // Auto-generate a per-company YYNN when none is supplied. Allocation and
+      // the insert share one transaction so the counter lock (or the pre-0041
+      // advisory lock) covers the write. A supplied number is kept as-is.
+      const suppliedNumber = typeof req.body.employeeNumber === "string" ? req.body.employeeNumber.trim() : "";
+      const values: any = { ...req.body };
+      const worker = await db.transaction(async (tx) => {
+        if (!suppliedNumber) {
+          values.employeeNumber = await allocateEmployeeNumber(tx as any, values.companyId);
+        } else {
+          values.employeeNumber = suppliedNumber;
+        }
+        const [created] = await tx.insert(workers).values(values).returning();
+        return created;
+      });
       await writeAuditLog({
         actorUserId: req.session.userId!, targetResource: "workers", changeType: "worker_created",
         afterValue: `${worker.firstName} ${worker.lastName} (${worker.employeeNumber})`,
@@ -3428,6 +3469,12 @@ function hashSigningToken(token: string): string {
       res.status(201).json({ ...worker, account });
     } catch (error: any) {
       console.error("Failed to create worker:", error);
+      if (error instanceof EmployeeNumberExhaustedError) {
+        return res.status(409).json({ message: error.message });
+      }
+      if (isEmployeeNumberConflict(error)) {
+        return res.status(409).json({ message: EMPLOYEE_NUMBER_CONFLICT_MESSAGE });
+      }
       if (error?.code === "23502" && error?.column) {
         // Postgres not-null violation — surface which field was missing
         // instead of a generic failure, without leaking query/schema detail.
@@ -3552,13 +3599,20 @@ function hashSigningToken(token: string): string {
         return res.status(400).json({ message: "Username must be 3–40 characters (letters, numbers, . _ -)." });
       }
       const hashed = await bcrypt.hash(String(password), 10);
-      const result = await acceptInviteWithUser(String(token), String(username), hashed);
+      const result = await acceptInviteWithUser(String(token), String(username), hashed, async (tx, accepted) => {
+        if (accepted.relationshipKind === "contractor") {
+          await completeContractorAccountSetupStep(tx, { companyId: accepted.companyId, workerId: accepted.relationshipId, userId: accepted.userId });
+        }
+      });
       if (!result.ok) return res.status(result.status).json({ message: result.message });
-      // Establish the session immediately so the invitee lands signed in.
-      req.session.userId = result.userId;
-      (req.session as any).username = username;
-      req.session.save(() => {
-        res.status(201).json({ id: result.userId, username, companyId: result.companyId, redirect: "/app" });
+      // Establish a FRESH session (no fixation) so the invitee lands signed in.
+      req.session.regenerate((regenErr) => {
+        if (regenErr) return res.status(201).json({ id: result.userId, username, companyId: result.companyId, redirect: "/login" });
+        req.session.userId = result.userId;
+        (req.session as any).username = username;
+        req.session.save(() => {
+          res.status(201).json({ id: result.userId, username, companyId: result.companyId, redirect: "/app" });
+        });
       });
     } catch (e) {
       console.error("POST /api/account-invites/accept failed:", e);
@@ -3644,6 +3698,401 @@ function hashSigningToken(token: string): string {
     } catch (e) {
       console.error("POST /api/contractor-access-requests/:id/reject failed:", e);
       res.status(500).json({ message: "Failed to reject request" });
+    }
+  });
+
+  // ── Contractor onboarding (PR 1: administrator creates a pending contractor) ──
+  // The company is ALWAYS the acting administrator's own; any companyId in the
+  // body is ignored. Platform accounts without a company are refused (no
+  // implicit "all companies"). Nothing is emailed here.
+  app.post("/api/contractor-onboarding", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!actingUser || !companyId) return res.status(403).json({ message: "Sign in with a company administrator account to add contractors." });
+      const parsed = normalizeContractorCreateInput(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const result = await createContractorForOnboarding({ companyId, actorUserId: actingUser.id, input: parsed.value });
+      if (!result.ok) {
+        if (result.code === "duplicate_email") {
+          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId });
+        }
+        return res.status(409).json({ code: result.code, message: result.message });
+      }
+      res.status(201).json(result);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not add the contractor. Please try again." });
+    }
+  });
+
+  // PR 2 — expiring account-setup invitation. Idempotent: a double click or a
+  // concurrent request sends at most one email; a failed send can be retried.
+  // The base URL must come from APP_BASE_URL in production (never from the
+  // request's Host header, which a proxy may pass through).
+  app.post("/api/contractor-onboarding/:id/invite", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      const baseUrl = process.env.APP_BASE_URL
+        ? process.env.APP_BASE_URL
+        : (process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req));
+      const result = await sendSetupInvite({ companyId, onboardingId: String(req.params.id), actorUserId: actingUser.id, baseUrl });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.status(result.outcome === "sent" ? 200 : 202).json(result);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/:id/invite failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not send the invitation. Please try again." });
+    }
+  });
+
+  app.get("/api/contractor-onboarding", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!companyId) return res.json([]);
+      res.json(await listContractorOnboarding(companyId));
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load contractor onboarding" });
+    }
+  });
+
+  // PR 3 — agreement + W-9 through per-company Documenso TEMPLATES. Real sending
+  // is OFF unless CONTRACTOR_ONBOARDING_ESIGN_ENABLED=true AND the company has an
+  // enabled (= administrator-approved) template for that document. Every refusal
+  // carries an administrator-readable message; nothing is half-sent.
+  app.get("/api/contractor-onboarding/esign-templates", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!companyId) return res.status(403).json({ message: "Sign in with a company administrator account." });
+      res.json({ server: await esignServerStatus(), templates: await listTemplateMappings(companyId) });
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/esign-templates failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load e-signature settings" });
+    }
+  });
+
+  app.put("/api/contractor-onboarding/esign-templates/:kind", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const kind = String(req.params.kind);
+      if (!isEsignKind(kind)) return res.status(404).json({ message: "Unknown document type." });
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!actingUser || !companyId) return res.status(403).json({ message: "Sign in with a company administrator account." });
+      const parsed = normalizeMappingInput(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const result = await setTemplateMapping({ companyId, actorUserId: actingUser.id, kind, input: parsed.value });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.json(result.mapping);
+    } catch (e) {
+      console.error("PUT /api/contractor-onboarding/esign-templates/:kind failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not save the template setting." });
+    }
+  });
+
+  app.get("/api/contractor-onboarding/esign-state", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      res.json(companyId ? await listEsignState(companyId) : {});
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/esign-state failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load signature status" });
+    }
+  });
+
+  app.post("/api/contractor-onboarding/:id/esign/:kind", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const kind = String(req.params.kind);
+      if (!isEsignKind(kind)) return res.status(404).json({ message: "Onboarding record not found." });
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      const result = await startOnboardingSignature({ companyId, onboardingId: String(req.params.id), kind, actor: { type: "admin", userId: actingUser.id } });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.status(result.outcome === "sent" ? 200 : 202).json(result);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/:id/esign/:kind failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not send the document. Please try again." });
+    }
+  });
+
+  // PR 7 — ADI checklist + administrator review queue. ADI is rule-based and
+  // never calls an AI service; approval is admin-only and re-checked under lock.
+  app.get("/api/contractor-onboarding/review-queue", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(companyId ? await listReviewQueue(companyId) : []);
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/review-queue failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load the review queue" });
+    }
+  });
+
+  app.get("/api/contractor-onboarding/:id/assessment", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const a = companyId ? await assessOnboarding(db, companyId, String(req.params.id)) : null;
+      if (!a) return res.status(404).json({ message: "Onboarding record not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(a);
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/:id/assessment failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to assess onboarding" });
+    }
+  });
+
+  app.post("/api/contractor-onboarding/:id/review", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      const parsed = normalizeReviewInput(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      if (parsed.value.decision === "approve") {
+        // Recent authentication: approval re-checks the reviewer's password on this request.
+        const re = await reauthenticateReviewer(actingUser.id, (req.body as any)?.currentPassword);
+        if (re === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Wait 15 minutes and try again." });
+        if (re !== "ok") return res.status(403).json({ code: "reauth_required", message: "Re-enter your password to approve." });
+      }
+      const r = await reviewOnboarding({ companyId, onboardingId: String(req.params.id), actorUserId: actingUser.id, input: parsed.value });
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message, findings: r.findings });
+      res.json(r);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/:id/review failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not record the review." });
+    }
+  });
+
+  // PR 6 — verified completion. The webhook is only a trigger (secret, fresh,
+  // not seen before); completion always re-reads the document from Documenso.
+  app.post("/api/webhooks/documenso/onboarding", async (req, res) => {
+    try {
+      const raw = Buffer.isBuffer((req as any).rawBody) ? (req as any).rawBody : Buffer.from(typeof (req as any).rawBody === "string" ? (req as any).rawBody : "");
+      const r = await handleOnboardingWebhook({ headers: req.headers as any, rawBody: raw });
+      res.status(r.status).json(r.body);
+    } catch (e) {
+      console.error("POST /api/webhooks/documenso/onboarding failed:", (e as Error)?.message);
+      res.status(500).json({ error: "processing failed" });
+    }
+  });
+
+  // Welcome email delivery state for one onboarding (own company only; no address, token or error text).
+  app.get("/api/contractor-onboarding/:id/welcome-status", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const st = companyId ? await welcomeStatus(companyId, String(req.params.id)) : null;
+      if (!st) return res.status(404).json({ message: "Not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(st);
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/:id/welcome-status failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load welcome status" });
+    }
+  });
+
+  // Public: set a password with the single-use link from the welcome email. The raw
+  // token is the credential; every invalid link gets the same answer.
+  app.post("/api/contractor-onboarding/password-setup", passwordSetupRateLimit, async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const r = await completePasswordSetup({ rawToken: (req.body as any)?.token, password: (req.body as any)?.password });
+      if (!r.ok) return res.status(r.status).json({ message: r.message });
+      res.json({ ok: true, redirect: "/login" });
+    } catch (e) {
+      console.error("[contractor-welcome] setup route failed:", (e as Error)?.name);
+      res.status(500).json({ message: "Could not set the password. Try again." });
+    }
+  });
+
+  app.post("/api/contractor-onboarding/:id/esign/:kind/refresh", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const kind = String(req.params.kind);
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const requestId = companyId && isEsignKind(kind) ? await liveRequestForStep(companyId, String(req.params.id), kind) : null;
+      if (!requestId) return res.status(404).json({ message: "No document is waiting for a signature." });
+      const r = await completeOnboardingSignature({ requestId });
+      res.json(r);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/:id/esign/:kind/refresh failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not check the document status." });
+    }
+  });
+
+  // The contractor's own documents: start (same idempotent path) and fetch the
+  // live signing link. Company and worker come from the session, never the request.
+  const ownContractor = async (req: any) => {
+    const u = await storage.getUser(req.session.userId!);
+    if (!u || u.role !== "contractor" || !u.workerId || !u.companyId) return null;
+    return { userId: u.id, workerId: u.workerId as string, companyId: u.companyId as string };
+  };
+  app.post("/api/my-onboarding/esign/:kind", requireAuth, requireCsrfToken, async (req, res) => {
+    try {
+      const kind = String(req.params.kind);
+      const me = await ownContractor(req);
+      if (!me || !isEsignKind(kind)) return res.status(404).json({ message: "Onboarding record not found." });
+      const onboardingId = await findOwnContractorOnboardingId(me.companyId, me.workerId);
+      if (!onboardingId) return res.status(404).json({ message: "Onboarding record not found." });
+      const result = await startOnboardingSignature({ companyId: me.companyId, onboardingId, kind, actor: { type: "worker", userId: me.userId, workerId: me.workerId } });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.status(result.outcome === "sent" ? 200 : 202).json({ ok: true, outcome: result.outcome });
+    } catch (e) {
+      console.error("POST /api/my-onboarding/esign/:kind failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not start signing. Please try again." });
+    }
+  });
+  // PR 4 — private personnel documents (government ID). Encrypted at rest in a
+  // private folder, no URL; opened only through the audited route below by the
+  // worker themself or an admin/manager of the same company.
+  const privateDocUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: PRIVATE_DOC_MAX_BYTES, files: 1, fields: 2 } });
+  const privateActor = (u: any) => ({ id: u.id as string, role: String(u.role || ""), companyId: (u.companyId ?? null) as string | null, workerId: (u.workerId ?? null) as string | null });
+
+  app.get("/api/my-onboarding", requireAuth, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      const summary = await ownOnboardingSummary(me.companyId, me.workerId);
+      if (!summary) return res.status(404).json({ message: "Onboarding record not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...summary, documents: await listWorkerPrivateDocs(me.companyId, me.workerId) });
+    } catch (e) {
+      console.error("GET /api/my-onboarding failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load your onboarding" });
+    }
+  });
+
+  app.post("/api/my-onboarding/government-id/:side", requireAuth, requireCsrfToken, (req, res, next) => {
+    privateDocUpload.single("file")(req, res, (err: any) => {
+      if (err?.code === "LIMIT_FILE_SIZE") return res.status(413).json({ code: "too_large", message: "The file is larger than 10 MB." });
+      if (err) return res.status(400).json({ code: "bad_upload", message: "Upload one file in the 'file' field." });
+      next();
+    });
+  }, async (req, res) => {
+    try {
+      const side = String(req.params.side);
+      const kind = (`government_id_${side}`) as PrivateDocKind;
+      const me = await ownContractor(req);
+      if (!me || !UPLOADABLE_KINDS.includes(kind)) return res.status(404).json({ message: "Onboarding record not found." });
+      const summary = await ownOnboardingSummary(me.companyId, me.workerId);
+      if (!summary) return res.status(404).json({ message: "Onboarding record not found." });
+      const user = await storage.getUser(req.session.userId!);
+      const result = await storePrivateDocument({
+        actor: privateActor(user), companyId: me.companyId, workerId: me.workerId, kind,
+        file: (req as any).file?.buffer, onboardingId: summary.onboardingId,
+      });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.status(201).json(result.document);
+    } catch (e) {
+      console.error("POST /api/my-onboarding/government-id/:side failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not store the document. Please try again." });
+    }
+  });
+
+  // PR 5 — emergency contact. The contractor edits their own; same-company
+  // admins/managers can read it. Values never go into logs or audit rows.
+  app.get("/api/my-onboarding/emergency-contact", requireAuth, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ contact: await getEmergencyContact(me.companyId, me.workerId) });
+    } catch (e) {
+      console.error("GET /api/my-onboarding/emergency-contact failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load your emergency contact" });
+    }
+  });
+
+  app.put("/api/my-onboarding/emergency-contact", requireAuth, requireCsrfToken, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      const parsed = normalizeEmergencyContact(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const summary = await ownOnboardingSummary(me.companyId, me.workerId);
+      const result = await saveEmergencyContact({
+        companyId: me.companyId, workerId: me.workerId, onboardingId: summary?.onboardingId ?? null,
+        actorUserId: me.userId, actorType: "worker", value: parsed.value,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ contact: parsed.value, changed: result.changed });
+    } catch (e) {
+      console.error("PUT /api/my-onboarding/emergency-contact failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not save your emergency contact." });
+    }
+  });
+
+  app.get("/api/contractor-onboarding/:id/emergency-contact", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const target = companyId ? await onboardingWorkerForCompany(companyId, String(req.params.id)) : null;
+      if (!actingUser || !companyId || !target || !(await canAccessWorkerPrivateDocs(privateActor(actingUser), companyId, target.workerId))) {
+        return res.status(404).json({ message: "Onboarding record not found." });
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ contact: await getEmergencyContact(companyId, target.workerId) });
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/:id/emergency-contact failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load the emergency contact" });
+    }
+  });
+
+  app.get("/api/contractor-onboarding/:id/private-documents", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const target = companyId ? await onboardingWorkerForCompany(companyId, String(req.params.id)) : null;
+      if (!actingUser || !companyId || !target || !(await canAccessWorkerPrivateDocs(privateActor(actingUser), companyId, target.workerId))) {
+        return res.status(404).json({ message: "Onboarding record not found." });
+      }
+      const unavailable = await privateDocsUnavailable();
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ available: !unavailable, message: unavailable?.message ?? null, documents: await listWorkerPrivateDocs(companyId, target.workerId) });
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/:id/private-documents failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load documents" });
+    }
+  });
+
+  app.get("/api/private-documents/:docId", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(404).json({ message: "Document not found." });
+      const disposition = req.query.download === "1" ? "download" : "view";
+      const result = await openPrivateDocument({ actor: privateActor(user), documentId: String(req.params.docId), disposition });
+      if (!result.ok) return res.status(result.status).json({ message: result.message });
+      res.setHeader("Cache-Control", "no-store, private");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+      res.setHeader("Content-Type", result.mimeType);
+      res.setHeader("Content-Disposition", `${disposition === "download" ? "attachment" : "inline"}; filename="${result.filename}"`);
+      res.send(result.body);
+    } catch (e) {
+      console.error("GET /api/private-documents/:docId failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not open the document." });
+    }
+  });
+
+  app.get("/api/my-onboarding/esign/:kind/link", requireAuth, async (req, res) => {
+    try {
+      const kind = String(req.params.kind);
+      const me = await ownContractor(req);
+      if (!me || !isEsignKind(kind)) return res.status(404).json({ message: "There is no document waiting for your signature." });
+      const result = await getOwnSigningLink({ companyId: me.companyId, workerId: me.workerId, kind });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ signingUrl: result.signingUrl });
+    } catch (e) {
+      console.error("GET /api/my-onboarding/esign/:kind/link failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not load the signing link." });
     }
   });
 
@@ -12971,7 +13420,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: "Failed to fetch invoice" }); }
   });
 
-  app.post("/api/contractor-invoices", requireAuth, async (req, res) => {
+  app.post("/api/contractor-invoices", requireAuth, contractorGate("invoice_create", GATE_SELF), async (req, res) => {
     try {
       const data = req.body;
       const user = await storage.getUser(req.session.userId!);
@@ -12982,6 +13431,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (worker.workerType !== "contractor") return res.status(403).json({ message: "Only contractors can submit invoices" });
 
       data.contractorId = user.workerId;
+      // PR 8: the invoice belongs to the contractor's own (stored) company — never
+      // a body value and never NULL (an omitted companyId used to store NULL).
+      data.companyId = worker.companyId;
 
       if (!data.amount || parseFloat(data.amount) <= 0) return res.status(400).json({ message: "Positive amount required" });
       if (!data.invoiceDate) return res.status(400).json({ message: "Invoice date required" });
@@ -13050,7 +13502,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: "Failed to update invoice" }); }
   });
 
-  app.post("/api/contractor-invoices/:id/submit", requireAuth, async (req, res) => {
+  app.post("/api/contractor-invoices/:id/submit", requireAuth, contractorGate("invoice_submit", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Not found" });
@@ -13124,7 +13576,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: "Failed to submit invoice" }); }
   });
 
-  app.post("/api/contractor-invoices/:id/approve", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/approve", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_approve", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const owned = await authorizeOwnedById(req, res, "contractorInvoice", req.params.id);
       if (!owned) return;
@@ -13284,7 +13736,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to mark duplicate: " + e.message }); }
   });
 
-  app.post("/api/contractor-invoices/:id/restore", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/restore", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_restore", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Invoice not found" });
@@ -13322,7 +13774,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to restore invoice: " + e.message }); }
   });
 
-  app.post("/api/contractor-invoices/:id/mark-paid", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/mark-paid", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_mark_paid", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Not found" });
@@ -13491,7 +13943,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // a company+funding-account-scoped check number, create exactly one 'check'
   // payment, reduce the invoice balance atomically, then return the rendered PDF.
   // Idempotency-Key required; a replay re-renders the already-issued check with no write.
-  app.post("/api/contractor-invoices/:id/cut-check", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/cut-check", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_cut_check", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     const invoiceId = String(req.params.id);
     try {
       const idem = requireIdempotencyKey(req.get("Idempotency-Key") ?? (req.body as any)?.idempotencyKey);
@@ -14127,7 +14579,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.get("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("list proposals", async (req, res, actor) => {
     sendJobBoard(res, await listBidsForPost(jobBoardDeps, actor, req.params.id));
   }));
-  app.post("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, jobBoardRoute("create proposal", async (req, res, actor) => {
+  app.post("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, contractorGate("bid_create", GATE_SELF), jobBoardRoute("create proposal", async (req, res, actor) => {
     sendJobBoard(res, await createBid(jobBoardDeps, actor, req.params.id, req.body ?? {}));
   }));
   app.get("/api/job-posts/:id/invitations", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("list invitations", async (req, res, actor) => {
@@ -14148,10 +14600,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.post("/api/contractor-job-questions/:questionId/answer", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, jobBoardRoute("answer question", async (req, res, actor) => {
     sendJobBoard(res, await answerQuestion(jobBoardDeps, actor, req.params.questionId, req.body ?? {}));
   }));
-  app.patch("/api/contractor-job-bids/:bidId", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, jobBoardRoute("update proposal", async (req, res, actor) => {
+  app.patch("/api/contractor-job-bids/:bidId", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, contractorGate("bid_update", { record: "contractor_job_bids", param: "bidId" }), jobBoardRoute("update proposal", async (req, res, actor) => {
     sendJobBoard(res, await updateBid(jobBoardDeps, actor, req.params.bidId, req.body ?? {}));
   }));
-  app.post("/api/contractor-job-bids/:bidId/submit", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, jobBoardRoute("submit proposal", async (req, res, actor) => {
+  app.post("/api/contractor-job-bids/:bidId/submit", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, contractorGate("bid_submit", { record: "contractor_job_bids", param: "bidId" }), jobBoardRoute("submit proposal", async (req, res, actor) => {
     sendJobBoard(res, await submitBid(jobBoardDeps, actor, req.params.bidId));
   }));
   app.post("/api/contractor-job-bids/:bidId/withdraw", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, jobBoardRoute("withdraw proposal", async (req, res, actor) => {
@@ -14163,7 +14615,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.get("/api/contractor-job-bids/:bidId/attachments", requireAuth, JOB_FEATURE, jobBoardRoute("list proposal attachments", async (req, res, actor) => {
     sendJobBoard(res, await listBidAttachments(jobBoardDeps, actor, req.params.bidId));
   }));
-  app.post("/api/contractor-job-bids/:bidId/attachments", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites,
+  app.post("/api/contractor-job-bids/:bidId/attachments", requireAuth, JOB_FEATURE, requireCsrfToken, blockDemoWrites, contractorGate("bid_attachment", { record: "contractor_job_bids", param: "bidId" }),
     singleFileUpload(jobAttachmentUpload, "file", { maxBytes: JOB_ATTACHMENT_MAX_BYTES }),
     jobBoardRoute("add proposal attachment", async (req, res, actor) => {
       sendJobBoard(res, await addBidAttachment(jobBoardDeps, actor, req.params.bidId, (req as any).file));
@@ -14176,7 +14628,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.post("/api/contractor-job-bids/:bidId/shortlist", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, bidReview("shortlist"));
   app.post("/api/contractor-job-bids/:bidId/request-revision", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, bidReview("request_revision"));
   app.post("/api/contractor-job-bids/:bidId/reject", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, bidReview("reject"));
-  app.post("/api/contractor-job-bids/:bidId/award", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, jobBoardRoute("award", async (req, res, actor) => {
+  app.post("/api/contractor-job-bids/:bidId/award", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, contractorGate("bid_award", { record: "contractor_job_bids", param: "bidId" }), jobBoardRoute("award", async (req, res, actor) => {
     sendJobBoard(res, await awardBid(jobBoardDeps, actor, req.params.bidId, String(req.get("Idempotency-Key") ?? "")));
   }));
 
@@ -14487,7 +14939,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const isPlatform = (user?.role || "").startsWith("platform_");
       const companyClause = isPlatform ? sql`` : sql`AND company_id = ${user?.companyId}`;
 
-      const results = { proposals: 0, contracts: 0, invoices: 0, orphanContracts: 0, orphanInvoices: 0, errors: 0 };
+      const results = { proposals: 0, contracts: 0, invoices: 0, orphanContracts: 0, orphanInvoices: 0, errors: 0, gateSkipped: 0 };
 
       // ── Repair: create missing draft contracts for approved proposals ─────────
       const orphanProps = await db.execute(sql`
@@ -14499,6 +14951,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         LIMIT 50
       `);
       for (const p of orphanProps.rows as any[]) {
+        // PR 8 gate: never create a contract for a contractor whose onboarding is not verified.
+        if (!(await gateAllowsStoredContractor("backfill_contract", p.contractor_id, p.company_id, { actorId: req.session.userId!, actor: "administrator" }))) { results.gateSkipped++; continue; }
         try {
           const contractNumber = `CON-${Date.now()}-${p.id.slice(0, 6)}`;
           const cRes = await db.execute(sql`
@@ -14616,6 +15070,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         LIMIT 20
       `);
       for (const c of orphanContracts.rows as any[]) {
+        // PR 8 gate: never create an invoice for a contractor whose onboarding is not verified.
+        if (!(await gateAllowsStoredContractor("backfill_invoice", c.contractor_id, c.company_id, { actorId: req.session.userId!, actor: "administrator" }))) { results.gateSkipped++; continue; }
         try {
           const invoice = await autoCreateContractInvoiceExactlyOnce(c.id);
           if (invoice?.id) {
@@ -14625,7 +15081,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         } catch { results.errors++; }
       }
 
-      res.json({ ...results, message: `Backfill complete: ${results.proposals} proposals, ${results.contracts} contracts, ${results.invoices} invoices archived, ${results.orphanContracts} orphan contracts + ${results.orphanInvoices} orphan invoices created${results.errors > 0 ? `, ${results.errors} errors skipped` : ""}` });
+      res.json({ ...results, message: `Backfill complete: ${results.proposals} proposals, ${results.contracts} contracts, ${results.invoices} invoices archived, ${results.orphanContracts} orphan contracts + ${results.orphanInvoices} orphan invoices created${results.gateSkipped > 0 ? `, ${results.gateSkipped} skipped (contractor onboarding incomplete)` : ""}${results.errors > 0 ? `, ${results.errors} errors skipped` : ""}` });
     } catch (e: any) {
       res.status(500).json({ message: "Backfill failed: " + (e?.message || String(e)) });
     }
@@ -14658,6 +15114,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           const contractId = (existingContract.rows[0] as any).id;
           await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${contractId} WHERE id = ${p.id} AND converted_to_contract_id IS NULL`).catch(() => {});
           repaired.push({ proposalId: p.id, contractId, contractNumber: "(existing, re-linked)" });
+          continue;
+        }
+        // PR 8 gate: never create a contract for a contractor whose onboarding is not verified.
+        if (!(await gateAllowsStoredContractor("proposal_repair_contracts_batch", p.contractor_id, p.company_id, { actorId: req.session.userId!, actor: "administrator" }))) {
+          skipped.push({ proposalId: p.id, reason: "contractor_onboarding_incomplete" });
           continue;
         }
         try {
@@ -14708,7 +15169,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/repair-contract — self-heal one finalized proposal missing its contract
-  app.post("/api/contractor-proposals/:id/repair-contract", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/repair-contract", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_repair_contract", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const access = await assertProposalAccess(req.params.id, req.session.userId!);
       if (!access) return res.status(403).json({ message: "Access denied or proposal not found" });
@@ -14749,7 +15210,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals — contractor or admin creates a proposal
-  app.post("/api/contractor-proposals", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals", requireAuth, contractorGate("proposal_create", GATE_SELF, { workerFromBody: "contractorId" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -15079,7 +15540,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/submit — contractor submits to company
-  app.post("/api/contractor-proposals/:id/submit", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals/:id/submit", requireAuth, contractorGate("proposal_submit", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -15126,7 +15587,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/accept — admin/manager accepts the proposal
-  app.post("/api/contractor-proposals/:id/accept", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/accept", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_accept", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -15242,7 +15703,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/request-signature — admin sends approved proposal for e-signature
-  app.post("/api/contractor-proposals/:id/request-signature", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/request-signature", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_request_signature", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -15599,7 +16060,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/convert-to-invoice — admin accepts and creates contractor invoice
-  app.post("/api/contractor-proposals/:id/convert-to-invoice", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/convert-to-invoice", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_convert_to_invoice", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -15900,7 +16361,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/send — mark as sent; generates share_token if missing
-  app.post("/api/contractor-proposals/:id/send", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals/:id/send", requireAuth, contractorGate("proposal_send", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const auth = await authorizeProposalAccess(req.params.id, (req.session as any).userId);
       if (!auth.ok) return res.status(auth.status).json({ message: auth.message });
@@ -16177,7 +16638,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/create-revision — create a new version
-  app.post("/api/contractor-proposals/:id/create-revision", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals/:id/create-revision", requireAuth, contractorGate("proposal_create_revision", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -16211,7 +16672,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/accept-counteroffer — contractor accepts admin's counter
-  app.post("/api/contractor-proposals/:id/accept-counteroffer", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals/:id/accept-counteroffer", requireAuth, contractorGate("proposal_accept_counteroffer", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const userId = (req.session as any).userId;
       const user = await storage.getUser(userId);
@@ -16465,7 +16926,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // Atomic (SELECT ... FOR UPDATE on the invoice), idempotent (Idempotency-Key
   // required), normalized payment method, and links approved fair-market-value
   // trade compensation exactly once.
-  app.post("/api/contractor-invoices/:id/payments", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/payments", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_payment", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     const invoiceId = String(req.params.id);
     try {
       const idem = requireIdempotencyKey(req.get("Idempotency-Key") ?? (req.body as any)?.idempotencyKey);
@@ -16679,7 +17140,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // POST /api/contractor-payments/:id/reissue — void the original and create one
   // linked replacement payment, atomically. Body: { reason, amount?, paymentMethod?,
   // referenceNumber?, description? } and an Idempotency-Key for the replacement.
-  app.post("/api/contractor-payments/:id/reissue", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-payments/:id/reissue", requireAuth, requireRole("admin", "manager"), contractorGate("payment_reissue", { record: "contractor_payments", param: "id" }), async (req, res) => {
     const originalId = String(req.params.id);
     try {
       const idem = requireIdempotencyKey(req.get("Idempotency-Key") ?? (req.body as any)?.idempotencyKey);
@@ -16778,7 +17239,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-invoices/:id/stripe-checkout-session — create Stripe Checkout session for online payment
-  app.post("/api/contractor-invoices/:id/stripe-checkout-session", requireAuth, async (req, res) => {
+  app.post("/api/contractor-invoices/:id/stripe-checkout-session", requireAuth, contractorGate("invoice_checkout", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const invOwner = (await loadOwnedResource("contractorInvoice", req.params.id)).row;
       const owned = await authorizeOwnedById(req, res, "contractorInvoice", req.params.id, { selfWorkerId: invOwner?.contractor_id });
@@ -16980,7 +17441,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // ═══════════════════════════════════════════════════════════════════════════
 
   // ── Proposal: convert to contract ─────────────────────────────────────────
-  app.post("/api/contractor-proposals/:id/convert-to-contract", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/convert-to-contract", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_convert_to_contract", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const access = await assertProposalAccess(req.params.id, req.session.userId!);
       if (!access) return res.status(403).json({ message: "Access denied or proposal not found" });
@@ -17048,7 +17509,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // POST /api/contractor-proposals/:id/mark-negotiated — admin marks counter as negotiated/agreed
-  app.post("/api/contractor-proposals/:id/mark-negotiated", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-proposals/:id/mark-negotiated", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_mark_negotiated", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const access = await assertProposalAccess(req.params.id, req.session.userId!);
       if (!access) return res.status(403).json({ message: "Access denied or proposal not found" });
@@ -17120,7 +17581,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to fetch negotiations" }); }
   });
 
-  app.post("/api/contractor-proposals/:id/negotiate", requireAuth, async (req, res) => {
+  app.post("/api/contractor-proposals/:id/negotiate", requireAuth, contractorGate("proposal_negotiate", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       const access = await assertProposalAccess(req.params.id, req.session.userId!);
       if (!access) return res.status(403).json({ message: "Access denied or proposal not found" });
@@ -17162,7 +17623,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to send counter: " + e.message }); }
   });
 
-  app.patch("/api/contractor-proposals/:id/negotiations/:negId", requireAuth, async (req, res) => {
+  app.patch("/api/contractor-proposals/:id/negotiations/:negId", requireAuth, contractorGate("proposal_negotiation_respond", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
       // Only the opposing party can respond: admin responds to contractor counter and vice-versa
       const access = await assertProposalAccess(req.params.id, req.session.userId!);
@@ -17276,7 +17737,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to fetch contract" }); }
   });
 
-  app.post("/api/contractor-contracts", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts", requireAuth, requireRole("admin", "manager"), contractorGate("contract_create", { workerFromBody: "contractorId" }), async (req, res) => {
     try {
       const { companyId, contractorId, proposalId, title, description, scopeOfWork, paymentTerms, totalValue, currency, paymentType, tradeDetails, tradeValue, startDate, endDate, contractType, specialTerms, bodyHtml, bodyMarkdown, templateId } = req.body;
       if (!contractorId || !title) return res.status(400).json({ message: "contractorId and title are required" });
@@ -17536,7 +17997,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to delegate signer: " + e.message }); }
   });
 
-  app.post("/api/contractor-hub/contracts/:id/send-signing-email", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-hub/contracts/:id/send-signing-email", requireAuth, requireRole("admin", "manager"), contractorGate("contract_send_signing_email", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contract = await assertContractCompanyAccess(req.params.id, req.session.userId!);
       if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
@@ -17740,6 +18201,13 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const signer = result.rows[0] as any;
       if (!signer) return res.status(404).json({ message: "Signing link not found" });
       if (signer.signing_token_expires_at && new Date(signer.signing_token_expires_at).getTime() < Date.now()) return res.status(410).json({ message: "Signing link has expired" });
+      // PR 8 gate: a signing link may not complete a contract (and auto-create its
+      // invoice) for a contractor whose onboarding is not verified — including links
+      // issued before the gate existed. Generic answer: no step codes to the link holder.
+      const gated = firstRow<any>(await db.execute(sql`SELECT contractor_id, company_id FROM contractor_contracts WHERE id = ${signer.contract_id} AND company_id = ${signer.company_id}`));
+      if (!(await gateAllowsStoredContractor("contract_public_sign_complete", gated?.contractor_id, gated?.company_id, { actorId: `signer:${signer.id}`, actor: "portal" }))) {
+        return res.status(409).json({ code: GATE_ERROR_CODE, message: "This contract cannot be signed yet. Please contact the company." });
+      }
       if (signer.documenso_recipient_id || signer.documenso_signing_url) {
         const syncResult = await syncDocumensoContractStatus(signer.contract_id).catch(() => null);
         return res.status(409).json({ message: "This contract is Documenso-managed. Please complete signing in Documenso; MyPayLink will update after Documenso confirms signer status.", state: "documenso_managed", documensoSigningUrl: signer.documenso_signing_url || null, syncResult });
@@ -17816,7 +18284,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to update contract: " + e.message }); }
   });
 
-  app.post("/api/contractor-contracts/:id/send", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/send", requireAuth, requireRole("admin", "manager"), contractorGate("contract_send", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contract = await assertContractCompanyAccess(req.params.id, req.session.userId!);
       if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
@@ -17945,7 +18413,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // assertContractCompanyAccess. Does not send envelopes / rotate tokens / create anything;
   // it only reconciles signer + contract status (and converges completion the same way the
   // webhook and the periodic loop do).
-  app.post("/api/contractor-contracts/:id/reconcile-signing", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/reconcile-signing", requireAuth, requireRole("admin", "manager"), contractorGate("contract_reconcile_signing", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contract = await assertContractCompanyAccess(req.params.id, req.session.userId!);
       if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
@@ -17956,7 +18424,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(500).json({ message: "Failed to reconcile signing status" }); }
   });
 
-  app.post("/api/contractor-contracts/:id/sign", requireAuth, async (req, res) => {
+  app.post("/api/contractor-contracts/:id/sign", requireAuth, contractorGate("contract_sign", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const { name, signatureData, role } = req.body;
       const user = await storage.getUser(req.session.userId!);
@@ -18291,7 +18759,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Contract: Activate ────────────────────────────────────────────────────
-  app.post("/api/contractor-contracts/:id/activate", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/activate", requireAuth, requireRole("admin", "manager"), contractorGate("contract_activate", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contract = await assertContractCompanyAccess(req.params.id, req.session.userId!);
       if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
@@ -19115,7 +19583,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e: any) { res.status(400).json({ message: e?.message || "Failed to send reminder" }); }
   });
 
-  app.post("/api/contractor-contracts/:id/resend-signing-request", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/resend-signing-request", requireAuth, requireRole("admin", "manager"), contractorGate("contract_resend_signing", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     let contract = await assertContractCompanyAccess(req.params.id, req.session.userId!);
     if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
     const blockedResendStatuses = ["fully_signed", "active", "completed", "void", "terminated"];
@@ -19350,7 +19818,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     res.json({ success: true, mode: "canceled", contractStatus });
   });
 
-  app.post("/api/contractor-contracts/:contractId/signers/:signerId/resend", requireAuth, async (req, res) => {
+  app.post("/api/contractor-contracts/:contractId/signers/:signerId/resend", requireAuth, contractorGate("contract_signer_resend", { record: "contractor_contracts", param: "contractId" }), async (req, res) => {
     const contract = await assertContractSignerManageAccess(req.params.contractId, req.session.userId!);
     if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
     if (["fully_signed", "completed", "void", "terminated"].includes(contract.status)) return res.status(400).json({ message: "Cannot re-send signing requests for this contract status" });
@@ -19433,7 +19901,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Contract: Send for Signature via Documenso ────────────────────────────
-  app.post("/api/contractor-contracts/:id/send-for-signature", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/send-for-signature", requireAuth, requireRole("admin", "manager"), contractorGate("contract_send_for_signature", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contractId = req.params.id;
       const contract = await assertContractCompanyAccess(contractId, req.session.userId!);
@@ -19693,7 +20161,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // mutates the old Documenso envelope (no safe void operation exists in this integration); the
   // old local documenso_signature_requests row is preserved and marked 'superseded' for audit
   // history, never deleted.
-  app.post("/api/contractor-contracts/:id/replace-signing-request", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-contracts/:id/replace-signing-request", requireAuth, requireRole("admin", "manager"), contractorGate("contract_replace_signing", { record: "contractor_contracts", param: "id" }), async (req, res) => {
     try {
       const contractId = req.params.id;
       const contract = await assertContractCompanyAccess(contractId, req.session.userId!);
@@ -19996,7 +20464,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Invoice: Request Override ─────────────────────────────────────────────
-  app.post("/api/contractor-invoices/:id/request-override", requireAuth, async (req, res) => {
+  app.post("/api/contractor-invoices/:id/request-override", requireAuth, contractorGate("invoice_request_override", { record: "contractor_invoices", param: "id" }), async (req, res) => {
     try {
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Not found" });
@@ -21078,7 +21546,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Contractor Invoice: create from proposal or contract with guardrail ────
-  app.post("/api/contractor-invoices/from-proposal", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+  app.post("/api/contractor-invoices/from-proposal", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_from_proposal", { recordFromBody: "contractor_proposals", field: "proposalId" }, { recordFromBody: "contractor_contracts", field: "contractId" }), async (req, res) => {
     try {
       const { proposalId, contractId, invoiceType, dueDate, paymentTerms, notes } = req.body;
       if (!proposalId && !contractId) return res.status(400).json({ message: "proposalId or contractId required" });
@@ -36813,6 +37281,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     try {
       const owned = await authorizeOwnedById(req, res, "workerOnboarding", req.params.id);
       if (!owned) return;
+      if (await isContractorOnboarding(req.params.id)) return res.status(409).json({ message: "Contractor onboarding is managed from Contractor Onboarding → Review queue." });
       const o = await storage.updateWorkerOnboarding(req.params.id, stripOwnershipFields(req.body));
       if (!o) return res.status(404).json({ message: "Onboarding not found" });
       res.json(o);
@@ -36823,6 +37292,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     try {
       const owned = await authorizeOwnedById(req, res, "workerOnboarding", req.params.id);
       if (!owned) return;
+      if (await isContractorOnboarding(req.params.id)) return res.status(409).json({ message: "Contractor onboarding is managed from Contractor Onboarding → Review queue." });
       await storage.deleteWorkerOnboarding(req.params.id);
       res.json({ message: "Deleted" });
     } catch (e) { res.status(500).json({ message: "Failed to delete onboarding" }); }
@@ -36833,6 +37303,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     try {
       const owned = await authorizeOwnedById(req, res, "workerOnboarding", req.params.id);
       if (!owned) return;
+      if (await isContractorOnboarding(req.params.id)) return res.status(409).json({ message: "Contractor onboarding is managed from Contractor Onboarding → Review queue." });
       const rawToken = crypto.randomBytes(32).toString("hex");
       const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -36847,6 +37318,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     try {
       const owned = await authorizeOwnedById(req, res, "workerOnboarding", req.params.id);
       if (!owned) return;
+      if (await isContractorOnboarding(req.params.id)) return res.status(409).json({ message: "Contractor onboarding is managed from Contractor Onboarding → Review queue." });
       const { action, notes } = req.body; // action: 'approve' | 'reject'
       if (!["approve", "reject"].includes(action)) return res.status(400).json({ message: "action must be 'approve' or 'reject'" });
       const newStatus = action === "approve" ? "approved" : "rejected";
@@ -36944,6 +37416,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     try {
       const owned = await authorizeOwnedById(req, res, "workerOnboarding", req.params.id);
       if (!owned) return;
+      if (await isContractorOnboarding(req.params.id)) return res.status(409).json({ message: "Contractor onboarding is managed from Contractor Onboarding → Review queue." });
       const stepOwner = await db.execute(sql`SELECT 1 FROM onboarding_steps WHERE id = ${req.params.stepId} AND onboarding_id = ${req.params.id}`);
       if (!(stepOwner.rows ?? []).length) return res.status(404).json({ message: "Step not found" });
       const step = await storage.updateOnboardingStep(req.params.stepId, stripOwnershipFields(req.body, ["onboardingId"]));
@@ -42554,6 +43027,11 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     }
     const proposal = await validatePortalToken(req.params.id, token, res);
     if (!proposal) return;
+    // PR 8 gate: a client approval may not progress work for a contractor whose onboarding is not verified.
+    if (!(await gateAllowsStoredContractor("proposal_client_approve", proposal.contractor_id, proposal.company_id))) {
+      res.status(409).json({ code: GATE_ERROR_CODE, message: "This proposal cannot be approved yet. Please contact the company." });
+      return;
+    }
     if (!PORTAL_APPROVABLE_STATES.includes(proposal.status)) {
       res.status(409).json({ message: "This proposal cannot be approved in its current state" });
       return;
