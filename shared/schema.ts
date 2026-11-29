@@ -5894,6 +5894,14 @@ export const jobPostAccessGrants = pgTable("job_post_access_grants", {
   revokedByUserId: varchar("revoked_by_user_id"),
 });
 
+/** Platform-wide settings (migration 0039). A missing trial_length_days row means 30 days. */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  updatedBy: varchar("updated_by"),
+});
+
 /** Self-hosted AI switches (migration 0040). subject_id is "platform" or a company id. */
 export const aiControls = pgTable("ai_controls", {
   subjectId: varchar("subject_id").primaryKey(),
