@@ -10,6 +10,10 @@ import multer from "multer";
 import { sendScheduleEmailNotification, sendScheduleSmsNotification, normalizePhone, sendGenericNotificationEmail } from "./notifications";
 import { createEmailVerification, getLiveVerificationByToken, consumeEmailVerification } from "./email-verification";
 import { getTrialLengthDays, parseTrialLengthDays, setTrialLengthDays, trialLengthMs, trialOfferCopy } from "./platform-settings";
+import { readPaypalConfig, paypalRequest } from "./paypal-client";
+import { ensurePaypalCatalog } from "./paypal-catalog";
+import { processPaypalWebhook } from "./paypal-webhooks";
+import { mapPaypalEvent, monthlyTotalCents, paypalQuantity, PAYPAL_BASE_CENTS, PAYPAL_SEAT_CENTS } from "./paypal-pricing";
 import { completeChat, readAiEndpoint } from "./ai-client";
 import { resolveAiAvailability, setCompanyAiEnabled, setPlatformAiEnabled } from "./ai-controls";
 import {
@@ -46,7 +50,7 @@ import { withTenantContext, invalidateTenantCache, invalidateUserCompanyCache, a
 import { applyTenantPatch } from "./tenant-status-admin";
 import { applyGateOverride } from "./tenant-gate-override";
 import { applyBillingActivation } from "./tenant-billing-activation";
-import { suspendExpiredGracePeriod } from "./billingLifecycle";
+import { applyExternalBillingSignal, suspendExpiredGracePeriod } from "./billingLifecycle";
 import {
   resolveCompanyLicense,
   listCompanyLicenses,
@@ -2197,7 +2201,7 @@ export async function registerRoutes(
   // mount-relative — so entries must NOT carry the `/api` prefix (`/webhooks/documenso`,
   // not `/api/webhooks/documenso`). The stray `/api/...` form here previously meant the
   // Documenso webhook was silently rejected with 401 before its handler ran.
-  const publicWritePaths = ["/auth/", "/trial/signup", "/demo/provision", "/analytics/event", "/app-doctor/", "/billing/activate", "/webhooks/product-events", "/webhooks/esign/", "/webhooks/documenso", "/portal/", "/time-clock/"];
+  const publicWritePaths = ["/auth/", "/trial/signup", "/demo/provision", "/analytics/event", "/app-doctor/", "/billing/activate", "/webhooks/product-events", "/webhooks/esign/", "/webhooks/documenso", "/webhooks/paypal", "/portal/", "/time-clock/"];
   // ── Demo read-only guard — per-domain explicit coverage + global catch-all ───
   // Demo sessions (req.session.isDemo) are GET-only. Exceptions: provisioning,
   // auth, analytics, and webhook paths listed in publicWritePaths.
@@ -2780,6 +2784,7 @@ function hashSigningToken(token: string): string {
       || req.path === "/demo/provision"
       || req.path === "/trial/signup"
       || req.path === "/public/trial-offer"
+      || req.path === "/webhooks/paypal"
       || req.path === "/analytics/event"
       || req.path === "/oauth/tiktok/callback"
       || req.path === "/license/request"
@@ -24863,9 +24868,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   app.post("/api/tax-wizard/1099-nec/prepare", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
     try {
-      const { companyId, workerId, year } = req.body ?? {};
+      const { companyId, workerId, year, quarter } = req.body ?? {};
       if (typeof companyId !== "string" || typeof workerId !== "string" || year !== 2026) {
         return res.status(400).json({ message: "Select a payer, contractor, and tax year 2026." });
+      }
+      if (quarter !== undefined && (!Number.isInteger(quarter) || quarter < 1 || quarter > 4)) {
+        return res.status(400).json({ message: "Select a valid quarter." });
       }
       const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
       if (!scope) return;
@@ -24875,12 +24883,13 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!company || !worker || worker.companyId !== companyId || worker.workerType !== "contractor") {
         return res.status(404).json({ message: "Contractor not found for this payer." });
       }
-      if (!(await storage.contractorHasCurrentW9(companyId, workerId))) {
+      if (quarter === undefined && !(await storage.contractorHasCurrentW9(companyId, workerId))) {
         return res.status(409).json({ message: "A W-9 must be on file for this contractor." });
       }
-      const start = `${year}-01-01`;
-      const end = `${year + 1}-01-01`;
-      const totals = firstRow<{ payroll: string; invoices: string; withholding: string; compensation: string; pending: boolean }>(await db.execute(sql`
+      const month = quarter === undefined ? 0 : (quarter - 1) * 3;
+      const start = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      const end = new Date(Date.UTC(year, month + (quarter === undefined ? 12 : 3), 1)).toISOString().slice(0, 10);
+      const totals = firstRow<{ payroll: string; invoices: string; withholding: string; compensation: string; pending: boolean; unverified: string }>(await db.execute(sql`
         WITH payroll_items_for_year AS (
           SELECT i.id, i.gross_pay,
                  (r.pay_date IS NOT NULL AND (r.status = 'paid' OR (
@@ -24895,6 +24904,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
             AND r.voided_at IS NULL AND r.reversed_at IS NULL
         ), payroll_total AS (
           SELECT COALESCE(sum(gross_pay) FILTER (WHERE confirmed), 0) AS amount,
+                 COALESCE(sum(gross_pay) FILTER (WHERE NOT confirmed), 0) AS unverified,
                  COALESCE(bool_or(NOT confirmed AND gross_pay <> 0), false) AS pending
           FROM payroll_items_for_year
         ), invoice_total AS (
@@ -24907,11 +24917,20 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         )
         SELECT payroll_total.amount::text AS payroll, invoice_total.amount::text AS invoices,
                (payroll_total.amount + invoice_total.amount)::text AS compensation, payroll_total.pending,
+               payroll_total.unverified::text AS unverified,
                COALESCE((SELECT sum(t.amount) FROM payroll_item_taxes t
                  JOIN payroll_items_for_year p ON p.id = t.payroll_item_id AND p.confirmed
                  WHERE t.tax_code = 'fed_income_tax' AND t.is_employer_paid IS NOT TRUE), 0)::text AS withholding
         FROM payroll_total CROSS JOIN invoice_total
       `));
+      res.set("Cache-Control", "no-store");
+      if (quarter !== undefined) {
+        return res.json({
+          name: [worker.firstName, worker.lastName].join(" "),
+          payroll: totals?.payroll ?? "0", invoices: totals?.invoices ?? "0",
+          compensation: totals?.compensation ?? "0", unverified: totals?.unverified ?? "0",
+        });
+      }
       if (!totals || Number(totals.compensation) <= 0) {
         return res.status(409).json({ message: "No confirmed 2026 contractor payments were found. Reconcile approved payroll or record the issued payments first." });
       }
@@ -27605,14 +27624,18 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user?.workerId) return res.json([]);
+      const worker = await storage.getWorker(user.workerId);
+      if (!worker?.companyId || (user.companyId && user.companyId !== worker.companyId)) return res.json([]);
       const { db } = await import("./db.js");
       const { payrollItems, payrollRuns } = await import("../shared/schema.js");
-      const { eq } = await import("drizzle-orm");
+      const { and, eq, inArray, isNull } = await import("drizzle-orm");
       const rows = await db
         .select({ item: payrollItems, run: payrollRuns })
         .from(payrollItems)
         .innerJoin(payrollRuns, eq(payrollItems.payrollRunId, payrollRuns.id))
-        .where(eq(payrollItems.workerId, user.workerId))
+        .where(and(eq(payrollItems.workerId, user.workerId), eq(payrollRuns.companyId, worker.companyId),
+          inArray(payrollRuns.status, ["processed", "approved", "paid"]),
+          isNull(payrollRuns.voidedAt), isNull(payrollRuns.reversedAt)))
         .orderBy(payrollRuns.periodEnd);
 
       // Attach per-item payment record (status, paidAt, failureReason) for worker visibility
@@ -27666,32 +27689,57 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const payrollItemId = String(req.params.id);
       const [itemRow] = await db.select().from(payrollItems).where(eq(payrollItems.id, payrollItemId));
       if (!itemRow || itemRow.workerId !== user.workerId) return res.status(404).json({ message: "Statement not found" });
-      const runRow = pgRow<CheckRunRow>(await db.execute(sql`SELECT * FROM payroll_runs WHERE id = ${itemRow.payrollRunId}`));
-      if (!runRow) return res.status(404).json({ message: "Payroll run not found" });
-      if (user.companyId && runRow.company_id && user.companyId !== runRow.company_id) return res.status(403).json({ message: "Access denied" });
-      const [company, worker] = await Promise.all([
-        db.execute(sql`SELECT * FROM companies WHERE id = ${runRow.company_id}`).then(r => pgRow<CheckCompanyRow>(r)),
-        db.execute(sql`SELECT * FROM workers WHERE id = ${itemRow.workerId}`).then(r => pgRow<CheckWorkerRow>(r)),
-      ]);
-      let printableItemRow: any = itemRow;
-      if (isIndependentContractorWorker(worker)) {
-        const tradeCredits = await db.select().from(contractorTradeCompensation).where(and(eq(contractorTradeCompensation.payrollItemId, payrollItemId), eq(contractorTradeCompensation.companyId, runRow.company_id)));
+      const linkedWorker = await storage.getWorker(user.workerId);
+      const run = await storage.getPayrollRun(itemRow.payrollRunId);
+      if (!run || !linkedWorker?.companyId || linkedWorker.companyId !== run.companyId ||
+          (user.companyId && user.companyId !== run.companyId) || run.voidedAt || run.reversedAt ||
+          !["processed", "approved", "paid"].includes(run.status ?? "")) {
+        return res.status(404).json({ message: "Statement not found" });
+      }
+      const company = await storage.getCompany(run.companyId);
+      const contractor = linkedWorker.workerType === "contractor";
+      let cashPortion: number | undefined;
+      let tradeTotal: number | undefined;
+      if (contractor) {
+        const tradeCredits = await db.select().from(contractorTradeCompensation).where(and(eq(contractorTradeCompensation.payrollItemId, payrollItemId), eq(contractorTradeCompensation.companyId, run.companyId)));
         if (tradeCredits.length > 0) {
           const settlement = assertContractorTradeCreditsPrintable({ grossCompensation: Number(itemRow.grossPay || 0), tradeCredits });
-          printableItemRow = { ...itemRow, netPay: settlement.paidByCheck.toFixed(2), tradeCredits };
+          cashPortion = settlement.paidByCheck;
+          tradeTotal = tradeCredits.reduce((total, credit) => total + Number(credit.totalValue || 0), 0);
         }
       }
-      let rs: CheckRsRow | null = pgRow<CheckRsRow>(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${runRow.company_id} ORDER BY created_at ASC LIMIT 1`)) ?? null;
-      const pdfBytes = await renderCheckPdf({
-        item: printableItemRow,
-        worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
-        run: { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end },
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein } : null,
-        remittanceSource: rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null,
+      const { PDFDocument, StandardFonts } = await import("pdf-lib");
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([612, 792]);
+      const normal = await pdf.embedFont(StandardFonts.Helvetica);
+      const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+      const money = (value: unknown) => `$${Number(value ?? 0).toFixed(2)}`;
+      const lines = [
+        contractor ? "Contractor statement" : "Pay stub",
+        company?.name ?? "", `${linkedWorker.firstName} ${linkedWorker.lastName}`,
+        `Pay period: ${run.periodStart} to ${run.periodEnd}`,
+        `Pay date: ${run.payDate ?? "Not recorded"}`,
+        `Payroll status: ${run.status}`,
+        `Regular hours: ${itemRow.regularHours ?? "0"}`,
+        `Overtime hours: ${itemRow.overtimeHours ?? "0"}`,
+        `Gross amount: ${money(itemRow.grossPay)}`,
+        `Deductions: ${money(itemRow.deductions)}`,
+        ...(tradeTotal === undefined ? [] : [`Trade credit: ${money(tradeTotal)}`]),
+        cashPortion === undefined ? `Net amount: ${money(itemRow.netPay)}` : `Cash portion: ${money(cashPortion)}`,
+      ];
+      lines.forEach((line, index) => {
+        // Standard PDF fonts have limited Unicode coverage. Substitute only unsupported glyphs.
+        const font = index === 0 ? bold : normal;
+        const safe = Array.from(line).map(char => {
+          try { font.encodeText(char); return char; } catch { return "?"; }
+        }).join("");
+        page.drawText(safe, { x: 54, y: 730 - index * 25, size: index === 0 ? 20 : 12, font, maxWidth: 504 });
       });
-      await storage.createExpenseApprovalAction({ objectType: "contractor_statement", objectId: payrollItemId, actionType: "statement_downloaded", companyId: runRow.company_id, actorUserId: user.id, actorWorkerId: user.workerId, metadataJson: JSON.stringify({ checkNumber: itemRow.checkNumber }) }).catch(() => {});
+      const pdfBytes = await pdf.save();
+      await storage.createExpenseApprovalAction({ objectType: contractor ? "contractor_statement" : "paystub", objectId: payrollItemId, actionType: "statement_downloaded", companyId: run.companyId, actorUserId: user.id, actorWorkerId: user.workerId }).catch(() => {});
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename="${isIndependentContractorWorker(worker) ? "contractor-statement" : "paystub"}-${String(itemRow.checkNumber || payrollItemId.slice(0,8))}.pdf"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `attachment; filename="${contractor ? "contractor-statement" : "paystub"}.pdf"`);
       res.send(Buffer.from(pdfBytes));
     } catch (e: any) { res.status(500).json({ message: safeErrorMessage(e, "Failed to download statement PDF") }); }
   });
@@ -29668,20 +29716,30 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const billableEmployeeCount = parseInt(countResult.rows[0]?.count as string) || 0;
 
       const companyResult = await db.execute(sql`
-        SELECT subscription_status, plan_name, trial_start, trial_end, billing_active, payment_method_on_file
+        SELECT subscription_status, plan_name, trial_start, trial_end, billing_active, payment_method_on_file,
+               paypal_subscription_id, paypal_quantity, paypal_next_billing_at
         FROM companies WHERE id = ${user.companyId}
       `);
       const company = companyResult.rows[0] as any;
 
-      const basePrice = 29;
-      const perEmployeePrice = 4;
-      const projectedMonthly = basePrice + (billableEmployeeCount * perEmployeePrice);
+      const basePrice = PAYPAL_BASE_CENTS / 100;
+      const perEmployeePrice = PAYPAL_SEAT_CENTS / 100;
+      const projectedMonthly = monthlyTotalCents(billableEmployeeCount) / 100;
+      const paypal = company as any;
 
       res.json({
         billableEmployeeCount,
         basePrice,
         perEmployeePrice,
         projectedMonthly,
+        paypal: {
+          configured: !!readPaypalConfig(),
+          sandbox: readPaypalConfig()?.live !== true,
+          subscriptionId: paypal?.paypal_subscription_id || null,
+          quantity: paypal?.paypal_quantity || null,
+          nextBillingAt: paypal?.paypal_next_billing_at || null,
+          monthlyTotal: projectedMonthly,
+        },
         subscriptionStatus: company?.subscription_status || "active_paid",
         planName: company?.plan_name || "starter",
         billingActive: company?.billing_active || false,
@@ -29691,6 +29749,103 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) {
       res.status(500).json({ message: safeErrorMessage(e, "Failed to fetch billing summary") });
     }
+  });
+
+  app.post("/api/billing/paypal/subscribe", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.companyId) return res.status(400).json({ message: "No company is associated with this account" });
+      const config = readPaypalConfig();
+      if (!config) return res.status(503).json({ message: "PayPal is not configured. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET. Sandbox is used unless PAYPAL_ENV=live." });
+      if (!config.planId) return res.status(503).json({ message: "PAYPAL_PLAN_ID is not set. Run scripts/paypal-setup-catalog.ts and save the printed plan id." });
+      const countResult = await db.execute(sql`SELECT COUNT(*) as count FROM workers WHERE company_id = ${user.companyId} AND status = 'active'`);
+      const employees = parseInt(countResult.rows[0]?.count as string) || 0;
+      const quantity = paypalQuantity(employees);
+      const subscription = await paypalRequest<{ id: string; links?: Array<{ rel: string; href: string }> }>("/v1/billing/subscriptions", {
+        method: "POST",
+        body: {
+          plan_id: config.planId,
+          quantity,
+          custom_id: user.companyId,
+          application_context: {
+            brand_name: "MyPayLink",
+            user_action: "SUBSCRIBE_NOW",
+            return_url: `${getAppBaseUrl(req)}/app/billing?paypal=return`,
+            cancel_url: `${getAppBaseUrl(req)}/app/billing?paypal=cancel`,
+          },
+        },
+      });
+      const approveUrl = subscription.links?.find((link) => link.rel === "approve")?.href;
+      if (!approveUrl) return res.status(502).json({ message: "PayPal did not return an approval link." });
+      await db.execute(sql`
+        UPDATE companies SET paypal_plan_id = ${config.planId}, paypal_quantity = ${Number(quantity)}
+        WHERE id = ${user.companyId}
+      `);
+      res.json({ approveUrl, quantity: Number(quantity), monthlyTotal: monthlyTotalCents(employees) / 100, subscriptionId: subscription.id });
+    } catch (e) {
+      res.status(502).json({ message: safeErrorMessage(e, "Could not start the PayPal subscription") });
+    }
+  });
+
+  app.post("/api/billing/paypal/confirm", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.companyId) return res.status(400).json({ message: "No company is associated with this account" });
+      const subscriptionId = typeof req.body?.subscriptionId === "string" ? req.body.subscriptionId : "";
+      if (!subscriptionId) return res.status(400).json({ message: "subscriptionId is required" });
+      const subscription = await paypalRequest<{ id: string; status?: string; custom_id?: string; quantity?: string; billing_info?: { next_billing_time?: string } }>(
+        `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      );
+      if (subscription.custom_id !== user.companyId) return res.status(403).json({ message: "That PayPal subscription belongs to another company" });
+      const next = subscription.billing_info?.next_billing_time || null;
+      await db.execute(sql`
+        UPDATE companies
+        SET paypal_subscription_id = ${subscription.id},
+            paypal_quantity = ${Number(subscription.quantity || 0)},
+            paypal_next_billing_at = ${next},
+            payment_method_on_file = TRUE
+        WHERE id = ${user.companyId}
+      `);
+      const signal = mapPaypalEvent("BILLING.SUBSCRIPTION.UPDATED", subscription.status);
+      if (signal) await applyExternalBillingSignal(user.companyId, signal, "PayPal subscription confirmed by the subscriber.");
+      res.json({ status: subscription.status, signal });
+    } catch (e) {
+      res.status(502).json({ message: safeErrorMessage(e, "Could not confirm the PayPal subscription") });
+    }
+  });
+
+  app.post("/api/billing/paypal/cancel", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.companyId) return res.status(400).json({ message: "No company is associated with this account" });
+      const current = await db.execute(sql`SELECT paypal_subscription_id FROM companies WHERE id = ${user.companyId}`);
+      const subscriptionId = (current.rows[0] as { paypal_subscription_id?: string } | undefined)?.paypal_subscription_id;
+      if (!subscriptionId) return res.status(409).json({ message: "This company has no PayPal subscription" });
+      await paypalRequest(`/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+        method: "POST",
+        body: { reason: "Cancelled by the company administrator in MyPayLink" },
+      });
+      await applyExternalBillingSignal(user.companyId, "cancelled", "Company administrator cancelled the PayPal subscription.");
+      res.json({ message: "PayPal subscription cancelled" });
+    } catch (e) {
+      res.status(502).json({ message: safeErrorMessage(e, "Could not cancel the PayPal subscription") });
+    }
+  });
+
+  app.post("/api/platform/paypal/catalog", requireAuth, requirePlatformRole(), requirePlatformAdminRole(), requireCsrfToken, async (req, res) => {
+    try {
+      const catalog = await ensurePaypalCatalog();
+      res.json({ ...catalog, message: "Save planId as PAYPAL_PLAN_ID. Sandbox is used unless PAYPAL_ENV=live." });
+    } catch (e) {
+      res.status(502).json({ message: safeErrorMessage(e, "Could not set up the PayPal catalog") });
+    }
+  });
+
+  app.post("/api/webhooks/paypal", async (req, res) => {
+    const headers = Object.fromEntries(Object.entries(req.headers).map(([key, value]) => [key.toLowerCase(), Array.isArray(value) ? value[0] : value]));
+    const result = await processPaypalWebhook(headers, req.body || {});
+    if (!result.ok) return res.status(result.status).json({ message: "PayPal webhook signature was not verified" });
+    res.status(200).json({ received: true, duplicate: !!result.duplicate });
   });
 
   // ══════════════════════════════════════════════════════════════════════

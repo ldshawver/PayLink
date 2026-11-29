@@ -130,6 +130,13 @@ test("tax calculation checks payer company access before loading payroll", () =>
   guardedBefore(routeBlock("post", "/api/tax-wizard/calculate"), LIST));
 test("1099-NEC preparation checks payer company access before loading tax data", () =>
   guardedBefore(routeBlock("post", "/api/tax-wizard/1099-nec/prepare"), LIST));
+test("worker pay-stub PDFs require the linked worker and payer, and contain no check face", () => {
+  const route = routeBlock("get", "/api/my/paystubs/:id/pdf");
+  assert.match(route, /itemRow\.workerId !== user\.workerId/);
+  assert.match(route, /linkedWorker\.companyId !== run\.companyId/);
+  assert.match(route, /private, no-store/);
+  assert.doesNotMatch(route, /renderCheckPdf|remittance_sources|routing_number|account_number/);
+});
 
 const PATCH_DELETE = [
   "accrual-accounts", "taxes-deductions", "pay-codes", "worker-languages", "pay-stub-accounts", "employee-groups", "employee-titles",

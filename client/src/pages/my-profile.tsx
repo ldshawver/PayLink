@@ -528,7 +528,7 @@ function PaymentStatusBadge({ paymentStatus, runStatus, paidAt, failureReason }:
 }
 
 function PaystubsTab({ worker }: { worker: Worker | null }) {
-  const isContractor = worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor";
+  const isContractor = worker?.workerType === "contractor" || worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor";
   const statementLabel = isContractor ? "Contractor Statement" : "Pay Stub";
   const statementPlural = isContractor ? "Contractor Statements" : "Pay Stubs";
   const { data: paystubs, isLoading } = useQuery<MyPaystub[]>({
@@ -583,7 +583,7 @@ function PaystubsTab({ worker }: { worker: Worker | null }) {
                     <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">${parseFloat(stub.netPay || "0").toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                       <Button asChild size="sm" variant="outline" data-testid={`button-download-statement-${stub.id}`}>
-                        <a href={`/api/my/paystubs/${stub.id}/pdf`} target="_blank" rel="noreferrer"><Download className="h-3 w-3 mr-1" />{statementLabel}</a>
+                        <a href={`/api/my/paystubs/${stub.id}/pdf`} download><Download className="h-3 w-3 mr-1" />{statementLabel}</a>
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -1265,7 +1265,7 @@ export default function MyProfilePage() {
             <Settings className="h-4 w-4" />Preferences
           </TabsTrigger>
           <TabsTrigger value="paystubs" data-testid="tab-paystubs" className="flex items-center gap-1">
-            <Receipt className="h-4 w-4" />{worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor" ? "Contractor Statements" : "Pay Stubs"}
+            <Receipt className="h-4 w-4" />{worker?.workerType === "contractor" || worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor" ? "Contractor Statements" : "Pay Stubs"}
           </TabsTrigger>
           <TabsTrigger value="documents" data-testid="tab-documents" className="flex items-center gap-1">
             <FileText className="h-4 w-4" />Documents
