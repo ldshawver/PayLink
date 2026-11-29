@@ -24866,9 +24866,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   app.post("/api/tax-wizard/1099-nec/prepare", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
     try {
-      const { companyId, workerId, year } = req.body ?? {};
+      const { companyId, workerId, year, quarter } = req.body ?? {};
       if (typeof companyId !== "string" || typeof workerId !== "string" || year !== 2026) {
         return res.status(400).json({ message: "Select a payer, contractor, and tax year 2026." });
+      }
+      if (quarter !== undefined && (!Number.isInteger(quarter) || quarter < 1 || quarter > 4)) {
+        return res.status(400).json({ message: "Select a valid quarter." });
       }
       const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
       if (!scope) return;
@@ -24878,12 +24881,13 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!company || !worker || worker.companyId !== companyId || worker.workerType !== "contractor") {
         return res.status(404).json({ message: "Contractor not found for this payer." });
       }
-      if (!(await storage.contractorHasCurrentW9(companyId, workerId))) {
+      if (quarter === undefined && !(await storage.contractorHasCurrentW9(companyId, workerId))) {
         return res.status(409).json({ message: "A W-9 must be on file for this contractor." });
       }
-      const start = `${year}-01-01`;
-      const end = `${year + 1}-01-01`;
-      const totals = firstRow<{ payroll: string; invoices: string; withholding: string; compensation: string; pending: boolean }>(await db.execute(sql`
+      const month = quarter === undefined ? 0 : (quarter - 1) * 3;
+      const start = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      const end = new Date(Date.UTC(year, month + (quarter === undefined ? 12 : 3), 1)).toISOString().slice(0, 10);
+      const totals = firstRow<{ payroll: string; invoices: string; withholding: string; compensation: string; pending: boolean; unverified: string }>(await db.execute(sql`
         WITH payroll_items_for_year AS (
           SELECT i.id, i.gross_pay,
                  (r.pay_date IS NOT NULL AND (r.status = 'paid' OR (
@@ -24898,6 +24902,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
             AND r.voided_at IS NULL AND r.reversed_at IS NULL
         ), payroll_total AS (
           SELECT COALESCE(sum(gross_pay) FILTER (WHERE confirmed), 0) AS amount,
+                 COALESCE(sum(gross_pay) FILTER (WHERE NOT confirmed), 0) AS unverified,
                  COALESCE(bool_or(NOT confirmed AND gross_pay <> 0), false) AS pending
           FROM payroll_items_for_year
         ), invoice_total AS (
@@ -24910,11 +24915,20 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         )
         SELECT payroll_total.amount::text AS payroll, invoice_total.amount::text AS invoices,
                (payroll_total.amount + invoice_total.amount)::text AS compensation, payroll_total.pending,
+               payroll_total.unverified::text AS unverified,
                COALESCE((SELECT sum(t.amount) FROM payroll_item_taxes t
                  JOIN payroll_items_for_year p ON p.id = t.payroll_item_id AND p.confirmed
                  WHERE t.tax_code = 'fed_income_tax' AND t.is_employer_paid IS NOT TRUE), 0)::text AS withholding
         FROM payroll_total CROSS JOIN invoice_total
       `));
+      res.set("Cache-Control", "no-store");
+      if (quarter !== undefined) {
+        return res.json({
+          name: [worker.firstName, worker.lastName].join(" "),
+          payroll: totals?.payroll ?? "0", invoices: totals?.invoices ?? "0",
+          compensation: totals?.compensation ?? "0", unverified: totals?.unverified ?? "0",
+        });
+      }
       if (!totals || Number(totals.compensation) <= 0) {
         return res.status(409).json({ message: "No confirmed 2026 contractor payments were found. Reconcile approved payroll or record the issued payments first." });
       }
@@ -27608,14 +27622,18 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user?.workerId) return res.json([]);
+      const worker = await storage.getWorker(user.workerId);
+      if (!worker?.companyId || (user.companyId && user.companyId !== worker.companyId)) return res.json([]);
       const { db } = await import("./db.js");
       const { payrollItems, payrollRuns } = await import("../shared/schema.js");
-      const { eq } = await import("drizzle-orm");
+      const { and, eq, inArray, isNull } = await import("drizzle-orm");
       const rows = await db
         .select({ item: payrollItems, run: payrollRuns })
         .from(payrollItems)
         .innerJoin(payrollRuns, eq(payrollItems.payrollRunId, payrollRuns.id))
-        .where(eq(payrollItems.workerId, user.workerId))
+        .where(and(eq(payrollItems.workerId, user.workerId), eq(payrollRuns.companyId, worker.companyId),
+          inArray(payrollRuns.status, ["processed", "approved", "paid"]),
+          isNull(payrollRuns.voidedAt), isNull(payrollRuns.reversedAt)))
         .orderBy(payrollRuns.periodEnd);
 
       // Attach per-item payment record (status, paidAt, failureReason) for worker visibility
@@ -27669,32 +27687,57 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const payrollItemId = String(req.params.id);
       const [itemRow] = await db.select().from(payrollItems).where(eq(payrollItems.id, payrollItemId));
       if (!itemRow || itemRow.workerId !== user.workerId) return res.status(404).json({ message: "Statement not found" });
-      const runRow = pgRow<CheckRunRow>(await db.execute(sql`SELECT * FROM payroll_runs WHERE id = ${itemRow.payrollRunId}`));
-      if (!runRow) return res.status(404).json({ message: "Payroll run not found" });
-      if (user.companyId && runRow.company_id && user.companyId !== runRow.company_id) return res.status(403).json({ message: "Access denied" });
-      const [company, worker] = await Promise.all([
-        db.execute(sql`SELECT * FROM companies WHERE id = ${runRow.company_id}`).then(r => pgRow<CheckCompanyRow>(r)),
-        db.execute(sql`SELECT * FROM workers WHERE id = ${itemRow.workerId}`).then(r => pgRow<CheckWorkerRow>(r)),
-      ]);
-      let printableItemRow: any = itemRow;
-      if (isIndependentContractorWorker(worker)) {
-        const tradeCredits = await db.select().from(contractorTradeCompensation).where(and(eq(contractorTradeCompensation.payrollItemId, payrollItemId), eq(contractorTradeCompensation.companyId, runRow.company_id)));
+      const linkedWorker = await storage.getWorker(user.workerId);
+      const run = await storage.getPayrollRun(itemRow.payrollRunId);
+      if (!run || !linkedWorker?.companyId || linkedWorker.companyId !== run.companyId ||
+          (user.companyId && user.companyId !== run.companyId) || run.voidedAt || run.reversedAt ||
+          !["processed", "approved", "paid"].includes(run.status ?? "")) {
+        return res.status(404).json({ message: "Statement not found" });
+      }
+      const company = await storage.getCompany(run.companyId);
+      const contractor = linkedWorker.workerType === "contractor";
+      let cashPortion: number | undefined;
+      let tradeTotal: number | undefined;
+      if (contractor) {
+        const tradeCredits = await db.select().from(contractorTradeCompensation).where(and(eq(contractorTradeCompensation.payrollItemId, payrollItemId), eq(contractorTradeCompensation.companyId, run.companyId)));
         if (tradeCredits.length > 0) {
           const settlement = assertContractorTradeCreditsPrintable({ grossCompensation: Number(itemRow.grossPay || 0), tradeCredits });
-          printableItemRow = { ...itemRow, netPay: settlement.paidByCheck.toFixed(2), tradeCredits };
+          cashPortion = settlement.paidByCheck;
+          tradeTotal = tradeCredits.reduce((total, credit) => total + Number(credit.totalValue || 0), 0);
         }
       }
-      let rs: CheckRsRow | null = pgRow<CheckRsRow>(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${runRow.company_id} ORDER BY created_at ASC LIMIT 1`)) ?? null;
-      const pdfBytes = await renderCheckPdf({
-        item: printableItemRow,
-        worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
-        run: { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end },
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein } : null,
-        remittanceSource: rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null,
+      const { PDFDocument, StandardFonts } = await import("pdf-lib");
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([612, 792]);
+      const normal = await pdf.embedFont(StandardFonts.Helvetica);
+      const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+      const money = (value: unknown) => `$${Number(value ?? 0).toFixed(2)}`;
+      const lines = [
+        contractor ? "Contractor statement" : "Pay stub",
+        company?.name ?? "", `${linkedWorker.firstName} ${linkedWorker.lastName}`,
+        `Pay period: ${run.periodStart} to ${run.periodEnd}`,
+        `Pay date: ${run.payDate ?? "Not recorded"}`,
+        `Payroll status: ${run.status}`,
+        `Regular hours: ${itemRow.regularHours ?? "0"}`,
+        `Overtime hours: ${itemRow.overtimeHours ?? "0"}`,
+        `Gross amount: ${money(itemRow.grossPay)}`,
+        `Deductions: ${money(itemRow.deductions)}`,
+        ...(tradeTotal === undefined ? [] : [`Trade credit: ${money(tradeTotal)}`]),
+        cashPortion === undefined ? `Net amount: ${money(itemRow.netPay)}` : `Cash portion: ${money(cashPortion)}`,
+      ];
+      lines.forEach((line, index) => {
+        // Standard PDF fonts have limited Unicode coverage. Substitute only unsupported glyphs.
+        const font = index === 0 ? bold : normal;
+        const safe = Array.from(line).map(char => {
+          try { font.encodeText(char); return char; } catch { return "?"; }
+        }).join("");
+        page.drawText(safe, { x: 54, y: 730 - index * 25, size: index === 0 ? 20 : 12, font, maxWidth: 504 });
       });
-      await storage.createExpenseApprovalAction({ objectType: "contractor_statement", objectId: payrollItemId, actionType: "statement_downloaded", companyId: runRow.company_id, actorUserId: user.id, actorWorkerId: user.workerId, metadataJson: JSON.stringify({ checkNumber: itemRow.checkNumber }) }).catch(() => {});
+      const pdfBytes = await pdf.save();
+      await storage.createExpenseApprovalAction({ objectType: contractor ? "contractor_statement" : "paystub", objectId: payrollItemId, actionType: "statement_downloaded", companyId: run.companyId, actorUserId: user.id, actorWorkerId: user.workerId }).catch(() => {});
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename="${isIndependentContractorWorker(worker) ? "contractor-statement" : "paystub"}-${String(itemRow.checkNumber || payrollItemId.slice(0,8))}.pdf"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `attachment; filename="${contractor ? "contractor-statement" : "paystub"}.pdf"`);
       res.send(Buffer.from(pdfBytes));
     } catch (e: any) { res.status(500).json({ message: safeErrorMessage(e, "Failed to download statement PDF") }); }
   });
