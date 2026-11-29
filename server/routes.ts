@@ -1,3 +1,4 @@
+import { paidTaxRuns, paidTaxTotals } from "./paid-tax-payroll";
 import type { Express, Request, Response, NextFunction } from "express";
 import type { ParamsDictionary } from "express-serve-static-core";
 import { createServer, type Server } from "http";
@@ -24370,6 +24371,27 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       res.json({ fields, payroll: totals.payroll, invoices: totals.invoices, pending: totals.pending });
     } catch {
       res.status(500).json({ message: "Unable to prepare the contractor’s tax form." });
+    }
+  });
+
+  app.get("/api/tax-wizard/paid-payroll", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const { companyId, year, quarter } = req.query;
+      if (typeof companyId !== "string" || !companyId || typeof year !== "string" || !/^20\d{2}$/.test(year) ||
+          (quarter !== undefined && (typeof quarter !== "string" || !/^Q[1-4]$/.test(quarter)))) {
+        return res.status(400).json({ message: "Select a company and valid tax period." });
+      }
+      const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
+      if (!scope) return;
+      if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
+      const runs = paidTaxRuns(await storage.getPayrollRuns(companyId), Number(year), quarter);
+      const items = [];
+      for (const run of runs) items.push(...await storage.getPayrollItems(run.id));
+      const workerIds = new Set((await storage.getWorkers(companyId)).map(worker => worker.id));
+      res.set("Cache-Control", "no-store");
+      res.json({ runCount: runs.length, workers: paidTaxTotals(items.filter(item => workerIds.has(item.workerId))) });
+    } catch {
+      res.status(500).json({ message: "Could not load recorded payroll totals" });
     }
   });
 
