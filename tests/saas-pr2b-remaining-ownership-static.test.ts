@@ -126,6 +126,10 @@ const LISTS = [
 for (const p of LISTS) test(`list scoped before query: GET ${p}`, () => guardedBefore(routeBlock("get", p), LIST));
 test("list scoped before query: POST /api/pay-period-schedules/deactivate-extras", () =>
   guardedBefore(routeBlock("post", "/api/pay-period-schedules/deactivate-extras"), LIST));
+test("tax calculation checks payer company access before loading payroll", () =>
+  guardedBefore(routeBlock("post", "/api/tax-wizard/calculate"), LIST));
+test("1099-NEC preparation checks payer company access before loading tax data", () =>
+  guardedBefore(routeBlock("post", "/api/tax-wizard/1099-nec/prepare"), LIST));
 
 const PATCH_DELETE = [
   "accrual-accounts", "taxes-deductions", "pay-codes", "worker-languages", "pay-stub-accounts", "employee-groups", "employee-titles",

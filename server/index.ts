@@ -4304,6 +4304,18 @@ Thank you,
       updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
       updated_by VARCHAR
     )`);
+    // Self-hosted AI switches (migration 0040). Missing platform row means off.
+    await runInv("ai_controls table", sqlInv`CREATE TABLE IF NOT EXISTS ai_controls (
+      subject_id VARCHAR PRIMARY KEY,
+      scope TEXT NOT NULL,
+      enabled BOOLEAN NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_by VARCHAR,
+      CONSTRAINT ai_controls_scope_check CHECK (
+        (scope = 'platform' AND subject_id = 'platform') OR
+        (scope = 'company' AND subject_id <> 'platform')
+      )
+    )`);
   }
 
   const { seedDatabase } = await import("./seed");

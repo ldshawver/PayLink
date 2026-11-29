@@ -26,6 +26,7 @@ ok("platform settings write requires a platform admin and CSRF", /app\.patch\("\
 ok("the sweep expires elapsed trials and suspends ended grace periods", /expireElapsedTrials\(/.test(lifecycle) && /checkAndSuspendExpiredGracePeriods\(/.test(lifecycle));
 ok("elapsed-trial update is limited to trial statuses whose trial_end has passed", /subscription_status IN \('trial_active', 'trialing', 'trial'\)/.test(lifecycle) && /trial_end < /.test(lifecycle));
 ok("orchestrator schedules the sweep", /scheduleJob\("TrialGraceSweep",\s*jobTrialGraceSweep,\s*HOUR_MS/.test(orchestrator) && !/\/\/\s*scheduleJob\("TrialGraceSweep"/.test(orchestrator));
+ok("trial expiry and suspension sweep is disabled by default", /if \(process\.env\.TRIAL_GRACE_SWEEP_ENABLED === "true"\) \{\s*scheduleJob\("TrialGraceSweep"/.test(orchestrator));
 ok("migration 0039 creates platform_settings", /CREATE TABLE IF NOT EXISTS platform_settings/.test(migration));
 ok("migration 0039 does not drop or delete data", !/\bDROP\s+(TABLE|COLUMN)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i.test(migration));
 ok("startup DDL creates platform_settings", /platform_settings table/.test(index));

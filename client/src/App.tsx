@@ -57,12 +57,15 @@ const LicenseRequestsPage = lazy(() => import("@/pages/license-requests"));
 const PortalOnboardingPage = lazy(() => import("@/pages/portal-onboarding"));
 const LoginPage = lazy(() => import("@/pages/login"));
 const AcceptInvitePage = lazy(() => import("@/pages/accept-invite"));
+const ContractorPasswordSetupPage = lazy(() => import("@/pages/contractor-password-setup"));
 const VerifyEmailPage = lazy(() => import("@/pages/verify-email"));
 const ResetPasswordPage = lazy(() => import("@/pages/reset-password"));
 const ContractorSignupPage = lazy(() => import("@/pages/contractor-signup"));
 const JobBoardPublicRoute = lazy(() => import("@/pages/job-board-public"));
 const ApplicantPortalPage = lazy(() => import("@/pages/applicant-portal"));
 const ContractorAccessRequestsPage = lazy(() => import("@/pages/contractor-access-requests"));
+const ContractorOnboardingPage = lazy(() => import("@/pages/contractor-onboarding"));
+const MyOnboardingPage = lazy(() => import("@/pages/my-onboarding"));
 const VendorManagementPage = lazy(() => import("@/pages/vendor-management"));
 const VendorPortalPage = lazy(() => import("@/pages/vendor-portal"));
 const NotificationSettingsPage = lazy(() => import("@/pages/notification-settings"));
@@ -306,6 +309,8 @@ function AuthenticatedRouter() {
         <Route path="/app/audit-log">{() => <PlatformRedirect to="/platform/audit-log" />}</Route>
         <Route path="/app/biz-docs" component={BizDocsPage} />
         <Route path="/app/contractor-hub/contracts/:id/sign">{() => <FeatureGate featureKey="tenant.finance.contractor-hub" featureName="Contractor Hub"><ContractorContractSigningPage /></FeatureGate>}</Route>
+        <Route path="/app/my-onboarding">{() => <RoleGuard roles={["contractor"]}><MyOnboardingPage /></RoleGuard>}</Route>
+        <Route path="/app/contractor-hub/onboarding">{() => <RoleGuard roles={["admin", "manager"]}><ContractorOnboardingPage /></RoleGuard>}</Route>
         <Route path="/app/contractor-hub">{() => <FeatureGate featureKey="tenant.finance.contractor-hub" featureName="Contractor Hub"><ContractorHubPage /></FeatureGate>}</Route>
         <Route path="/app/contractor-access-requests">{() => <RoleGuard roles={["admin", "manager"]}><ContractorAccessRequestsPage /></RoleGuard>}</Route>
         <Route path="/app/vendors">{() => <RoleGuard roles={["admin", "manager"]}><VendorManagementPage /></RoleGuard>}</Route>
@@ -735,6 +740,16 @@ function AppContent() {
     return (
       <Suspense fallback={<PageLoader />}>
         <AcceptInvitePage />
+      </Suspense>
+    );
+  }
+
+  // Public contractor password setup (welcome email link). No session; the raw
+  // token in the query string is the credential.
+  if (location === "/contractor-password-setup") {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ContractorPasswordSetupPage />
       </Suspense>
     );
   }
