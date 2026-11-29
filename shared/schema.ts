@@ -65,6 +65,11 @@ export const companies = pgTable("companies", {
   clockInGraceMinutes: integer("clock_in_grace_minutes").default(10),
   notifyMgrOnViolations: boolean("notify_mgr_on_violations").default(true),
   stripeFinancialAccountId: text("stripe_financial_account_id"),
+  /** PayPal tenant subscription (migration 0041). Nullable. Stripe invoice columns are unchanged. */
+  paypalSubscriptionId: text("paypal_subscription_id"),
+  paypalPlanId: text("paypal_plan_id"),
+  paypalQuantity: integer("paypal_quantity"),
+  paypalNextBillingAt: timestamp("paypal_next_billing_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -367,6 +372,21 @@ export const users = pgTable("users", {
    * into it at creation.
    */
   emailVerificationRequired: boolean("email_verification_required").notNull().default(false),
+  /**
+   * Session hardening (migration 0037). Set to the current session id only
+   * when SINGLE_SESSION_PER_USER is enabled. NULL means no session is bound.
+   */
+  activeSessionId: text("active_session_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+/** Per-user password reset (migration 0038). Only the sha256 token hash is stored. */
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  consumedAt: timestamp("consumed_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -5872,6 +5892,23 @@ export const jobPostAccessGrants = pgTable("job_post_access_grants", {
   grantedAt: timestamp("granted_at").defaultNow(),
   revokedAt: timestamp("revoked_at"),
   revokedByUserId: varchar("revoked_by_user_id"),
+});
+
+/** Platform-wide settings (migration 0039). A missing trial_length_days row means 30 days. */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  updatedBy: varchar("updated_by"),
+});
+
+/** Self-hosted AI switches (migration 0040). subject_id is "platform" or a company id. */
+export const aiControls = pgTable("ai_controls", {
+  subjectId: varchar("subject_id").primaryKey(),
+  scope: text("scope").notNull(),
+  enabled: boolean("enabled").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  updatedBy: varchar("updated_by"),
 });
 
 export const jobBoardAccessEvents = pgTable("job_board_access_events", {
