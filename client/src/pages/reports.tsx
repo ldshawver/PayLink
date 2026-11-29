@@ -1802,7 +1802,14 @@ type PayrollSummaryGrandTotal = {
   ssTaxableWages: number; futaTaxableWages: number; futaTax: number;
   suiTaxableWages: number; suiTax: number; ettTax: number;
 };
-type PayrollSummary = { workerTotals: PayrollSummaryWorker[]; grandTotal: PayrollSummaryGrandTotal; runCount: number; approvedPendingByWorker?: Record<string, number> };
+type PayrollSummary = {
+  workerTotals: PayrollSummaryWorker[];
+  grandTotal: PayrollSummaryGrandTotal;
+  runCount: number;
+  approvedPendingByWorker?: Record<string, number>;
+  invoicePaymentsByWorker?: Record<string, number>;
+  invoicePaymentsIncluded?: boolean;
+};
 
 function usePayrollData(open: boolean) {
   const { data: workers = [] } = useQuery<Worker[]>({ queryKey: ["/api/workers"], enabled: open });
@@ -2019,16 +2026,18 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   const { workers, companies } = usePayrollData(open);
   const summary = usePayrollSummary(open, year, reportType === "quarterly" ? quarter : "", companyId, "1099-nec");
 
-  const contractors = workers.filter(w => w.workerType === "contractor" && w.isActive);
+  const workersWithPayroll = new Set(summary.workerTotals.map(total => total.workerId));
+  const contractors = workers.filter(w => w.workerType === "contractor" &&
+    (w.isActive || workersWithPayroll.has(w.id) || w.id in (summary.invoicePaymentsByWorker ?? {})));
   const filtered = companyId === "all" ? contractors : contractors.filter(w => w.companyId === companyId);
 
   const getContractorPay = (worker: typeof contractors[0]) => {
     const wt = summary.workerTotals.find(t => t.workerId === worker.id);
-    return wt ? wt.grossPay : 0;
+    return (wt?.grossPay ?? 0) + (summary.invoicePaymentsByWorker?.[worker.id] ?? 0);
   };
 
   const handleExportCSV = () => {
-    const headers = ["Contractor", "TIN/SSN", "Compensation including approved payroll", "Of which approved, payment unverified", "Period"];
+    const headers = ["Contractor", "TIN/SSN", "Compensation including unverified payroll", "Of which payroll payment unverified", "Period"];
     const rows = filtered.map(w => [
       `${w.firstName} ${w.lastName}`, w.ssn || "N/A",
       getContractorPay(w).toFixed(2), (summary.approvedPendingByWorker?.[w.id] ?? 0).toFixed(2), reportType === "quarterly" ? quarter : year,
@@ -2061,11 +2070,14 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         <div className="flex items-center gap-2 mt-2">
           <Button variant="outline" size="sm" onClick={() => window.print()} data-testid="button-print-1099"><Printer className="mr-2 h-4 w-4" />Print</Button>
           <Button variant="outline" size="sm" onClick={handleExportCSV} data-testid="button-export-1099"><Download className="mr-2 h-4 w-4" />Export CSV</Button>
-          <SaveReportButton reportType="1099-nec" category="tax" defaultName="Form 1099-NEC" headers={["Contractor", "TIN", "Compensation including approved payroll", "Of which approved, payment unverified"]} rows={filtered.map(c => [c.firstName + " " + c.lastName, c.ssn || "", getContractorPay(c).toFixed(2), (summary.approvedPendingByWorker?.[c.id] ?? 0).toFixed(2)])} />
+          <SaveReportButton reportType="1099-nec" category="tax" defaultName="Form 1099-NEC" headers={["Contractor", "TIN", "Compensation including unverified payroll", "Of which payroll payment unverified"]} rows={filtered.map(c => [c.firstName + " " + c.lastName, c.ssn || "", getContractorPay(c).toFixed(2), (summary.approvedPendingByWorker?.[c.id] ?? 0).toFixed(2)])} />
         </div>
         <p className="text-xs text-muted-foreground">
-          Compensation includes approved payroll before payment confirmation. Reconcile unverified amounts with actual payments before filing.
+          Compensation includes recorded payroll and reportable invoice payments. Unverified payroll is shown separately and is included in the displayed total. Reconcile those amounts before filing.
         </p>
+        {summary.invoicePaymentsIncluded === false && (
+          <p className="text-sm text-muted-foreground">Select a payer company to include its contractor invoice payments.</p>
+        )}
         {filtered.length === 0 ? (
           <p className="text-muted-foreground py-4" data-testid="text-no-1099">No contractors found for the selected period.</p>
         ) : (
@@ -2074,8 +2086,8 @@ function Form1099NECDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             <TableHeader>
               <TableRow>
                 <TableHead>Contractor</TableHead><TableHead>TIN/SSN</TableHead>
-                <TableHead className="text-right">Compensation including approved payroll</TableHead>
-                <TableHead className="text-right">Of which approved, payment unverified</TableHead>
+                <TableHead className="text-right">Compensation including unverified payroll</TableHead>
+                <TableHead className="text-right">Of which payroll payment unverified</TableHead>
                 <TableHead>SE Tax (Reference)</TableHead>
               </TableRow>
             </TableHeader>
