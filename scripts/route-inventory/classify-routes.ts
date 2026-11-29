@@ -261,16 +261,56 @@ const MANUAL_OVERRIDES: Record<string, { category: Category; justification: stri
     justification: "Second factor of the login flow; runs before a full session exists (verifies a short-lived pending-MFA session state, not a normal session).",
   },
   "POST /api/auth/recover": {
+    category: "deprecated/legacy",
+    justification: "Retired shared-secret reset. Always responds 410. Replaced by the emailed single-use token and a platform-admin-only password set.",
+  },
+  "POST /api/auth/forgot-password": {
+    category: "public anonymous",
+    justification: "Starts a password reset before any session exists. The response is identical whether or not an account matched, and the route is rate-limited.",
+  },
+  "POST /api/auth/reset-password": {
     category: "public token-protected",
-    justification: "Gates on a mailed/issued recoveryToken value read from the request body, not a session cookie.",
+    justification: "Completes a password reset with a single-use hashed token from the request body. No session exists yet.",
+  },
+  "POST /api/platform/users/:userId/send-password-reset": {
+    category: "platform-console only",
+    justification: "Emails a single-use reset link for one user. requireAuth + requirePlatformAdminRole + CSRF. Does not accept a new password.",
+  },
+  "POST /api/platform/users/:userId/set-password": {
+    category: "platform-console only",
+    justification: "Emergency replacement for the shared RECOVERY_TOKEN. requireAuth + requirePlatformAdminRole + CSRF, writes an audit row, and never logs the password.",
   },
   "POST /api/auth/pin-login": {
     category: "public anonymous",
     justification: "Alternate credential-based session-establishment endpoint (employee PIN); pre-session by definition.",
   },
+  "POST /api/platform/paypal/catalog": {
+    category: "platform-console only",
+    justification: "Idempotent PayPal product and $1 unit plan setup. requireAuth, requirePlatformRole, requirePlatformAdminRole, and CSRF. Sandbox unless PAYPAL_ENV=live.",
+  },
+  "GET /api/ai/status": {
+    category: "authenticated global/self-service",
+    justification: "Reports whether self-hosted AI is available for the signed-in user. requireAuth. No customer content is sent.",
+  },
+  "PATCH /api/platform/ai-settings": {
+    category: "platform-console only",
+    justification: "Platform on/off switch for the self-hosted AI service. requireAuth, requirePlatformAdminRole, and CSRF. No customer content.",
+  },
+  "PATCH /api/company/ai-settings": {
+    category: "authenticated tenant-scoped",
+    justification: "Company on/off switch. The company id is the session user's company, not a client-supplied id. requireAuth, requireRole(admin), and CSRF.",
+  },
   "GET /api/auth/me": {
     category: "authenticated global/self-service",
     justification: "Checks req.session.userId inline (401 if absent) rather than via requireAuth middleware; functionally equivalent gating, returns the caller's own identity only.",
+  },
+  "GET /api/auth/session-policy": {
+    category: "public anonymous",
+    justification: "Publishes the idle-timeout and single-session settings (no secrets, no user data) so the client timer can match the server. Registered before the global auth gate, so it cannot inherit that gate.",
+  },
+  "POST /api/auth/session/touch": {
+    category: "authenticated global/self-service",
+    justification: "Rolls the caller's own idle timer. requireAuth plus the session idle middleware; no company data is read or written.",
   },
 };
 
