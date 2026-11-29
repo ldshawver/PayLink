@@ -1,10 +1,9 @@
--- 0041 — PayPal tenant subscriptions.
+-- 0046 — PayPal tenant subscriptions.
 --
 -- Additive only. No DROP / no DELETE / no backfill. Applied at runtime via
 -- the startup DDL in server/index.ts (see "paypal billing columns").
 --
--- If another open PR also claims 0041, renumber this file. 0040 is the
--- self-hosted AI controls migration on a separate branch.
+-- 0041–0045 are reserved for the contractor-onboarding stack on main.
 
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_subscription_id TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_plan_id TEXT;

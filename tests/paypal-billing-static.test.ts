@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const routes = fs.readFileSync("server/routes.ts", "utf8");
 const billing = fs.readFileSync("client/src/pages/billing.tsx", "utf8");
 const index = fs.readFileSync("server/index.ts", "utf8");
-const migration = fs.readFileSync("migrations/0041_paypal_billing.sql", "utf8");
+const migration = fs.readFileSync("migrations/0046_paypal_billing.sql", "utf8");
 const lifecycle = fs.readFileSync("server/billingLifecycle.ts", "utf8");
 
 assert.match(routes, /app\.post\("\/api\/webhooks\/paypal"/);

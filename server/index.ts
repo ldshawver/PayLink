@@ -4297,7 +4297,7 @@ Thank you,
     await runInv("dam_documents.finalized_by_user_id",   sqlInv`ALTER TABLE dam_documents ADD COLUMN IF NOT EXISTS finalized_by_user_id VARCHAR`);
     await runInv("dam_documents.finalized_at",           sqlInv`ALTER TABLE dam_documents ADD COLUMN IF NOT EXISTS finalized_at TIMESTAMPTZ`);
 
-    // PayPal tenant billing (migration 0041). Nullable. Stripe columns are untouched.
+    // PayPal tenant billing (migration 0046). Nullable. Stripe columns are untouched.
     await runInv("companies.paypal_subscription_id", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_subscription_id TEXT`);
     await runInv("companies.paypal_plan_id", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_plan_id TEXT`);
     await runInv("companies.paypal_quantity", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_quantity INTEGER`);
@@ -4308,6 +4308,18 @@ Thank you,
       company_id VARCHAR,
       resource_id TEXT,
       received_at TIMESTAMP NOT NULL DEFAULT NOW()
+    )`);
+    // Self-hosted AI switches (migration 0040). Missing platform row means off.
+    await runInv("ai_controls table", sqlInv`CREATE TABLE IF NOT EXISTS ai_controls (
+      subject_id VARCHAR PRIMARY KEY,
+      scope TEXT NOT NULL,
+      enabled BOOLEAN NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_by VARCHAR,
+      CONSTRAINT ai_controls_scope_check CHECK (
+        (scope = 'platform' AND subject_id = 'platform') OR
+        (scope = 'company' AND subject_id <> 'platform')
+      )
     )`);
   }
 
