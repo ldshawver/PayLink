@@ -4071,7 +4071,7 @@ function TaxWizardTab() {
   const { data: workers = [] } = useQuery<Worker[]>({ queryKey: ["/api/workers"] });
   const { data: legalEntities = [] } = useQuery<LegalEntity[]>({ queryKey: ["/api/legal-entities"] });
   const { data: taxesDeductions = [] } = useQuery<TaxDeduction[]>({ queryKey: ["/api/taxes-deductions"] });
-  const paidPayroll = useQuery<{ runCount: number; workers: Array<{ workerId: string; grossCents: number; deductionCents: number; netCents: number }> }>({
+  const paidPayroll = useQuery<{ runCount: number; contractorGross?: Array<{ workerId: string; grossCents: number }>; workers: Array<{ workerId: string; grossCents: number; deductionCents: number; netCents: number }> }>({
     queryKey: ["/api/tax-wizard/paid-payroll", selectedCompanyId, taxYear, taxPeriod],
     enabled: !!selectedCompanyId,
     queryFn: async ({ signal }) => {
@@ -4135,6 +4135,7 @@ function TaxWizardTab() {
   const companyDeductions = taxesDeductions.filter(td => td.companyId === selectedCompanyId);
 
   const paidByWorker = new Map(paidPayroll.data?.workers.map(row => [row.workerId, row]));
+  const contractorGrossByWorker = new Map(paidPayroll.data?.contractorGross?.map(row => [row.workerId, row.grossCents]));
   const amount = (cents: number | undefined) => cents === undefined ? "—" : `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const availableForms = TAX_FORMS.filter(f => f.runTypes.includes(runType));
@@ -4315,7 +4316,7 @@ function TaxWizardTab() {
         <div className="space-y-4">
           <div>
             <h3 className="text-lg font-semibold">Workers & Tax Summary</h3>
-            <p className="text-sm text-muted-foreground">{selectedCompany?.name} — {taxYear} {runTypeLabel}. Totals from paid payroll runs, grouped by pay date.</p>
+            <p className="text-sm text-muted-foreground">{selectedCompany?.name} — {taxYear} {runTypeLabel}. Paid payroll is grouped by pay date. Contractor gross also includes approved and processed payroll.</p>
           </div>
           {paidPayroll.isPending ? <p role="status">Loading recorded payroll…</p>
             : paidPayroll.isError ? <div role="alert" className="flex items-center gap-3">Could not load recorded payroll. <Button variant="outline" onClick={() => void paidPayroll.refetch()}>Retry</Button></div>
@@ -4369,8 +4370,8 @@ function TaxWizardTab() {
                         <TableHeader>
                           <TableRow>
                             <TableHead>Contractor</TableHead>
-                            <TableHead className="text-right">Recorded gross</TableHead>
-                            <TableHead className="text-right">Recorded net pay</TableHead>
+                            <TableHead className="text-right">Gross incl. approved</TableHead>
+                            <TableHead className="text-right">Paid net pay</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -4379,7 +4380,7 @@ function TaxWizardTab() {
                             return (
                               <TableRow key={w.id} data-testid={`row-worker-${w.id}`}>
                                 <TableCell className="font-medium">{w.firstName} {w.lastName}</TableCell>
-                                <TableCell className="text-right">{amount(paid?.grossCents)}</TableCell>
+                                <TableCell className="text-right">{amount(contractorGrossByWorker.get(w.id) ?? paid?.grossCents)}</TableCell>
                                 <TableCell className="text-right font-medium">{amount(paid?.netCents)}</TableCell>
                               </TableRow>
                             );
@@ -4390,7 +4391,7 @@ function TaxWizardTab() {
                   </CardContent>
                   <CardContent className="pt-0 pb-3">
                     <p className="text-xs text-blue-600 dark:text-blue-400">
-                      This table covers contractor payments recorded in payroll. Reconcile separately paid invoices and noncash compensation before filing.
+                      Gross includes approved, processed, and paid runs. When a pay date is missing, the payroll period end is used for this preview. Review confirmed payments and separately paid invoices before filing.
                     </p>
                   </CardContent>
                 </Card>
