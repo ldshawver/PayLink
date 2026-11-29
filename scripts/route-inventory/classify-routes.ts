@@ -284,6 +284,10 @@ const MANUAL_OVERRIDES: Record<string, { category: Category; justification: stri
     category: "public anonymous",
     justification: "Alternate credential-based session-establishment endpoint (employee PIN); pre-session by definition.",
   },
+  "POST /api/platform/paypal/catalog": {
+    category: "platform-console only",
+    justification: "Idempotent PayPal product and $1 unit plan setup. requireAuth, requirePlatformRole, requirePlatformAdminRole, and CSRF. Sandbox unless PAYPAL_ENV=live.",
+  },
   "GET /api/ai/status": {
     category: "authenticated global/self-service",
     justification: "Reports whether self-hosted AI is available for the signed-in user. requireAuth. No customer content is sent.",
