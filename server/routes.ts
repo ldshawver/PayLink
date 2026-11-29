@@ -37473,7 +37473,19 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
 
   app.post("/api/worker-onboarding", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
-      const data = insertWorkerOnboardingSchema.parse(req.body);
+      const { workerId, companyId } = req.body ?? {};
+      if (typeof workerId !== "string" || !workerId.trim()) {
+        return res.status(400).json({ message: "Select a worker to start onboarding." });
+      }
+      const worker = await storage.getWorker(workerId);
+      const user = await storage.getUser(req.session.userId!);
+      if (!worker?.companyId || !(await canAccessStoredCompany(user, worker.companyId))) {
+        return res.status(404).json({ message: "Worker not found" });
+      }
+      if (companyId !== undefined && companyId !== worker.companyId) {
+        return res.status(403).json({ message: "The worker does not belong to the selected company." });
+      }
+      const data = insertWorkerOnboardingSchema.parse({ ...req.body, companyId: worker.companyId });
       // Generate invite token
       const rawToken = crypto.randomBytes(32).toString("hex");
       const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
