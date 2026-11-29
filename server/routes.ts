@@ -1,4 +1,4 @@
-import { paidTaxRuns, paidTaxTotals } from "./paid-tax-payroll";
+import { contractorPreviewRuns, paidTaxRuns, paidTaxTotals } from "./paid-tax-payroll";
 import type { Express, Request, Response, NextFunction } from "express";
 import type { ParamsDictionary } from "express-serve-static-core";
 import { createServer, type Server } from "http";
@@ -24993,12 +24993,26 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
       if (!scope) return;
       if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
-      const runs = paidTaxRuns(await storage.getPayrollRuns(companyId), Number(year), quarter);
-      const items = [];
-      for (const run of runs) items.push(...await storage.getPayrollItems(run.id));
-      const workerIds = new Set((await storage.getWorkers(companyId)).map(worker => worker.id));
+      const companyRuns = await storage.getPayrollRuns(companyId);
+      const runs = paidTaxRuns(companyRuns, Number(year), quarter);
+      const paidRunIds = new Set(runs.map(run => run.id));
+      const companyWorkers = await storage.getWorkers(companyId);
+      const workerIds = new Set(companyWorkers.map(worker => worker.id));
+      const contractorIds = new Set(companyWorkers.filter(worker => worker.workerType === "contractor").map(worker => worker.id));
+      const previewRuns = contractorIds.size ? contractorPreviewRuns(companyRuns, Number(year), quarter) : runs;
+      const paidItems = [];
+      const contractorItems = [];
+      for (const run of previewRuns) {
+        const items = await storage.getPayrollItems(run.id);
+        if (paidRunIds.has(run.id)) paidItems.push(...items.filter(item => workerIds.has(item.workerId)));
+        contractorItems.push(...items.filter(item => contractorIds.has(item.workerId)));
+      }
       res.set("Cache-Control", "no-store");
-      res.json({ runCount: runs.length, workers: paidTaxTotals(items.filter(item => workerIds.has(item.workerId))) });
+      res.json({
+        runCount: runs.length,
+        workers: paidTaxTotals(paidItems),
+        contractorGross: paidTaxTotals(contractorItems).map(({ workerId, grossCents }) => ({ workerId, grossCents })),
+      });
     } catch {
       res.status(500).json({ message: "Could not load recorded payroll totals" });
     }

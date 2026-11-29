@@ -1,13 +1,23 @@
-type TaxRun = { payDate?: string | null; status?: string | null; voidedAt?: unknown; reversedAt?: unknown };
+type TaxRun = { periodEnd?: string | null; payDate?: string | null; status?: string | null; voidedAt?: unknown; reversedAt?: unknown };
 type TaxItem = { workerId: string; grossPay?: string | null; deductions?: string | null; netPay?: string | null };
 
+function inTaxPeriod(date: string | null | undefined, year: number, quarter?: string) {
+  if (!date?.startsWith(`${year}-`)) return false;
+  const month = Number(date.slice(5, 7));
+  return month >= 1 && month <= 12 && (!quarter || Math.ceil(month / 3) === Number(quarter.slice(1)));
+}
+
 export function paidTaxRuns<T extends TaxRun>(runs: T[], year: number, quarter?: string) {
-  const quarterNumber = quarter ? Number(quarter.slice(1)) : 0;
-  return runs.filter(run => {
-    if (run.status !== "paid" || run.voidedAt || run.reversedAt || !run.payDate?.startsWith(`${year}-`)) return false;
-    const month = Number(run.payDate.slice(5, 7));
-    return month >= 1 && month <= 12 && (!quarterNumber || Math.ceil(month / 3) === quarterNumber);
-  });
+  return runs.filter(run =>
+    run.status === "paid" && !run.voidedAt && !run.reversedAt && inTaxPeriod(run.payDate, year, quarter),
+  );
+}
+
+export function contractorPreviewRuns<T extends TaxRun>(runs: T[], year: number, quarter?: string) {
+  return runs.filter(run =>
+    (run.status === "approved" || run.status === "processed" || run.status === "paid") &&
+    !run.voidedAt && !run.reversedAt && inTaxPeriod(run.payDate ?? run.periodEnd, year, quarter),
+  );
 }
 
 function cents(value: string | null | undefined) {
