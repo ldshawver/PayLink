@@ -85,6 +85,7 @@ export interface JobPost {
   updatedAt?: string | null;
   submissionCounts?: { kind: "proposals" | "applications"; total: number; awaitingReview: number; shortlisted: number; filled: number };
   // public board (migration 0030; administrator projection)
+  contractorAudience?: "company" | "tenant";
   publicVisibility?: PublicVisibility | null;
   publicDescription?: string | null;
   publicShowCompensation?: boolean;
@@ -362,6 +363,7 @@ export interface PostForm {
   startDate: string; endDate: string; applicationDeadline: string;
   compensationType: string; compensationMin: string; compensationMax: string; currency: string; paymentTerms: string;
   numberOfOpenings: string; visibility: string; eligibleGroups: string;
+  contractorAudience: "company" | "tenant";
   publicVisibility: PublicVisibility; publicDescription: string; publicShowCompensation: boolean;
 }
 
@@ -414,6 +416,7 @@ export function formFromPost(p: JobPost | null): PostForm {
     currency: p?.currency ?? "USD", paymentTerms: p?.paymentTerms ?? "",
     numberOfOpenings: p ? (p.numberOfOpeningsSetting != null ? String(p.numberOfOpeningsSetting) : "") : "1",
     visibility: p?.visibility ?? "all_eligible", eligibleGroups: (p?.eligibleGroups ?? []).join(", "),
+    contractorAudience: p?.contractorAudience ?? "tenant",
     publicVisibility: (p?.publicVisibility as PublicVisibility | null | undefined) ?? "access_required",
     publicDescription: p?.publicDescription ?? "",
     publicShowCompensation: p?.publicShowCompensation === true,
@@ -449,6 +452,7 @@ export function postPayload(form: PostForm, initial: PostForm | null, opts: { st
     numberOfOpenings: f.numberOfOpenings ? Number(f.numberOfOpenings) : null,
     visibility: f.visibility,
     eligibleGroups: f.visibility === "selected_groups" ? splitList(f.eligibleGroups) : [],
+    ...(f.workerClassification === "contractor" ? { contractorAudience: f.contractorAudience } : {}),
     publicVisibility: f.publicVisibility || "access_required",
     publicDescription: f.publicDescription,
     publicShowCompensation: f.publicShowCompensation === true,

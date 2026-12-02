@@ -5567,6 +5567,7 @@ export const jobPosts = pgTable("job_posts", {
   eligibleGroups: jsonb("eligible_groups").notNull().default(sql`'[]'::jsonb`),
   costJobId: varchar("cost_job_id"), // optional cost-accounting jobs.id, copied to the awarded proposal's job_id
   // Public board (migration 0030). NULL public_visibility = access_required (fail closed).
+  contractorAudience: text("contractor_audience").notNull().default("tenant"), // company | tenant
   publicVisibility: text("public_visibility"), // public | access_required | invite_only
   publicDescription: text("public_description"),
   publicShowCompensation: boolean("public_show_compensation"),
