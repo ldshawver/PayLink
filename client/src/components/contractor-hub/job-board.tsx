@@ -509,7 +509,8 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
   const [filters, setFilters] = useState<JobFilters>(EMPTY_FILTERS);
   const [openId, setOpenId] = useState<string | null>(initialJobId ?? null);
   const [editor, setEditor] = useState<{ post: JobPost | null } | null>(null);
-  const [publicBoardOpen, setPublicBoardOpen] = useState(false);
+  const [publicBoardCompanyId, setPublicBoardCompanyId] = useState<string | null>(null);
+  const [choosePublicBoardCompany, setChoosePublicBoardCompany] = useState(false);
   useEffect(() => { if (initialJobId) setOpenId(initialJobId); }, [initialJobId]);
 
   type JobBoardCompany = { id: string; name: string; schedulingOnly?: boolean };
@@ -574,7 +575,10 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
           </Tabs>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setPublicBoardOpen(true)} disabled={needsCompanyForActions && !companyId} data-testid="btn-public-board">
+          <Button variant="outline" onClick={() => {
+            if (companyId) setPublicBoardCompanyId(companyId);
+            else setChoosePublicBoardCompany(true);
+          }} data-testid="btn-public-board">
             <Globe className="h-4 w-4 mr-1" />Public board
           </Button>
           <Button onClick={() => setEditor({ post: null })} disabled={needsCompanyForActions && !companyId} data-testid="btn-new-job">
@@ -628,7 +632,31 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
       {openId && (
         <AdminPostSheet postId={openId} onClose={() => setOpenId(null)} onEdit={(p) => setEditor({ post: p })} onNavigate={onNavigate} />
       )}
-      {publicBoardOpen && <PublicBoardSheet companyId={companyId} posts={list.data ?? []} onClose={() => setPublicBoardOpen(false)} />}
+      <Dialog open={choosePublicBoardCompany} onOpenChange={setChoosePublicBoardCompany}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Choose a company’s public board</DialogTitle>
+            <DialogDescription>Each company has its own public board code. Your Jobs list will keep showing all managed companies.</DialogDescription>
+          </DialogHeader>
+          {companies.isPending ? <p role="status">Loading companies…</p>
+            : companies.isError ? <Button variant="outline" onClick={() => void companies.refetch()}>Retry loading companies</Button>
+            : manageableCompanies.length === 0 ? <p>No managed companies are available.</p>
+            : <div className="grid gap-2 max-h-64 overflow-y-auto">
+              {manageableCompanies.map(company => (
+                <Button key={company.id} variant="outline" data-testid={`btn-public-board-company-${company.id}`}
+                  onClick={() => {
+                    setPublicBoardCompanyId(company.id);
+                    setChoosePublicBoardCompany(false);
+                  }}>
+                  {company.name}
+                </Button>
+              ))}
+            </div>}
+        </DialogContent>
+      </Dialog>
+      {publicBoardCompanyId && <PublicBoardSheet companyId={publicBoardCompanyId}
+        posts={(list.data ?? []).filter(post => post.companyId === publicBoardCompanyId)}
+        onClose={() => setPublicBoardCompanyId(null)} />}
       {editor && (
         <PostEditorDialog
           post={editor.post}

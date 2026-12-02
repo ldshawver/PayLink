@@ -33,6 +33,10 @@ ok("both ?section= allow-lists include jobs", (hub.match(/\["dashboard","jobs","
 ok("hub renders JobBoardSection for the jobs section", hub.includes('{section === "jobs" && (') && hub.includes("<JobBoardSection user={user} initialJobId={deepLinkJobId}"));
 ok("notification deep links pass the posting id to the Jobs section", hub.includes('setDeepLinkJobId(s === "jobs" ? entityId : null);'));
 ok("award → proposal deep link waits for the refetched proposal", hub.includes("setPendingProposalId(entityId)") && hub.includes("proposals.find(p => p.id === pendingProposalId)"));
+ok("opening public settings from All Companies prompts for a company and preserves the list filter",
+  ui.includes("else setChoosePublicBoardCompany(true)") && ui.includes("Choose a company’s public board") &&
+  ui.includes('<PublicBoardSheet companyId={publicBoardCompanyId}') &&
+  ui.includes("post.companyId === publicBoardCompanyId"));
 ok("admin starts across all managed companies and statuses", ui.includes("All managed companies") && ui.includes("tab-jobs-all") && ui.includes('useState<PostStatus | "all">("all")'));
 ok("the contractor editor offers company and tenant audiences", ui.includes("Contractors at this company") && ui.includes("Contractors across this tenant"));
 ok("admin can switch companies even when the default company loads successfully", ui.includes("const companyPicker = manageableCompanies.length > 0"));
