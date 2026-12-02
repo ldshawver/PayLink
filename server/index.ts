@@ -72,6 +72,12 @@ app.use((req, res, next) => {
 });
 
 app.use((req, res, next) => {
+  // Only the anonymous public board projection is available to site embeds.
+  // The form-encoded request is simple CORS and the widget omits credentials.
+  if (req.method === "POST" && req.path === "/api/public/job-board/board" && req.is("application/x-www-form-urlencoded")) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return next();
+  }
   const origin = req.headers.origin;
   if (origin && CAPACITOR_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
