@@ -504,26 +504,43 @@ function companyQs(companyId: string | null, first = true) {
 
 function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | null; onNavigate: JobBoardNavigate }) {
   const [companyId, setCompanyId] = useState<string | null>(null);
-  const [tab, setTab] = useState<PostStatus>("published");
+  const [tab, setTab] = useState<PostStatus | "all">("all");
   const [kind, setKind] = useState<"all" | WorkerClassification>("all");
   const [filters, setFilters] = useState<JobFilters>(EMPTY_FILTERS);
   const [openId, setOpenId] = useState<string | null>(initialJobId ?? null);
   const [editor, setEditor] = useState<{ post: JobPost | null } | null>(null);
-  const [publicBoardOpen, setPublicBoardOpen] = useState(false);
+  const [publicBoardCompanyId, setPublicBoardCompanyId] = useState<string | null>(null);
+  const [choosePublicBoardCompany, setChoosePublicBoardCompany] = useState(false);
   useEffect(() => { if (initialJobId) setOpenId(initialJobId); }, [initialJobId]);
 
-  // Every status in one request so tab counts are accurate; the server excludes
-  // archived unless status=all, so archived is fetched with "all".
+  type JobBoardCompany = { id: string; name: string; schedulingOnly?: boolean };
+  const companies = useQuery<JobBoardCompany[]>({
+    queryKey: ["/api/companies"],
+    queryFn: () => jobGet<JobBoardCompany[]>("/api/companies"),
+  });
+  const manageableCompanies = (companies.data ?? []).filter((company) => company.schedulingOnly !== true);
+  const companyIds = manageableCompanies.map(company => company.id).sort();
   const list = useQuery<JobPost[], JobBoardError>({
-    queryKey: ["job-board", "admin-list", companyId],
-    queryFn: () => jobGet<JobPost[]>(`/api/job-posts?status=all${companyQs(companyId, false)}`),
+    queryKey: ["job-board", "admin-list", companyId, companyIds],
+    enabled: !companies.isPending,
+    queryFn: async () => {
+      if (companyId || !companyIds.length) {
+        return jobGet<JobPost[]>(`/api/job-posts?status=all${companyQs(companyId, false)}`);
+      }
+      const byCompany = await Promise.all(manageableCompanies.map(async company => {
+        try {
+          const rows = await jobGet<JobPost[]>(`/api/job-posts?status=all${companyQs(company.id, false)}`);
+          return rows.map(row => ({ ...row, companyName: company.name }));
+        } catch (error) {
+          if (error instanceof JobBoardError && (error.status === 403 || error.status === 404)) return [];
+          throw error;
+        }
+      }));
+      return byCompany.flat();
+    },
   });
   const needsCompany = list.error?.status === 400;
-  const companies = useQuery<{ id: string; name: string }[]>({
-    queryKey: ["/api/companies"],
-    queryFn: () => jobGet<{ id: string; name: string }[]>("/api/companies"),
-    enabled: needsCompany || !!companyId,
-  });
+  const needsCompanyForActions = needsCompany || (!companyId && manageableCompanies.length > 1);
 
   const posts = (list.data ?? []).filter((p) => kind === "all" || p.workerClassification === kind);
   const counts = useMemo(() => {
@@ -531,20 +548,21 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
     for (const p of posts) c[p.status] = (c[p.status] ?? 0) + 1;
     return c;
   }, [posts]);
-  const visible = applyJobFilters(posts.filter((p) => p.status === tab), filters);
+  const visible = applyJobFilters(posts.filter((p) => tab === "all" || p.status === tab), filters);
 
-  const companyPicker = (needsCompany || companyId) && (companies.data?.length ?? 0) > 0 && (
-    <Select value={companyId ?? ""} onValueChange={(v) => setCompanyId(v)}>
+  const companyPicker = manageableCompanies.length > 0 && (
+    <Select value={companyId ?? "all"} onValueChange={(v) => setCompanyId(v === "all" ? null : v)}>
       <SelectTrigger className="h-9 w-[220px]" data-testid="select-job-company"><SelectValue placeholder="Choose a company" /></SelectTrigger>
       <SelectContent>
-        {companies.data!.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+        <SelectItem value="all">All managed companies</SelectItem>
+        {manageableCompanies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
       </SelectContent>
     </Select>
   );
 
   return (
     <div className="space-y-4">
-      <JobBoardSummaryCard mode="admin" companyId={companyId} />
+      {!needsCompanyForActions && <JobBoardSummaryCard mode="admin" companyId={companyId} />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {companyPicker}
@@ -557,10 +575,13 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
           </Tabs>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setPublicBoardOpen(true)} disabled={needsCompany && !companyId} data-testid="btn-public-board">
+          <Button variant="outline" onClick={() => {
+            if (companyId) setPublicBoardCompanyId(companyId);
+            else setChoosePublicBoardCompany(true);
+          }} data-testid="btn-public-board">
             <Globe className="h-4 w-4 mr-1" />Public board
           </Button>
-          <Button onClick={() => setEditor({ post: null })} disabled={needsCompany && !companyId} data-testid="btn-new-job">
+          <Button onClick={() => setEditor({ post: null })} disabled={needsCompanyForActions && !companyId} data-testid="btn-new-job">
             <Plus className="h-4 w-4 mr-1" />Create Posting
           </Button>
         </div>
@@ -574,8 +595,9 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
       ) : needsCompany && !companyId ? (
         <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">Choose a company to manage its job postings.</CardContent></Card>
       ) : (
-        <Tabs value={tab} onValueChange={(v) => setTab(v as PostStatus)}>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as PostStatus | "all")}>
           <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="all" data-testid="tab-jobs-all">All statuses ({posts.length})</TabsTrigger>
             {ADMIN_TABS.map((t) => (
               <TabsTrigger key={t.id} value={t.id} data-testid={`tab-jobs-${t.id}`}>
                 {t.label}{counts[t.id] ? <span className="ml-1.5 text-xs text-muted-foreground">{counts[t.id]}</span> : null}
@@ -585,7 +607,7 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
           <div className="mt-3 space-y-2">
             {visible.length === 0 ? (
               <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">
-                {(list.data ?? []).length === 0 ? "No postings yet. Create one for contractor work or an employee position." : `No ${POST_STATUS_LABEL[tab].toLowerCase()} postings${JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS) || kind !== "all" ? " match these filters" : ""}.`}
+                {(list.data ?? []).length === 0 ? "No postings yet. Create one for contractor work or an employee position." : `No ${tab === "all" ? "matching" : POST_STATUS_LABEL[tab].toLowerCase()} postings${JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS) || kind !== "all" ? " match these filters" : ""}.`}
               </CardContent></Card>
             ) : visible.map((p) => {
               const sc = p.submissionCounts;
@@ -593,6 +615,8 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
               return (
                 <PostCard key={p.id} post={p} onOpen={() => setOpenId(p.id)} footer={
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs pt-1 border-t">
+                    {p.companyName && <span>{p.companyName}</span>}
+                    <span>{POST_STATUS_LABEL[p.status]}</span>
                     <span><strong>{sc?.total ?? 0}</strong> {noun}</span>
                     {(sc?.awaitingReview ?? 0) > 0 && <span className="text-blue-700 dark:text-blue-300"><strong>{sc!.awaitingReview}</strong> awaiting review</span>}
                     {(sc?.shortlisted ?? 0) > 0 && <span><strong>{sc!.shortlisted}</strong> {isEmployee(p) ? "interviewing / offered" : "shortlisted"}</span>}
@@ -608,7 +632,31 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
       {openId && (
         <AdminPostSheet postId={openId} onClose={() => setOpenId(null)} onEdit={(p) => setEditor({ post: p })} onNavigate={onNavigate} />
       )}
-      {publicBoardOpen && <PublicBoardSheet companyId={companyId} posts={list.data ?? []} onClose={() => setPublicBoardOpen(false)} />}
+      <Dialog open={choosePublicBoardCompany} onOpenChange={setChoosePublicBoardCompany}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Choose a company’s public board</DialogTitle>
+            <DialogDescription>Each company has its own public board code. Your Jobs list will keep showing all managed companies.</DialogDescription>
+          </DialogHeader>
+          {companies.isPending ? <p role="status">Loading companies…</p>
+            : companies.isError ? <Button variant="outline" onClick={() => void companies.refetch()}>Retry loading companies</Button>
+            : manageableCompanies.length === 0 ? <p>No managed companies are available.</p>
+            : <div className="grid gap-2 max-h-64 overflow-y-auto">
+              {manageableCompanies.map(company => (
+                <Button key={company.id} variant="outline" data-testid={`btn-public-board-company-${company.id}`}
+                  onClick={() => {
+                    setPublicBoardCompanyId(company.id);
+                    setChoosePublicBoardCompany(false);
+                  }}>
+                  {company.name}
+                </Button>
+              ))}
+            </div>}
+        </DialogContent>
+      </Dialog>
+      {publicBoardCompanyId && <PublicBoardSheet companyId={publicBoardCompanyId}
+        posts={(list.data ?? []).filter(post => post.companyId === publicBoardCompanyId)}
+        onClose={() => setPublicBoardCompanyId(null)} />}
       {editor && (
         <PostEditorDialog
           post={editor.post}
