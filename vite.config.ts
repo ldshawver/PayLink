@@ -14,10 +14,10 @@ export default defineConfig({
       filename: "sw.ts",
       registerType: "autoUpdate",
       injectRegister: false,
-      includeAssets: ["favicon.png", "pwa-192x192.png", "pwa-512x512.png", "pwa-maskable-512x512.png"],
+      includeAssets: ["favicon.ico", "favicon.png", "apple-touch-icon.png", "pwa-192x192.png", "pwa-512x512.png", "pwa-maskable-512x512.png"],
       manifest: {
-        name: "PayLink",
-        short_name: "PayLink",
+        name: "MyPayLink.app",
+        short_name: "MyPayLink.app",
         description: "Manage employee and contractor time-tracking, scheduling, payroll and HR for multiple businesses.",
         theme_color: "#1a5276",
         background_color: "#ffffff",
@@ -29,11 +29,13 @@ export default defineConfig({
             src: "pwa-192x192.png",
             sizes: "192x192",
             type: "image/png",
+            purpose: "any",
           },
           {
             src: "pwa-512x512.png",
             sizes: "512x512",
             type: "image/png",
+            purpose: "any",
           },
           {
             src: "pwa-maskable-512x512.png",
