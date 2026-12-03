@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29",
+  "generatedAt": "2026-12-03",
   "version": 1,
   "sourceRouteManifestVersion": 1,
   "targetCount": 540,
@@ -1859,35 +1859,16 @@
       "targetReasons": [
         "client-supplied-companyId"
       ],
-      "storageCalls": [
-        {
-          "name": "getCompanyComplianceProfile",
-          "resolved": true,
-          "hasCompanyIdParam": true,
-          "filtersByCompanyIdInBody": true,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "const [r] = await db.select().from(companyComplianceProfiles).where(eq(companyComplianceProfiles.companyId, companyId));",
-          "source": "server/storage.ts:4991"
-        },
-        {
-          "name": "getComplianceAuditEvents",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:5025"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "the resolved storage/query call does filter by companyId, but the route's own companyId source is client-supplied (query/body/params) with no membership check (per the Phase 0.5-B manifest) — the scoping mechanism exists but may be fed an unvalidated tenant id.",
-      "confidence": "medium"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "GET /api/compliance/jurisdictions",
@@ -1897,17 +1878,7 @@
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
-      "storageCalls": [
-        {
-          "name": "getJurisdictions",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4927"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
@@ -1915,7 +1886,7 @@
         "evidence": ""
       },
       "disposition": "unresolved",
-      "reason": "storage/query call(s) resolved but neither a companyId filter nor an id-only lookup pattern matched — the method may use a scoping shape (join, IN-list, relational query API) this single-hop static trace does not recognize.",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
       "confidence": "low"
     },
     {
@@ -3946,53 +3917,16 @@
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
-      "storageCalls": [
-        {
-          "name": "getWorkerOnboardingByToken",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4584"
-        },
-        {
-          "name": "getOnboardingSteps",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4601"
-        },
-        {
-          "name": "updateWorkerOnboarding",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [o] = await db.update(workerOnboarding).set({ ...data, updatedAt: new Date() }).where(eq(workerOnboarding.id, id)).returning();",
-          "source": "server/storage.ts:4592"
-        },
-        {
-          "name": "createOnboardingAuditLogEntry",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4638"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [o] = await db.update(workerOnboarding).set({ ...data, updatedAt: new Date() }).where(eq(workerOnboarding.id, id)).returning();), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
-      "confidence": "high"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "GET /api/pay-methods",
@@ -5905,26 +5839,16 @@
       "targetReasons": [
         "client-supplied-companyId"
       ],
-      "storageCalls": [
-        {
-          "name": "upsertCompanyComplianceProfile",
-          "resolved": true,
-          "hasCompanyIdParam": true,
-          "filtersByCompanyIdInBody": true,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": ".where(eq(companyComplianceProfiles.companyId, companyId))",
-          "source": "server/storage.ts:4995"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "the resolved storage/query call does filter by companyId, but the route's own companyId source is client-supplied (query/body/params) with no membership check (per the Phase 0.5-B manifest) — the scoping mechanism exists but may be fed an unvalidated tenant id.",
-      "confidence": "medium"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "PATCH /api/contractor-contracts/:contractId/signers/:signerId",
@@ -8001,26 +7925,16 @@
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
-      "storageCalls": [
-        {
-          "name": "getUser",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [user] = await db.select().from(users).where(eq(users.id, id));",
-          "source": "server/storage.ts:2020"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [user] = await db.select().from(users).where(eq(users.id, id));), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
-      "confidence": "high"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "POST /api/auth/mfa/verify",
@@ -10719,35 +10633,16 @@
       "targetReasons": [
         "client-supplied-companyId"
       ],
-      "storageCalls": [
-        {
-          "name": "getUser",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [user] = await db.select().from(users).where(eq(users.id, id));",
-          "source": "server/storage.ts:2020"
-        },
-        {
-          "name": "getCompany",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [company] = await db.select().from(companies).where(eq(companies.id, id));",
-          "source": "server/storage.ts:1133"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [user] = await db.select().from(users).where(eq(users.id, id));), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
-      "confidence": "high"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "POST /api/feature-registry/bulk-activate",
@@ -10757,35 +10652,16 @@
       "targetReasons": [
         "client-supplied-companyId"
       ],
-      "storageCalls": [
-        {
-          "name": "getUser",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [user] = await db.select().from(users).where(eq(users.id, id));",
-          "source": "server/storage.ts:2020"
-        },
-        {
-          "name": "getCompany",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [company] = await db.select().from(companies).where(eq(companies.id, id));",
-          "source": "server/storage.ts:1133"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [user] = await db.select().from(users).where(eq(users.id, id));), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
-      "confidence": "high"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "POST /api/feedback/:id/comments",
@@ -12273,35 +12149,7 @@
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
-      "storageCalls": [
-        {
-          "name": "getWorkerOnboardingByToken",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4584"
-        },
-        {
-          "name": "createWorkerAgreement",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4564"
-        },
-        {
-          "name": "createOnboardingAuditLogEntry",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4638"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
@@ -12309,7 +12157,7 @@
         "evidence": ""
       },
       "disposition": "unresolved",
-      "reason": "storage/query call(s) resolved but neither a companyId filter nor an id-only lookup pattern matched — the method may use a scoping shape (join, IN-list, relational query API) this single-hop static trace does not recognize.",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
       "confidence": "low"
     },
     {
@@ -12320,62 +12168,16 @@
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
-      "storageCalls": [
-        {
-          "name": "getWorkerOnboardingByToken",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4584"
-        },
-        {
-          "name": "updateOnboardingStep",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [s] = await db.update(onboardingSteps).set({ ...data, updatedAt: new Date() }).where(eq(onboardingSteps.id, id)).returning();",
-          "source": "server/storage.ts:4612"
-        },
-        {
-          "name": "createOnboardingAuditLogEntry",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4638"
-        },
-        {
-          "name": "getOnboardingSteps",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": false,
-          "evidence": "",
-          "source": "server/storage.ts:4601"
-        },
-        {
-          "name": "updateWorkerOnboarding",
-          "resolved": true,
-          "hasCompanyIdParam": false,
-          "filtersByCompanyIdInBody": false,
-          "hasIdOnlyPrimaryLookup": true,
-          "evidence": "const [o] = await db.update(workerOnboarding).set({ ...data, updatedAt: new Date() }).where(eq(workerOnboarding.id, id)).returning();",
-          "source": "server/storage.ts:4592"
-        }
-      ],
+      "storageCalls": [],
       "inlineDbQuery": {
         "present": false,
         "filtersByCompanyId": false,
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "needs-runtime-hardening",
-      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [s] = await db.update(onboardingSteps).set({ ...data, updatedAt: new Date() }).where(eq(onboardingSteps.id, id)).returning();), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
-      "confidence": "high"
+      "disposition": "unresolved",
+      "reason": "no storage.* call or inline db query detected in the route handler body (handler may be a named function reference, or delegate to a helper this trace does not follow)",
+      "confidence": "low"
     },
     {
       "id": "POST /api/overtime-policies",
@@ -15957,6 +15759,24 @@
       ],
       "storageCalls": [
         {
+          "name": "getWorker",
+          "resolved": true,
+          "hasCompanyIdParam": false,
+          "filtersByCompanyIdInBody": false,
+          "hasIdOnlyPrimaryLookup": true,
+          "evidence": "const [worker] = await db.select().from(workers).where(eq(workers.id, id));",
+          "source": "server/storage.ts:1152"
+        },
+        {
+          "name": "getUser",
+          "resolved": true,
+          "hasCompanyIdParam": false,
+          "filtersByCompanyIdInBody": false,
+          "hasIdOnlyPrimaryLookup": true,
+          "evidence": "const [user] = await db.select().from(users).where(eq(users.id, id));",
+          "source": "server/storage.ts:2020"
+        },
+        {
           "name": "createWorkerOnboarding",
           "resolved": true,
           "hasCompanyIdParam": false,
@@ -15990,9 +15810,9 @@
         "idOnly": false,
         "evidence": ""
       },
-      "disposition": "unresolved",
-      "reason": "storage/query call(s) resolved but neither a companyId filter nor an id-only lookup pattern matched — the method may use a scoping shape (join, IN-list, relational query API) this single-hop static trace does not recognize.",
-      "confidence": "low"
+      "disposition": "needs-runtime-hardening",
+      "reason": "storage/query layer performs an id-only lookup with no companyId/tenantId filter (evidence: const [worker] = await db.select().from(workers).where(eq(workers.id, id));), and no membership check or enforceCompanyScope middleware was detected on the route. No tenant-scoping mechanism was found at either layer.",
+      "confidence": "high"
     },
     {
       "id": "POST /api/workers",
