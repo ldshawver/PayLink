@@ -22,9 +22,10 @@
 import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { getDocumensoDocument, downloadCompletedDocumensoPdf, verifyWebhookSecret } from "../services/documenso";
+import { getDocumensoDocument, getDocumensoDocumentFields, downloadCompletedDocumensoPdf, verifyWebhookSecret } from "../services/documenso";
 import { storePrivateDocument, privateDocsUnavailable, type PrivateDocKind } from "../private-documents/service";
 import { ESIGN_KINDS, type EsignKind } from "./esign";
+import { captureCompletedFields, type FieldsClient } from "./capture";
 
 export const WEBHOOK_MAX_AGE_MS = 15 * 60 * 1000;
 export const WEBHOOK_MAX_SKEW_MS = 2 * 60 * 1000;
@@ -33,8 +34,12 @@ const HANDLED_EVENTS = new Set(["DOCUMENT_COMPLETED", "DOCUMENT_SIGNED", "DOCUME
 const SIGNED_KIND: Record<EsignKind, PrivateDocKind> = { contractor_agreement: "signed_contractor_agreement", w9: "signed_w9" };
 const SYSTEM_ACTOR = { id: "system:documenso", role: "system", companyId: null, workerId: null };
 
-export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ email: string; status: string }> };
-export type CompletionClient = { get(documentId: string): Promise<RemoteDoc>; downloadPdf(documentId: string): Promise<Buffer | null> };
+export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ id?: string | null; email: string; status: string }> };
+export type CompletionClient = {
+  get(documentId: string): Promise<RemoteDoc>; downloadPdf(documentId: string): Promise<Buffer | null>;
+  /** Labelled field values of the completed document (structured capture). Optional: absent → nothing captured. */
+  fields?: FieldsClient["fields"];
+};
 export const realCompletionClient: CompletionClient = {
   async get(id) {
     const d = await getDocumensoDocument(id);
@@ -43,10 +48,13 @@ export const realCompletionClient: CompletionClient = {
     return {
       id: String(d.id), status: String(raw.status ?? d.status ?? "").toUpperCase(),
       templateId: tpl == null ? null : String(tpl),
-      recipients: (raw.recipients || []).map((r: any) => ({ email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase() })),
+      recipients: (raw.recipients || []).map((r: any) => ({
+        id: r.id != null ? String(r.id) : null, email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase(),
+      })),
     };
   },
   downloadPdf: downloadCompletedDocumensoPdf,
+  fields: getDocumensoDocumentFields,
 };
 
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
@@ -99,7 +107,12 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
      WHERE s.id = ${claim.related_record_id} AND s.company_id = ${claim.company_id} AND s.step_key = ${ESIGN_KINDS[kind].stepKey}`));
   if (!step) { await release("error"); return { outcome: "verification_failed", reason: "step_not_found" }; }
   let expectedTemplate: string | null = null;
-  try { expectedTemplate = step.meta ? String(JSON.parse(step.meta).templateId ?? "") || null : null; } catch { expectedTemplate = null; }
+  let countersignerUserId: string | null = null;
+  try {
+    const meta = step.meta ? JSON.parse(step.meta) : null;
+    expectedTemplate = meta ? String(meta.templateId ?? "") || null : null;
+    countersignerUserId = meta?.countersignerUserId ? String(meta.countersignerUserId) : null;
+  } catch { expectedTemplate = null; }
   expectedTemplate ??= step.mapping_template_id ?? null;
 
   const fail = async (reason: string) => {
@@ -132,7 +145,14 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
   if (doc.status !== "COMPLETED") { await release(); return { outcome: "not_completed" }; }
   if (!expectedTemplate || doc.templateId !== String(expectedTemplate)) return fail("template_mismatch");
   const email = String(step.worker_email || "").toLowerCase();
-  if (!email || !doc.recipients.some((r) => r.email.toLowerCase() === email && (r.status === "SIGNED" || r.status === "COMPLETED"))) return fail("recipient_mismatch");
+  const signedBy = (addr: string) => doc.recipients.some((r) => r.email.toLowerCase() === addr && (r.status === "SIGNED" || r.status === "COMPLETED"));
+  if (!email || !signedBy(email)) return fail("recipient_mismatch");
+  if (countersignerUserId) {
+    // The company representative recorded at send time must also have signed.
+    const rep = firstRow<any>(await db.execute(sql`SELECT email FROM users WHERE id = ${countersignerUserId}`));
+    const repEmail = String(rep?.email || "").toLowerCase();
+    if (!repEmail || !signedBy(repEmail)) return fail("countersigner_mismatch");
+  }
 
   // 4) The signed PDF must exist, be a PDF, and be stored privately.
   if (await privateDocsUnavailable()) { await release(); return { outcome: "store_unavailable" }; }
@@ -164,6 +184,19 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
     await audit(tx, step, "esign_completed", { kind, requestId: claim.id, privateDocumentId: stored.document.id });
     return true;
   });
+  if (done && client.fields) {
+    // Structured values → employee record (conflicts go to review). Never undoes the completion.
+    try {
+      await captureCompletedFields({
+        requestId: claim.id, kind, documentId: claim.documenso_document_id, contractorEmail: email,
+        step: { id: step.id, company_id: step.company_id, worker_id: step.worker_id, onboarding_id: step.onboarding_id },
+        documentRecipients: doc.recipients.map((r) => ({ id: r.id ?? null, email: r.email })),
+        client: { fields: client.fields },
+      });
+    } catch {
+      console.warn(`[contractor-onboarding] field capture failed (kind=${kind})`);
+    }
+  }
   return { outcome: done ? "completed" : "already_completed" };
 }
 

@@ -156,6 +156,7 @@
         "tests/contractor-onboarding-esign-complete-static.test.ts",
         "tests/contractor-onboarding-review-static.test.ts",
         "tests/contractor-onboarding-gate-static.test.ts",
+        "tests/contractor-full-onboarding-static.test.ts",
         "tests/contractor-welcome-email-static.test.ts"
       ]
     },
@@ -223,6 +224,7 @@
         "tests/contractor-onboarding-esign-complete-db.test.ts",
         "tests/contractor-onboarding-review-db.test.ts",
         "tests/contractor-onboarding-gate-db.test.ts",
+        "tests/contractor-full-onboarding-db.test.ts",
         "tests/contractor-welcome-email-db.test.ts"
       ]
     },
