@@ -443,8 +443,15 @@ export function logDocumensoConfig(): void {
 // name + email are sent — no field values, no tax data.
 export interface TemplateDocumentRequest {
   templateId: string;
-  recipients: Array<{ templateRecipientId: string | null; name: string; email: string }>;
+  /** signingOrder is honoured when the template has sequential signing turned on. */
+  recipients: Array<{ templateRecipientId: string | null; name: string; email: string; signingOrder?: number }>;
   distribute: boolean;
+  /**
+   * Values for template fields, by template field id. Only non-tax company or
+   * contact values (e.g. the W-9 requester's name and address) — never a TIN.
+   */
+  /** `label` is ours (for matching); it is NOT sent, so the signer still sees the template's own label. */
+  prefillFields?: Array<{ id: string; type: string; value: string; label?: string }>;
 }
 export interface TemplateDocumentResult {
   documentId: string;
@@ -459,7 +466,11 @@ export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentR
       ...(r.templateRecipientId ? { id: asApiId(r.templateRecipientId) } : {}),
       email: r.email,
       name: r.name,
+      ...(r.signingOrder ? { signingOrder: r.signingOrder } : {}),
     })),
+    ...(req.prefillFields?.length
+      ? { prefillFields: req.prefillFields.map((f) => ({ id: asApiId(f.id), type: f.type, value: f.value })) }
+      : {}),
     distributeDocument: req.distribute,
   });
   const documentId = String(doc?.id ?? doc?.envelopeId ?? doc?.documentId ?? "");
@@ -473,4 +484,35 @@ export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentR
       signingUrl: r?.signingUrl ?? (r?.token ? `${publicBase}/sign/${r.token}` : undefined),
     })),
   };
+}
+
+/**
+ * A Documenso field reduced to what PayLink needs to match it by LABEL. The
+ * value (`customText`) is only present on documents, never on templates, and
+ * callers must never log it.
+ */
+export interface DocumensoLabelledField {
+  id: string; type: string; label: string; recipientId: string | null; value: string | null; inserted: boolean;
+}
+function toLabelledField(f: any): DocumensoLabelledField | null {
+  const label = String(f?.fieldMeta?.label ?? f?.label ?? "").trim();
+  if (f?.id == null || !label) return null;
+  return {
+    id: String(f.id), type: String(f.type ?? "").toLowerCase(), label,
+    recipientId: f.recipientId != null ? String(f.recipientId) : null,
+    value: typeof f.customText === "string" && f.customText.length ? f.customText : null,
+    inserted: !!f.inserted,
+  };
+}
+
+/** Labelled fields of a TEMPLATE (to resolve `paylink.*` prefill labels to field ids at send time). */
+export async function getDocumensoTemplateFields(templateId: string): Promise<DocumensoLabelledField[]> {
+  const t = await apiJson<any>("GET", `/template/${encodeURIComponent(templateId)}`);
+  return (t?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[];
+}
+
+/** Labelled fields of a DOCUMENT, with the values signers entered. */
+export async function getDocumensoDocumentFields(documentId: string): Promise<DocumensoLabelledField[]> {
+  const d = await apiJson<any>("GET", `/envelope/${encodeURIComponent(documentId)}`);
+  return (d?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[];
 }
