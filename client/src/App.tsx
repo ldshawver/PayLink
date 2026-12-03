@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useState, useCallback } from "react";
-import { Switch, Route, useLocation } from "wouter";
+import { Link, Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -467,11 +467,15 @@ function RuntimeErrorReporter() {
 
 function PlatformRoleGuard({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const [, setLocation] = useLocation();
   const allowed = canAccessPlatformConsole(user?.role, user?.companyId);
   if (!allowed) {
-    setTimeout(() => setLocation("/app"), 0);
-    return null;
+    return (
+      <section className="mx-auto max-w-lg px-6 py-12" data-testid="platform-access-denied">
+        <h1 className="text-xl font-semibold">Platform Console access required</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Sign in with a platform account to manage tenants and company assignments.</p>
+        <Link href="/app" className="mt-4 inline-block text-sm font-medium underline">Back to dashboard</Link>
+      </section>
+    );
   }
   return <>{children}</>;
 }
