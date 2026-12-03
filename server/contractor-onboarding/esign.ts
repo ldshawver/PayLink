@@ -203,7 +203,7 @@ export async function startOnboardingSignature(args: {
     const o = firstRow<any>(await tx.execute(sql`
       SELECT o.id, o.company_id, o.worker_id, w.email, w.first_name, w.last_name, w.phone, w.employee_number,
              c.name AS company_name, c.legal_name AS company_legal_name, c.address AS company_address,
-             c.city AS company_city, c.state AS company_state, c.zip AS company_zip,
+             c.city AS company_city, c.state AS company_state, c.zip AS company_zip, c.email AS company_email,
              (SELECT a.actor_user_id FROM onboarding_audit_log a WHERE a.onboarding_id = o.id AND a.event_type = 'contractor_created'
                ORDER BY a.created_at LIMIT 1) AS created_by_user_id,
              EXISTS (SELECT 1 FROM onboarding_audit_log a WHERE a.onboarding_id = o.id AND a.event_type = 'contractor_created'
@@ -272,8 +272,9 @@ export async function startOnboardingSignature(args: {
     let prefillFields: TemplateDocumentRequest["prefillFields"] = [];
     if (client.templateFields) {
       const values = prefillValues(
-        { name: o.company_name, legalName: o.company_legal_name, address: o.company_address, city: o.company_city, state: o.company_state, zip: o.company_zip },
+        { name: o.company_name, legalName: o.company_legal_name, address: o.company_address, city: o.company_city, state: o.company_state, zip: o.company_zip, email: o.company_email },
         { firstName: o.first_name, lastName: o.last_name, email: o.email, phone: o.phone, employeeNumber: o.employee_number },
+        { repName: countersigner?.name ?? null, repEmail: countersigner?.email ?? null, now: new Date(now()) },
       );
       // The requester box is optional on the IRS form, so a failed lookup sends without prefill (audited) rather than not at all.
       try {

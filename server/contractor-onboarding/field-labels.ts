@@ -14,6 +14,10 @@
  *     paylink.contractor_email     contractor email
  *     paylink.contractor_phone     contractor phone
  *     paylink.employee_number      PayLink employee number
+ *     paylink.company_email        company email (notice address)
+ *     paylink.company_rep_name     the administrator who signs for the company
+ *     paylink.company_rep_email    …and their email
+ *     paylink.effective_date       date the document is sent (MM/DD/YYYY, Pacific)
  *
  *   Captured from the COMPLETED document into the employee record:
  *     paylink.legal_name, paylink.business_name, paylink.tax_classification,
@@ -25,7 +29,8 @@
  * encrypted signed W-9 PDF.
  */
 export const PREFILL_KEYS = [
-  "requester", "company_name", "company_address", "contractor_name", "contractor_email", "contractor_phone", "employee_number",
+  "requester", "company_name", "company_address", "company_email", "company_rep_name", "company_rep_email",
+  "contractor_name", "contractor_email", "contractor_phone", "employee_number", "effective_date",
 ] as const;
 export type PrefillKey = typeof PREFILL_KEYS[number];
 
@@ -46,7 +51,15 @@ export function keyOfLabel<K extends string>(label: string, keys: readonly K[]):
   return keys.includes(k) ? k : null;
 }
 
-export interface CompanyForPrefill { name: string | null; legalName: string | null; address: string | null; city: string | null; state: string | null; zip: string | null }
+export interface CompanyForPrefill { name: string | null; legalName: string | null; address: string | null; city: string | null; state: string | null; zip: string | null; email?: string | null }
+export interface PrefillExtras { repName?: string | null; repEmail?: string | null; now?: Date }
+
+/** MM/DD/YYYY in Pacific time (the agreement's governing time zone). */
+export function pacificDate(d: Date): string {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return `${g("month")}/${g("day")}/${g("year")}`;
+}
 export interface WorkerForPrefill { firstName: string | null; lastName: string | null; email: string | null; phone: string | null; employeeNumber: string | null }
 
 const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
@@ -60,7 +73,7 @@ export function companyAddressLine(c: CompanyForPrefill): string {
 }
 
 /** Values PayLink may put into a document, by key. Empty values are omitted. */
-export function prefillValues(company: CompanyForPrefill, worker: WorkerForPrefill): Partial<Record<PrefillKey, string>> {
+export function prefillValues(company: CompanyForPrefill, worker: WorkerForPrefill, extras: PrefillExtras = {}): Partial<Record<PrefillKey, string>> {
   const name = companyDisplayName(company);
   const addr = companyAddressLine(company);
   const out: Partial<Record<PrefillKey, string>> = {
@@ -71,6 +84,10 @@ export function prefillValues(company: CompanyForPrefill, worker: WorkerForPrefi
     contractor_email: clean(worker.email),
     contractor_phone: clean(worker.phone),
     employee_number: clean(worker.employeeNumber),
+    company_email: clean(company.email),
+    company_rep_name: clean(extras.repName),
+    company_rep_email: clean(extras.repEmail),
+    effective_date: pacificDate(extras.now ?? new Date()),
   };
   for (const k of Object.keys(out) as PrefillKey[]) if (!out[k]) delete out[k];
   return out;

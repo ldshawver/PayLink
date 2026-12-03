@@ -33,6 +33,9 @@ const v = prefillValues(company, worker);
 check("W-9 requester = legal name + street, city, state ZIP", v.requester === "Adiken Properties LLC\n1 Main St, Springfield, IL 62701", v.requester);
 check("company name prefers the legal name", v.company_name === "Adiken Properties LLC");
 check("address line tolerates missing parts", companyAddressLine({ ...company, address: null, zip: null }) === "Springfield, IL");
+const vx = prefillValues({ ...company, email: "info@adiken.test" }, worker, { repName: "Luke Rep", repEmail: "rep@adiken.test", now: new Date("2026-12-04T06:30:00Z") });
+check("agreement extras: company email, rep name/email, effective date in Pacific time",
+  vx.company_email === "info@adiken.test" && vx.company_rep_name === "Luke Rep" && vx.company_rep_email === "rep@adiken.test" && vx.effective_date === "12/03/2026", vx);
 check("no value means no key", !("contractor_phone" in prefillValues(company, { ...worker, phone: null })));
 const tplFields = [
   { id: "11", type: "TEXT", label: "paylink.requester" },
