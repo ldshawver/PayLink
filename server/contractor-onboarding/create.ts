@@ -42,7 +42,7 @@ export const CONTRACTOR_ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
     dependsOn: ["contractor_agreement", "government_id", "emergency_contact", "w9"] },
 ] as const;
 
-export interface CreateContractorInput { firstName: string; lastName: string; email: string }
+export interface CreateContractorInput { firstName: string; lastName: string; email: string; phone?: string | null }
 export type CreateValidation = { ok: true; value: CreateContractorInput } | { ok: false; message: string };
 
 const NAME_MAX = 100;
@@ -60,7 +60,24 @@ export function normalizeCreateInput(body: unknown): CreateValidation {
   if (firstName.length > NAME_MAX || lastName.length > NAME_MAX) return { ok: false, message: `Names must be ${NAME_MAX} characters or fewer.` };
   if (CONTROL_RE.test(firstName) || CONTROL_RE.test(lastName)) return { ok: false, message: "Names contain characters that are not allowed." };
   if (email.length > EMAIL_MAX || !EMAIL_RE.test(email)) return { ok: false, message: "Enter a valid email address." };
-  return { ok: true, value: { firstName, lastName, email } };
+  const value: CreateContractorInput = { firstName, lastName, email };
+  if (b.phone !== undefined && b.phone !== null && b.phone !== "") {
+    const phone = normalizePhone(b.phone);
+    if (!phone) return { ok: false, message: "Enter a valid phone number (10 to 15 digits)." };
+    value.phone = phone;
+  }
+  return { ok: true, value };
+}
+
+/** Digits with an optional leading +; 10–15 digits. US 10-digit numbers are formatted (555) 555-0100. */
+export function normalizePhone(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  if (!t || t.length > 32 || !/^\+?[\d\s().-]+$/.test(t)) return null;
+  const d = t.replace(/\D/g, "");
+  if (d.length < 10 || d.length > 15) return null;
+  const us = d.length === 11 && d.startsWith("1") ? d.slice(1) : d.length === 10 ? d : null;
+  return us ? `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}` : `+${d}`;
 }
 
 export type CreateOutcome =
@@ -74,6 +91,8 @@ export const DUPLICATE_EMAIL_MESSAGE = "A worker with this email already exists 
 
 export async function createContractorForOnboarding(args: {
   companyId: string; actorUserId: string; input: CreateContractorInput; ip?: string | null; userAgent?: string | null;
+  /** "full" = Full (new relationship + docs): W-9 and agreement go out on create, before account setup. */
+  flow?: "full";
 }): Promise<CreateOutcome> {
   const { companyId, actorUserId, input } = args;
   try {
@@ -91,9 +110,9 @@ export async function createContractorForOnboarding(args: {
       }
       const employeeNumber = await allocateEmployeeNumber(tx as any, companyId);
       const worker = firstRow<{ id: string }>(await tx.execute(sql`
-        INSERT INTO workers (company_id, first_name, last_name, email, worker_type, contractor_type, worker_group,
+        INSERT INTO workers (company_id, first_name, last_name, email, phone, worker_type, contractor_type, worker_group,
                              pay_rate, status, is_active, employee_number)
-        VALUES (${companyId}, ${input.firstName}, ${input.lastName}, ${input.email}, 'contractor', 'invoice', 'invoiced_contractor',
+        VALUES (${companyId}, ${input.firstName}, ${input.lastName}, ${input.email}, ${input.phone ?? null}, 'contractor', 'invoice', 'invoiced_contractor',
                 '0', 'inactive_temporary', false, ${employeeNumber})
         RETURNING id`))!;
       const onboarding = firstRow<{ id: string }>(await tx.execute(sql`
@@ -110,7 +129,7 @@ export async function createContractorForOnboarding(args: {
       await tx.execute(sql`
         INSERT INTO onboarding_audit_log (company_id, worker_id, onboarding_id, actor_user_id, actor_type, event_type, after_json)
         VALUES (${companyId}, ${worker.id}, ${onboarding.id}, ${actorUserId}, 'admin', 'contractor_created',
-                ${JSON.stringify({ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE })})`);
+                ${JSON.stringify({ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE, ...(args.flow ? { flow: args.flow } : {}) })})`);
       return { ok: true as const, workerId: worker.id, onboardingId: onboarding.id, employeeNumber, status: "invite_pending" };
     });
   } catch (e) {

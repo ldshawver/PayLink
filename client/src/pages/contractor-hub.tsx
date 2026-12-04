@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, Component } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { queryClient, apiRequest, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8296,6 +8296,11 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   const [newType, setNewType] = useState("contractor");
   const [newPackageKey, setNewPackageKey] = useState("contractor_standard");
   const [newWorkerId, setNewWorkerId] = useState("");
+  // Contractor + Full (new relationship + docs): a NEW contractor, W-9 and agreement sent through Documenso.
+  const isFullContractor = newType === "contractor" && newPackageKey === "contractor_full";
+  const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "" };
+  const [fullForm, setFullForm] = useState(emptyFull);
+  const [fullError, setFullError] = useState<string | null>(null);
 
   const { data: onboardings = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/worker-onboarding"],
@@ -8308,6 +8313,51 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     queryKey: ["/api/workers"],
     enabled: isAdmin && createOpen,
     select: (d: any) => Array.isArray(d) ? d : [],
+  });
+
+  const { data: onboardingCompanies = [] } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
+    queryKey: ["/api/contractor-onboarding/companies"],
+    enabled: isAdmin && createOpen && isFullContractor,
+    select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
+  });
+  const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
+
+  const fullMutation = useMutation({
+    mutationFn: async (body: typeof emptyFull) => {
+      const res = await fetch("/api/contractor-onboarding/full", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || "Could not create the onboarding.");
+      return json as {
+        employeeNumber: string;
+        documents: Record<"w9" | "contractor_agreement", { outcome: string; message?: string }>;
+        invite: { outcome: string; message?: string } | null;
+      };
+    },
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/worker-onboarding"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
+      const sent = (d?: { outcome: string }) => d && d.outcome !== "not_sent";
+      const problems = [
+        !sent(r.documents.w9) && `W-9: ${r.documents.w9?.message ?? "not sent"}`,
+        !sent(r.documents.contractor_agreement) && `Agreement: ${r.documents.contractor_agreement?.message ?? "not sent"}`,
+        r.invite && !sent(r.invite) && `Account invitation: ${r.invite.message ?? "not sent"}`,
+      ].filter(Boolean) as string[];
+      toast({
+        title: problems.length ? `Contractor added (#${r.employeeNumber}) — some items were not sent` : `Contractor added (#${r.employeeNumber})`,
+        description: problems.length
+          ? `${problems.join(" ")} You can send them again from Contractor Onboarding.`
+          : "The W-9 went to the contractor, and the agreement went to the company representative to sign first.",
+        variant: problems.length ? "destructive" : undefined,
+      });
+      setFullForm(emptyFull);
+      setFullError(null);
+      setCreateOpen(false);
+    },
+    onError: (e: Error) => setFullError(e.message),
   });
 
   const createMutation = useMutation({
@@ -8493,12 +8543,60 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                 </SelectContent>
               </Select>
             </div>
+            {isFullContractor ? (
+              <div className="space-y-3" data-testid="form-full-contractor">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label htmlFor="full-first-name" className="text-xs mb-1.5 block">First name</Label>
+                    <Input id="full-first-name" autoComplete="off" value={fullForm.firstName} maxLength={100}
+                      onChange={(e) => setFullForm((f) => ({ ...f, firstName: e.target.value }))} data-testid="input-full-first-name" />
+                  </div>
+                  <div>
+                    <Label htmlFor="full-last-name" className="text-xs mb-1.5 block">Last name</Label>
+                    <Input id="full-last-name" autoComplete="off" value={fullForm.lastName} maxLength={100}
+                      onChange={(e) => setFullForm((f) => ({ ...f, lastName: e.target.value }))} data-testid="input-full-last-name" />
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="full-email" className="text-xs mb-1.5 block">Email</Label>
+                  <Input id="full-email" type="email" autoComplete="off" value={fullForm.email} maxLength={254}
+                    onChange={(e) => setFullForm((f) => ({ ...f, email: e.target.value }))} data-testid="input-full-email" />
+                </div>
+                <div>
+                  <Label htmlFor="full-phone" className="text-xs mb-1.5 block">Phone</Label>
+                  <Input id="full-phone" type="tel" autoComplete="off" value={fullForm.phone} maxLength={32} placeholder="(555) 555-0100"
+                    onChange={(e) => setFullForm((f) => ({ ...f, phone: e.target.value }))} data-testid="input-full-phone" />
+                </div>
+                <div>
+                  <Label className="text-xs mb-1.5 block">Company</Label>
+                  <Select value={fullForm.companyId || undefined} onValueChange={(v) => setFullForm((f) => ({ ...f, companyId: v }))}>
+                    <SelectTrigger data-testid="select-full-company"><SelectValue placeholder="Select a company..." /></SelectTrigger>
+                    <SelectContent>
+                      {onboardingCompanies.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {selectedCompany && !selectedCompany.hasAddress && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-company-address-missing">
+                      This company has no address on file, so the W-9 requester box will show the name only.
+                    </p>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Creating this sends the W-9 to the contractor with the company name and address filled in, and sends the
+                  independent contractor agreement to the company representative to sign first, then to the contractor.
+                  The contractor also gets an account invitation to upload a government-issued ID.
+                </p>
+                {fullError && <p className="text-xs text-destructive" role="alert" data-testid="text-full-error">{fullError}</p>}
+              </div>
+            ) : (
             <div>
               <Label className="text-xs mb-1.5 block">Worker</Label>
               <Select value={newWorkerId} onValueChange={setNewWorkerId}>
                 <SelectTrigger data-testid="select-new-onboarding-worker"><SelectValue placeholder="Select a worker..." /></SelectTrigger>
                 <SelectContent>
-                  {(workers as any[]).map((w: any) => (
+                  {(workers as any[]).filter((w: any) => typeof w?.id === "string" && w.id.length > 0).map((w: any) => (
                     <SelectItem key={w.id} value={w.id}>
                       {w.firstName || w.first_name} {w.lastName || w.last_name}
                       {w.workerType || w.worker_type ? ` (${w.workerType || w.worker_type})` : ""}
@@ -8507,15 +8605,20 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                 </SelectContent>
               </Select>
             </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
-              disabled={!newWorkerId || createMutation.isPending}
-              onClick={() => createMutation.mutate({ workerId: newWorkerId, workerType: newType, packageKey: newPackageKey, status: "draft" })}
+              disabled={isFullContractor
+                ? fullMutation.isPending || !fullForm.firstName.trim() || !fullForm.lastName.trim() || !fullForm.email.trim() || !fullForm.phone.trim() || !fullForm.companyId
+                : !newWorkerId || createMutation.isPending}
+              onClick={() => isFullContractor
+                ? fullMutation.mutate(fullForm)
+                : createMutation.mutate({ workerId: newWorkerId, workerType: newType, packageKey: newPackageKey, status: "draft" })}
               data-testid="btn-confirm-create-onboarding"
             >
-              {createMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {(createMutation.isPending || fullMutation.isPending) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Onboarding
             </Button>
           </DialogFooter>

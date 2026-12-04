@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertTriangle, CheckCircle2, Info, Loader2, ShieldCheck } from "lucide-react";
 import { PrivateDocsButton } from "./private-docs-dialog";
+import { CapturedValues } from "./captured-values";
 
 type Counts = { blocking: number; review: number; info: number };
 type QueueRow = { onboardingId: string; firstName: string; lastName: string; employeeNumber: string | null; status: string; ready: boolean; counts: Counts };
@@ -108,6 +109,7 @@ function ReviewDialog({ row, canApprove, onClose }: { row: QueueRow; canApprove:
               ); })}
             </ul>
             <PrivateDocsButton onboardingId={row.onboardingId} />
+            <CapturedValues onboardingId={row.onboardingId} canResolve={canApprove} />
             {canApprove && data.ready && !data.verified && (
               <div className="space-y-2 border-t pt-3">
                 <div className="flex items-start gap-2"><Checkbox id="c-id" checked={idOk} onCheckedChange={(v) => setIdOk(v === true)} data-testid="check-id-verified" /><Label htmlFor="c-id" className="text-sm font-normal">I checked the government ID: unexpired, and the name matches this contractor.</Label></div>

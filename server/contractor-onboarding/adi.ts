@@ -81,6 +81,20 @@ export async function assessOnboarding(exec: { execute: (q: any) => Promise<any>
     if (norm(contact.name) && norm(contact.name) === norm(`${o.first_name} ${o.last_name}`)) add("emergency_contact_is_self_name", "review", "emergency_contact", "The emergency contact has the contractor's own name.", "Confirm with the contractor, or ask them for a different contact.");
   }
 
+  // Values read from signed documents that disagree with the employee record (0048).
+  const hasCaptures = !!firstRow<any>(await exec.execute(sql`SELECT to_regclass('public.contractor_onboarding_field_captures') IS NOT NULL AS ok`))?.ok;
+  if (hasCaptures) {
+    const conflicts = rowsOf<any>(await exec.execute(sql`
+      SELECT document_kind, field_key FROM contractor_onboarding_field_captures
+       WHERE onboarding_id = ${o.id} AND company_id = ${companyId} AND outcome = 'conflict' ORDER BY field_key`));
+    for (const c of conflicts) {
+      const step = c.document_kind === "w9" ? "w9" : "contractor_agreement";
+      add(`field_conflict_${c.field_key}`, "blocking", step,
+        "A value the contractor entered on a signed document differs from the employee record.",
+        "Compare the two values under “Values from signed documents” and use the document's value or keep the record.");
+    }
+  }
+
   // Human-only review tasks
   if (docs.has("government_id_front") && idStep !== "completed")
     add("review_government_id", "review", "government_id", "Government ID needs a person to check it.", "Open the ID (View ID), confirm it is unexpired and the name matches the contractor, then confirm below.");

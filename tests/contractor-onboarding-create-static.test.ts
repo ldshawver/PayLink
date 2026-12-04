@@ -25,7 +25,7 @@ check("errors never log the request body", !/console\.error\([^)]*req\.body/.tes
 check("service: advisory lock on (company, email) inside the transaction", /db\.transaction[\s\S]*pg_advisory_xact_lock\(hashtext\(/.test(svc));
 check("service: number allocated in the same transaction (employee-numbers allocator)", /allocateEmployeeNumber\(tx/.test(svc) && /from "\.\.\/employee-numbers"/.test(svc));
 check("service: worker created inactive (fail closed)", /'inactive_temporary', false/.test(svc));
-check("service: audit after_json holds only employeeNumber + package", /after_json\)[\s\S]{0,200}JSON\.stringify\(\{ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE \}\)/.test(svc));
+check("service: audit after_json holds only employeeNumber + package (+ the flow name)", /after_json\)[\s\S]{0,200}JSON\.stringify\(\{ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE, \.\.\.\(args\.flow \? \{ flow: args\.flow \} : \{\}\) \}\)/.test(svc));
 check("service sends no email/SMS", !/sendEmail|sendMail|sendGenericNotificationEmail|twilio|sms/i.test(svc));
 const v = normalizeCreateInput({ firstName: " A ", lastName: "B", email: " X@Y.Test ", companyId: "c", employeeNumber: "1" });
 check("normalizer keeps exactly firstName/lastName/email (trimmed, email lower-cased)", v.ok && JSON.stringify(v.value) === JSON.stringify({ firstName: "A", lastName: "B", email: "x@y.test" }));

@@ -301,7 +301,8 @@ async function main() {
     check("audit never holds names, emails, tokens or URLs", ![`ana-${sfx}`, "Ana", "Signer", "tok1x0", "/sign/", standIn.url].some((s) => auditText.includes(s)), auditText.slice(0, 300));
     const srvLog = server!.output();
     check("server log never holds the signer's email, token or signing URL", !!srvLog && ![`ana-${sfx}`, `cy-${sfx}`, "tok1x0", "/sign/tok"].some((s) => srvLog.includes(s)), srvLog.length);
-    check("no request ever left for anything but the stand-in (all captured calls are template/use or envelope)", standIn.calls.every((c) => c.path === "/template/use" || c.path.startsWith("/envelope/")), standIn.calls.map((c) => c.path));
+    check("no request ever left for anything but the stand-in (template/use, template field lookup (GET /template/:id), or envelope)",
+      standIn.calls.every((c) => c.path === "/template/use" || c.path.startsWith("/envelope/") || (c.method === "GET" && /^\/template\/[A-Za-z0-9_-]+$/.test(c.path))), standIn.calls.map((c) => c.path));
     void logFile;
   } finally {
     if (server) await server.stop();

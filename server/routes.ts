@@ -130,6 +130,8 @@ import {
 import { PRIVATE_DOC_MAX_BYTES } from "./private-documents/store";
 import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep } from "./contractor-onboarding/esign-complete";
+import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
+import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
 import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
@@ -3761,6 +3763,76 @@ function hashSigningToken(token: string): string {
     } catch (e) {
       console.error("POST /api/contractor-onboarding failed:", (e as Error)?.message);
       res.status(500).json({ message: "Could not add the contractor. Please try again." });
+    }
+  });
+
+  // Full (new relationship + docs): create in a company the admin administers,
+  // then send the W-9 (requester prefilled) and the countersigned agreement.
+  app.get("/api/contractor-onboarding/companies", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      if (!actingUser) return res.json([]);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await listOnboardingCompanies(actingUser));
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/companies failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load companies" });
+    }
+  });
+
+  app.post("/api/contractor-onboarding/full", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      if (!actingUser) return res.status(403).json({ message: "Sign in with a company administrator account to add contractors." });
+      const parsed = normalizeFullOnboardingInput(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const baseUrl = process.env.APP_BASE_URL
+        ? process.env.APP_BASE_URL
+        : (process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req));
+      const result = await createFullContractorOnboarding({
+        user: actingUser, input: parsed.value,
+        sendInvite: (a) => sendSetupInvite({ ...a, baseUrl }),
+      });
+      if (!result.ok) {
+        if (result.code === "duplicate_email") {
+          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId });
+        }
+        return res.status(result.status).json({ code: result.code, message: result.message });
+      }
+      res.status(201).json(result);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/full failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not create the onboarding. Please try again." });
+    }
+  });
+
+  // Structured values captured from completed documents, and conflict resolution.
+  app.get("/api/contractor-onboarding/:id/captures", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      if (!companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await listFieldCaptures(companyId, String(req.params.id)));
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/:id/captures failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load captured values" });
+    }
+  });
+
+  app.post("/api/contractor-onboarding/captures/:captureId/resolve", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveTenantCompanyId(actingUser);
+      const decision = req.body?.decision;
+      if (!actingUser || !companyId) return res.status(404).json({ message: "Not found." });
+      if (decision !== "accept" && decision !== "reject") return res.status(400).json({ message: "Choose accept or reject." });
+      const result = await resolveFieldCapture({ companyId, captureId: String(req.params.captureId), actorUserId: actingUser.id, decision });
+      if (!result.ok) return res.status(result.status).json({ message: result.message });
+      res.json(result);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/captures/:captureId/resolve failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not save the decision." });
     }
   });
 
