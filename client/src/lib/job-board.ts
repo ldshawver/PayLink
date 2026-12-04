@@ -512,13 +512,23 @@ export interface BidForm {
 }
 export function bidFormFrom(b: JobBid | null | undefined, post: JobPost): BidForm {
   return {
-    coverMessage: b?.coverMessage ?? "", scopeAndDeliverables: b?.scopeAndDeliverables ?? "",
+    // A new proposal starts from the posting's own terms; the contractor edits from there.
+    coverMessage: b?.coverMessage ?? "", scopeAndDeliverables: b?.scopeAndDeliverables ?? postScopeText(post),
     rateType: b?.rateType ?? (post.compensationType === "hourly" ? "hourly" : post.opportunityType === "recurring_work" ? "recurring" : "fixed"),
     proposedAmount: b?.proposedAmount ?? "", hourlyRate: b?.hourlyRate ?? "", estimatedHours: b?.estimatedHours ?? "",
-    proposedSchedule: b?.proposedSchedule ?? "", availability: b?.availability ?? "",
+    proposedSchedule: b?.proposedSchedule ?? postScheduleText(post), availability: b?.availability ?? "",
     estimatedStartDate: b?.estimatedStartDate ?? "", estimatedCompletionDate: b?.estimatedCompletionDate ?? "",
-    recurrenceTerms: b?.recurrenceTerms ?? "", assumptions: b?.assumptions ?? "", exclusions: b?.exclusions ?? "",
+    recurrenceTerms: b?.recurrenceTerms ?? "", assumptions: b?.assumptions ?? (post.paymentTerms ? `Payment terms: ${post.paymentTerms}` : ""), exclusions: b?.exclusions ?? "",
   };
+}
+/** Scope + deliverables text a new proposal starts from (posting's own words). */
+export function postScopeText(post: JobPost): string {
+  return [post.scopeOfWork?.trim(), post.deliverables?.trim() ? `Deliverables:\n${post.deliverables.trim()}` : null].filter(Boolean).join("\n\n");
+}
+/** Schedule text a new proposal starts from. */
+export function postScheduleText(post: JobPost): string {
+  const freq = post.recurrenceFrequency ? FREQUENCY_LABEL[post.recurrenceFrequency] ?? post.recurrenceFrequency : null;
+  return [post.startDate ? `Start ${post.startDate}` : null, post.endDate ? `End ${post.endDate}` : null, freq].filter(Boolean).join(" · ");
 }
 export function bidPayload(f: BidForm): Record<string, unknown> {
   const hourly = f.rateType === "hourly";

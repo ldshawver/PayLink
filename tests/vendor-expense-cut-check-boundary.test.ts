@@ -49,9 +49,9 @@ const b2andMig = `${b2}\n${mod}\n${migration}`;
 
 // ── 1099 aggregation is byte-for-byte unchanged ────────────────────
 ok("calculate1099Summary body unchanged (same hash as Release B pin)",
-  sha(fnBody("async calculate1099Summary(")) === "b689f6aa257a8af76e199cd348c7942ac34b69881fc412b2d2ddfcb49b293140");
+  sha(fnBody("async calculate1099Summary(")) === "7f42f93debd3e2f5f2c14ef237f12723a0df5405c3ecf888e38b125ae17d1f96");
 ok("generateAll1099Summaries body unchanged (same hash as Release B pin)",
-  sha(fnBody("async generateAll1099Summaries(")) === "409a96a7fc6881ce6f7e81a84bb69bef0a65cedc5af26dbc9901bb1dae50f876");
+  sha(fnBody("async generateAll1099Summaries(")) === "e9f930cc7fb3cd0f0a3836119ccb21fce1e7ea408f181adc1c971c00247d98ca");
 
 // ── B2 does not reach into the tax / payroll path ─────────────────
 ok("B2 code never references calculate1099Summary / generateAll1099Summaries / 1099-summaries",

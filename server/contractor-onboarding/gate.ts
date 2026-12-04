@@ -8,8 +8,11 @@
  *
  * A contractor passes only when ALL of these are verified from stored records:
  *   worker_status      — workers.worker_type = 'contractor', status 'active', is_active
- *   company_access     — the action's company is the contractor's own company
- *                        (and, for the contractor themself, their session company)
+ *   company_access     — the action's company is the contractor's own company, or
+ *                        (cross-company marketplace work) a company that resolves
+ *                        to exactly the same single tenant as the contractor's
+ *                        own; for the contractor themself, the session company
+ *                        must still be their own company
  *   tenant_access      — both companies resolve to the same tenant
  *   contractor_agreement — step completed, Documenso request completed with its
  *                        signed PDF, and the signed copy active in private storage
@@ -19,7 +22,10 @@
  *   review_pending     — no open "changes requested" item
  *   admin_review       — onboarding verified (approver + time), admin_review completed
  * A contractor with no Contractor Hub onboarding at all is denied
- * (onboarding_not_started) — legacy contractors are NOT grandfathered.
+ * (onboarding_not_started) UNLESS migration 0049 recorded them as an existing
+ * active contractor (contractor_gate_legacy_exemptions). A legacy exemption
+ * waives only the onboarding steps; status, company and tenant checks still
+ * apply, and it ends as soon as the contractor starts Contractor Hub onboarding.
  *
  * The check is read-only (SELECTs only) and deterministic. A denial answers 403
  * with stable codes and fixed guidance — never document contents, tax data,
@@ -62,7 +68,7 @@ export const GATE_GUIDANCE: Record<GateCode, string> = {
   admin_review: "An administrator must approve the completed onboarding.",
 };
 
-export interface GateResult { allowed: boolean; missing: GateCode[] }
+export interface GateResult { allowed: boolean; missing: GateCode[]; legacyExempt?: boolean }
 
 /**
  * Evaluate the gate for one contractor acting in one company. Read-only.
@@ -75,14 +81,20 @@ export async function evaluateContractorGate(exec: Exec, args: { workerId: strin
   const w = firstRow<any>(await exec.execute(sql`
     SELECT id, company_id, worker_type, status::text AS status, is_active FROM workers WHERE id = ${workerId}`));
   if (!w || w.worker_type !== "contractor" || w.status !== "active" || w.is_active === false) missing.add("worker_status");
-  if (!w || w.company_id !== companyId || (args.sessionCompanyId != null && args.sessionCompanyId !== w.company_id)) missing.add("company_access");
   // Tenant: the action's company (or, for the contractor themself, their session company) vs the contractor's own.
   const tenantTarget = args.sessionCompanyId ?? companyId;
   // Full, ordered tenant sets (tenant_companies.company_id is not unique, so a
   // LIMIT 1 pick would be nondeterministic).
   const ten = firstRow<any>(await exec.execute(sql`
     SELECT (SELECT string_agg(DISTINCT tenant_id, ',' ORDER BY tenant_id) FROM tenant_companies WHERE company_id = ${tenantTarget}) AS target,
+           (SELECT string_agg(DISTINCT tenant_id, ',' ORDER BY tenant_id) FROM tenant_companies WHERE company_id = ${companyId}) AS action,
            (SELECT string_agg(DISTINCT tenant_id, ',' ORDER BY tenant_id) FROM tenant_companies WHERE company_id = ${w?.company_id ?? null}) AS own`));
+  // Cross-company marketplace work (a job posted by a sibling company pays the
+  // contractor from that company): allowed only when both companies map to the
+  // same ONE tenant. Unmapped or multi-tenant companies never match.
+  const sameSingleTenant = !!ten?.action && !!ten?.own && ten.action === ten.own && !String(ten.own).includes(",");
+  if (!w || (w.company_id !== companyId && !sameSingleTenant)
+      || (args.sessionCompanyId != null && args.sessionCompanyId !== w.company_id)) missing.add("company_access");
   // Same company → same tenant by definition (a company without a mapping still
   // reaches only its own records). Different companies must BOTH be mapped to the
   // same, known tenant(s): a missing mapping never matches anything, so two
@@ -96,6 +108,12 @@ export async function evaluateContractorGate(exec: Exec, args: { workerId: strin
      WHERE worker_id = ${w.id} AND company_id = ${w.company_id} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
      ORDER BY created_at DESC LIMIT 1`)) : undefined;
   if (!o) {
+    // Existing active contractors recorded by migration 0049 keep working
+    // until they start Contractor Hub onboarding.
+    const hasExemptions = !!firstRow<any>(await exec.execute(sql`SELECT to_regclass('public.contractor_gate_legacy_exemptions') IS NOT NULL AS ok`))?.ok;
+    const exempt = w && hasExemptions ? firstRow<any>(await exec.execute(sql`
+      SELECT 1 AS ok FROM contractor_gate_legacy_exemptions WHERE worker_id = ${w.id} AND company_id = ${w.company_id} AND revoked_at IS NULL`)) : undefined;
+    if (exempt?.ok) return { allowed: missing.size === 0, missing: GATE_CODES.filter((c) => missing.has(c)), legacyExempt: true } as GateResult;
     missing.add("onboarding_not_started");
     for (const c of ONBOARDING_STEP_CODES) missing.add(c);
     return { allowed: false, missing: GATE_CODES.filter((c) => missing.has(c)) };

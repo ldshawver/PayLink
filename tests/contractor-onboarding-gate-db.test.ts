@@ -257,11 +257,19 @@ async function main() {
     let gateDenials = 0;
     const auditBefore = (await pool.query(`SELECT count(*)::int n FROM authorization_audit_log WHERE change_type='contractor_gate_denied' AND company_id = ANY($1)`, [companyIds])).rows[0].n;
     const fp0 = await fingerprint(co.A, [W, c2.workerId, legacyW]);
+    let skippedSameTenant = 0;
     console.log("\n— every unmet requirement blocks every gated action —");
     for (const [label, code, breakSql, restoreSql] of BREAKS) {
       await pool.query(breakSql);
       const bad: string[] = [];
+      // Cross-company workflow (2026-12-04): a company in the contractor's OWN
+      // tenant may act on records with that contractor, so a same-tenant move
+      // blocks only the contractor's own session actions (session company ≠
+      // worker company). Administrator actions are not fired here: they would
+      // legitimately proceed (see tests/cross-company-contractor-workflow-db.test.ts).
+      const selfOnly = code === "company_access";
       for (const a of ACTIONS) {
+        if (selfOnly && a.who !== "con") { skippedSameTenant++; continue; }
         const x = await fire(a);
         // An administrator naming a contractor who now sits in a company they cannot access gets the
         // non-revealing 404 (no gate details for a foreign contractor) — blocked, never processed.
@@ -274,7 +282,7 @@ async function main() {
         if (!ok) bad.push(`${a.name}:${x.status}:${x.text.slice(0, 80)}`);
       }
       await pool.query(restoreSql);
-      check(`${label} → all ${ACTIONS.length} actions 403 ${code}`, bad.length === 0, bad);
+      check(selfOnly ? `${label} → every contractor-session action 403 ${code}` : `${label} → all ${ACTIONS.length} actions 403 ${code}`, bad.length === 0, bad);
     }
     console.log("\n— replayed completion markers do not unlock —");
     await pool.query(BREAKS[4][2]);
@@ -294,7 +302,7 @@ async function main() {
     const fp1 = await fingerprint(co.A, [W, c2.workerId, legacyW]);
     check(`denials left no residue (bids, proposals, contracts, invoices, payments, events, attachments, any company table)`, diffFp(fp0, fp1).length === 0, diffFp(fp0, fp1));
     const auditRows = (await pool.query(`SELECT actor_user_id, target_resource, after_value FROM authorization_audit_log WHERE change_type='contractor_gate_denied' AND company_id = ANY($1)`, [companyIds])).rows;
-    check("every gate denial is audited (one row each)", auditRows.length - auditBefore === gateDenials && gateDenials >= BREAKS.length * ACTIONS.length - 4, [auditRows.length - auditBefore, gateDenials]);
+    check("every gate denial is audited (one row each)", auditRows.length - auditBefore === gateDenials && gateDenials >= BREAKS.length * ACTIONS.length - 4 - skippedSameTenant, [auditRows.length - auditBefore, gateDenials]);
     const badAudit = auditRows.filter((x: any) => { const v = JSON.parse(x.after_value); return !(Object.keys(v).sort().join(",") === "action,actor,missing" && Array.isArray(v.missing) && v.missing.every((m: string) => /^[a-z0-9_]+$/.test(m)) && /^worker:[0-9a-f-]{36}$/.test(x.target_resource)); });
     check("audit rows hold only action, actor kind, step codes and the worker id", badAudit.length === 0, badAudit[0]);
 
@@ -445,7 +453,9 @@ async function main() {
     g = await ev(wU1, co.U1, co.U2);
     check("unmapped contractor whose session company is another unmapped company → company_access + tenant_access", denies(g, "company_access", "tenant_access"), g);
     g = await ev(c1.workerId, co.A2);
-    check("different companies sharing a tenant → company_access (tenant matches, ownership still enforced)", denies(g, "company_access") && !g.missing.includes("tenant_access"), g);
+    check("different companies sharing ONE tenant → allowed (cross-company marketplace work)", g.allowed && g.missing.length === 0, g);
+    g = await ev(c1.workerId, co.A2, co.A2);
+    check("…but the contractor's own session in the other company → company_access", denies(g, "company_access"), g);
     g = await ev(c1.workerId, co.B);
     check("different tenants → company_access + tenant_access", denies(g, "company_access", "tenant_access"), g);
     g = await ev(c1.workerId, co.U1);
