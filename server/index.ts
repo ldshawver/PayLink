@@ -4343,11 +4343,16 @@ Thank you,
     console.log("Seed skipped or failed:", (e as Error).message);
   }
 
-  try {
-    const { seedCompanyLogos } = await import("./seedCompanyLogos");
-    await seedCompanyLogos();
-  } catch (e) {
-    console.log("Company logo seed skipped or failed:", (e as Error).message);
+  // Opt-in only. The seed matches companies by NAME across every tenant, so on
+  // a multi-tenant database it could brand another customer's company with
+  // these bundled logos, and it re-applied a logo an admin had removed.
+  if (process.env.SEED_COMPANY_LOGOS === "true") {
+    try {
+      const { seedCompanyLogos } = await import("./seedCompanyLogos");
+      await seedCompanyLogos();
+    } catch (e) {
+      console.log("Company logo seed skipped or failed:", (e as Error).message);
+    }
   }
 
   try {
