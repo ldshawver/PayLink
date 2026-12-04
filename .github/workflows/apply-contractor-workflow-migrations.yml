@@ -10,13 +10,19 @@
 # Run apply only after the owner approves; run deploy-production with the same tag
 # right after (the app tolerates the new columns, and the new code tolerates their
 # absence, so either order is safe — migrate first is the recommended order).
-name: Apply Contractor Workflow Migrations (Production)
+name: Apply Contractor Workflow Migrations
 
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: "staging (paylink-staging, .env.staging) or production"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
       release_tag:
-        description: "Release tag that contains migrations 0041-0050 (e.g. v2.3.0)"
+        description: "Release tag with migrations 0041-0050 (e.g. v2.3.0). Staging also accepts: main"
         required: true
         type: string
       mode:
@@ -43,9 +49,10 @@ jobs:
     steps:
       - name: Validate inputs
         run: |
+          if [ "${{ inputs.target }}" = "staging" ] && [ "${{ inputs.release_tag }}" = "main" ]; then exit 0; fi
           echo "${{ inputs.release_tag }}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
-      - name: Preflight / apply on the production VPS
+      - name: Preflight / apply on the VPS (${{ inputs.target }})
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.APP_VPS_HOST }}
@@ -57,8 +64,13 @@ jobs:
           script_stop: true
           script: |
             set -Eeuo pipefail
-            APP_PATH="/home/paylinkssh/paylink-app/PayLink"
-            ENV_FILE="/etc/paylink/.env"
+            TARGET="${{ inputs.target }}"
+            if [ "$TARGET" = "production" ]; then
+              APP_PATH="/home/paylinkssh/paylink-app/PayLink"; ENV_FILE="/etc/paylink/.env"
+            else
+              APP_PATH="/home/paylinkssh/paylink-staging/PayLink"; ENV_FILE="/etc/paylink/.env.staging"
+            fi
+            echo "target=$TARGET"
             RELEASE_TAG="${{ inputs.release_tag }}"
             MODE="${{ inputs.mode }}"
             APPLY_0050="${{ inputs.apply_0050 }}"
@@ -67,8 +79,14 @@ jobs:
             test -f "$ENV_FILE"
             cd "$APP_PATH"
             git fetch origin --tags
-            git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null
-            echo "release tag $RELEASE_TAG -> $(git rev-parse "$RELEASE_TAG^{commit}")"
+            if [ "$RELEASE_TAG" = "main" ]; then
+              test "$TARGET" = "staging"
+              git fetch origin main
+              RELEASE_TAG="$(git rev-parse origin/main)"
+            else
+              git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null
+            fi
+            echo "migrations from $RELEASE_TAG -> $(git rev-parse "$RELEASE_TAG^{commit}")"
             # Migrations shipped before 0049 must be byte-identical to main's history.
             test -z "$(git diff --diff-filter=MDRT --name-only v2.2.27 "$RELEASE_TAG" -- migrations/ | grep -v -E '^migrations/(0049|0050)_' || true)"
 

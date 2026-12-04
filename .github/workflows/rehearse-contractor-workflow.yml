@@ -1,0 +1,101 @@
+# Release rehearsal for the cross-company contractor workflow. READ-ONLY toward
+# the source database: takes a SCHEMA-ONLY dump (no customer rows) plus the
+# migration ledger rows, restores them into a THROWAWAY PostgreSQL cluster in a
+# private temp dir on the VPS (unix socket only), applies 0041–0050 exactly as
+# apply-contractor-workflow-migrations.yml does, then runs the synthetic
+# end-to-end DB tests against it. The cluster and checkout are deleted at the end.
+# Proves migration lineage on the real schema of the chosen environment.
+name: Rehearse Contractor Workflow Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to test (release tag, or main)"
+        required: true
+        default: main
+        type: string
+      source:
+        description: "Schema to clone (schema only, no data)"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+
+concurrency:
+  group: rehearse-contractor-workflow
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    name: Rehearse on a throwaway clone of ${{ inputs.source }} schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Validate inputs
+        run: echo "${{ inputs.ref }}" | grep -Eq '^(main|v[0-9]+\.[0-9]+\.[0-9]+)$'
+
+      - name: Rehearse on the VPS
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.APP_VPS_HOST }}
+          username: ${{ secrets.APP_VPS_USER }}
+          key: ${{ secrets.APP_VPS_SSH_KEY }}
+          port: ${{ secrets.APP_VPS_PORT }}
+          timeout: 30s
+          command_timeout: 40m
+          script_stop: true
+          script: |
+            set -Eeuo pipefail
+            umask 077
+            REF="${{ inputs.ref }}"
+            if [ "${{ inputs.source }}" = "production" ]; then
+              APP_PATH="/home/paylinkssh/paylink-app/PayLink"; ENV_FILE="/etc/paylink/.env"
+            else
+              APP_PATH="/home/paylinkssh/paylink-staging/PayLink"; ENV_FILE="/etc/paylink/.env.staging"
+            fi
+            test "$(id -u)" != "0"
+            PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
+            test -x "$PGBIN/initdb"
+            WORK="$(mktemp -d)"
+            cleanup() { "$PGBIN/pg_ctl" -D "$WORK/pg" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+            trap cleanup EXIT
+
+            # Code under test (an archive of the ref; the app checkout is not modified).
+            git -C "$APP_PATH" fetch origin --tags
+            if [ "$REF" = "main" ]; then git -C "$APP_PATH" fetch origin main; COMMIT="$(git -C "$APP_PATH" rev-parse origin/main)"; else COMMIT="$(git -C "$APP_PATH" rev-parse "$REF^{commit}")"; fi
+            echo "testing $REF -> $COMMIT"
+            mkdir -p "$WORK/repo"
+            git -C "$APP_PATH" archive "$COMMIT" | tar -x -C "$WORK/repo"
+            cd "$WORK/repo"
+            command -v pnpm >/dev/null 2>&1 || npm install -g pnpm@10.33.0
+            pnpm install --frozen-lockfile=false --reporter=silent
+
+            # Throwaway cluster.
+            "$PGBIN/initdb" -D "$WORK/pg" -U rehearsal --auth=trust >/dev/null
+            mkdir -p "$WORK/sock"
+            "$PGBIN/pg_ctl" -D "$WORK/pg" -o "-c listen_addresses='' -k $WORK/sock -p 55499" -l "$WORK/pg.log" -w start >/dev/null
+            T() { "$PGBIN/psql" -h "$WORK/sock" -p 55499 -U rehearsal -X -q -v ON_ERROR_STOP=1 "$@"; }
+            T -d postgres -c "CREATE DATABASE xco_rehearsal"
+
+            # Schema only + the migration ledger (no customer data leaves the source).
+            SRC_URL="$(set -a; . "$ENV_FILE"; printf %s "$DATABASE_URL")"
+            pg_dump "$SRC_URL" --schema-only --no-owner --no-privileges | T -d xco_rehearsal >/dev/null
+            pg_dump "$SRC_URL" --data-only --table=paylink_migrations.applied --no-owner | T -d xco_rehearsal >/dev/null
+            echo "source ledger: $(T -d xco_rehearsal -At -c "SELECT string_agg(version, ',' ORDER BY version) FROM paylink_migrations.applied")"
+
+            # Same order as apply-contractor-workflow-migrations.yml.
+            HAS() { [ "$(T -d xco_rehearsal -At -c "SELECT count(*) FROM paylink_migrations.applied WHERE version = '$1'")" = "1" ]; }
+            for v in 0037 0038 0039 0040; do HAS "$v" || { echo "ERROR: $v missing from the source ledger" >&2; exit 1; }; done
+            apply() { f="$(ls migrations/$1_*.sql)"; echo "applying $f"; T -d xco_rehearsal -f "$f" >/dev/null; }
+            for v in 0041 0042 0043 0044 0045; do HAS "$v" || apply "$v"; done
+            apply 0046; apply 0047
+            for v in 0048 0049; do HAS "$v" || apply "$v"; done
+            echo "re-applying 0049 (idempotency)"; T -d xco_rehearsal -f migrations/0049_cross_company_contractor_workflow.sql >/dev/null
+            echo "ledger after: $(T -d xco_rehearsal -At -c "SELECT string_agg(version, ',' ORDER BY version) FROM paylink_migrations.applied")"
+
+            export TEST_DATABASE_URL="postgresql://rehearsal@localhost:55499/xco_rehearsal?host=$WORK/sock"
+            unset DATABASE_URL
+            pnpm exec tsx tests/cross-company-contractor-workflow-db.test.ts
+            pnpm exec tsx tests/contractor-job-board-db.test.ts
+            echo "rehearsal passed for $COMMIT on a ${{ inputs.source }} schema clone"
