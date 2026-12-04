@@ -13348,12 +13348,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const key = String(m ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     return PAYMENT_METHOD_LABELS[key] || String(m ?? "Payment").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   };
-  async function companyAddressLines(companyId: string | null | undefined): Promise<{ name: string; lines: string[] }> {
-    if (!companyId) return { name: "", lines: [] };
-    const co = epRow(await db.execute(sql`SELECT name, address, city, state, zip FROM companies WHERE id = ${companyId} LIMIT 1`));
-    if (!co) return { name: "", lines: [] };
+  async function companyAddressLines(companyId: string | null | undefined): Promise<{ name: string; lines: string[]; logo: PaymentDocInput["companyLogo"] }> {
+    if (!companyId) return { name: "", lines: [], logo: null };
+    const co = epRow(await db.execute(sql`SELECT name, address, city, state, zip, logo_url, icon_url FROM companies WHERE id = ${companyId} LIMIT 1`));
+    if (!co) return { name: "", lines: [], logo: null };
     const cityStateZip = [[co.city, co.state].filter(Boolean).join(", "), co.zip].filter(Boolean).join(" ");
-    return { name: String(co.name ?? ""), lines: [co.address, cityStateZip].filter(Boolean).map(String) };
+    // Payer company's own logo (logo, else icon). Missing/unreadable → text-only header.
+    const logo = await readLocalCompanyImage(resolvedUploadDir, co.logo_url || co.icon_url);
+    return { name: String(co.name ?? ""), lines: [co.address, cityStateZip].filter(Boolean).map(String), logo };
   }
   function parsePaymentDocLineItems(raw: unknown): PaymentDocInput["reference"]["lineItems"] {
     let arr: any[] = [];
@@ -13563,6 +13565,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const input: PaymentDocInput = {
         copy, payeeKind: "vendor", style,
         company: { name: co.name || "Company", addressLines: co.lines },
+        companyLogo: co.logo,
         payee: { name: payeeName, addressLines: [exp?.payee_address, exp?.payee_city_state_zip].filter(Boolean).map(String) },
         reference: {
           documentNumberLabel: `Payment on Expense ${String(exp?.check_number || pay.expense_id).slice(0, 12)}`,
@@ -17101,6 +17104,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const input: PaymentDocInput = {
         copy, payeeKind: "contractor", style,
         company: { name: co.name || "Company", addressLines: co.lines },
+        companyLogo: co.logo,
         payee: { name: workerName || "Contractor", addressLines: [worker?.address, workerCsz].filter(Boolean).map(String) },
         reference: {
           documentNumberLabel: `Payment on Invoice #${inv?.invoice_number || String(pay.invoice_id).slice(0, 8)}`,

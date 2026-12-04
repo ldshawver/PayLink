@@ -102,6 +102,7 @@ export function TimesheetReport({ entries, workers, company, dateFrom, dateTo }:
           name: company.name, legalName: company.legalName,
           address: company.address, city: company.city, state: company.state, zip: company.zip,
           phone: company.phone,
+          logoUrl: company.logoUrl, iconUrl: company.iconUrl,
         } : undefined}
         metadata={[
           { label: "Date Range", value: period },

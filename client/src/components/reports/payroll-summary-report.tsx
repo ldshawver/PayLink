@@ -124,6 +124,7 @@ export function PayrollSummaryReport({ run, items, company, workers }: PayrollSu
           zip: company.zip,
           phone: company.phone,
           ein: company.ein,
+          logoUrl: company.logoUrl, iconUrl: company.iconUrl,
         } : undefined}
         metadata={[
           { label: "Pay Period", value: period },
