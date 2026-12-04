@@ -129,6 +129,15 @@ ok("worker view never renders another candidate's name", !workerUi.includes("con
 ok("worker view never calls events/invitations endpoints", !workerUi.includes("/events") && !workerUi.includes("/invitations"));
 ok("feature-off 503 has a friendly state", ui.includes("status === 503") && ui.includes("The job board isn't enabled yet"));
 
+// ── Same-tenant postings from other companies are listed view-only ──────────
+{
+  const worker = between("function WorkerJobBoard(", "function MyBidList(");
+  ok("worker list keeps other-company postings the server returns", worker.includes("isOtherCompany(p) && !p.myBidId && !p.myApplicationId"));
+  ok("other-company postings get no proposal button", worker.includes("showCta={p.acceptingSubmissions &&"));
+  ok("other-company postings are labelled view only", worker.includes("text-job-other-company-") && worker.includes("· view only"));
+  ok("server never accepts submissions on other-company postings", service.includes("acceptingSubmissions: open && p.company_id === who.companyId"));
+}
+
 // ── Pure logic lives outside React so tests can import it ───────────────────
 ok("lib/job-board.ts has no React import", !/from "react"/.test(lib));
 ok("lib documents the server mirror", lib.includes("mirror the server rules"));

@@ -2156,7 +2156,11 @@ function WorkerJobBoard({ user, initialJobId, onNavigate }: { user: any; initial
   const apps = myApps.data ?? [];
   const activeBidCount = bids.filter((b) => ACTIVE_BID_STATUSES.includes(b.status)).length;
   const activeAppCount = apps.filter((a) => ACTIVE_APPLICATION_STATUSES.includes(a.status)).length;
-  const openPosts = applyJobFilters((available.data ?? []).filter((p) => p.acceptingSubmissions), filters);
+  // Own-company postings that take submissions, plus open same-tenant postings from other
+  // companies (the server returns those with acceptingSubmissions=false: view-only).
+  const ownCompanyId = user?.worker?.companyId ?? user?.companyId ?? null;
+  const isOtherCompany = (p: JobPost) => !!ownCompanyId && !!p.companyId && p.companyId !== ownCompanyId;
+  const openPosts = applyJobFilters((available.data ?? []).filter((p) => p.acceptingSubmissions || (isOtherCompany(p) && !p.myBidId && !p.myApplicationId)), filters);
   const error = available.error ?? (canPropose ? mine.error : null) ?? myApps.error;
 
   return (
@@ -2175,8 +2179,9 @@ function WorkerJobBoard({ user, initialJobId, onNavigate }: { user: any; initial
             {available.isLoading ? <Skeleton className="h-24 w-full" /> : openPosts.length === 0 ? (
               <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No open opportunities right now. You'll get a notification when something new is posted for you.</CardContent></Card>
             ) : openPosts.map((p) => (
-              <PostCard key={p.id} post={p} onOpen={() => setOpenId(p.id)} showCta={!p.myBidStatus && !p.myApplicationStatus} footer={
-                p.myBidStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your proposal: <BidStatusBadge status={p.myBidStatus} /></div>
+              <PostCard key={p.id} post={p} onOpen={() => setOpenId(p.id)} showCta={p.acceptingSubmissions && !p.myBidStatus && !p.myApplicationStatus} footer={
+                !p.acceptingSubmissions && isOtherCompany(p) ? <div className="pt-1 border-t text-xs text-muted-foreground" data-testid={`text-job-other-company-${p.id}`}>Posted by {p.companyName ?? "another company"} · view only</div>
+                  : p.myBidStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your proposal: <BidStatusBadge status={p.myBidStatus} /></div>
                   : p.myApplicationStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your application: <ApplicationStatusBadge status={p.myApplicationStatus} /></div>
                   : p.invited ? <div className="pt-1 border-t text-xs text-primary">You were invited to send a proposal</div> : null
               } />
