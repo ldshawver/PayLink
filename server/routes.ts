@@ -176,6 +176,11 @@ import {
   validateAccessRequestInput,
 } from "./job-board/public-access";
 import { fetchRemoteImageBytesSafe } from "./remote-image-fetch";
+import {
+  COMPANY_BRANDING_KINDS, COMPANY_BRANDING_MAX_BYTES, BRANDING_FORMAT_MESSAGE, type CompanyBrandingKind,
+  fitImageInBox, isAllowedCompanyBrandingValue, isSafeCompanyIdSegment, parseBrandingKind,
+  readLocalCompanyImage, sniffBrandingImageType, storeCompanyBrandingImage,
+} from "./company-branding";
 
 // This module is ESM ("type": "module" in package.json) and has no native
 // __dirname/__filename. The compiled production/staging bundle (dist/index.cjs)
@@ -3147,6 +3152,10 @@ function hashSigningToken(token: string): string {
       if (data.legalEntityId === "") data.legalEntityId = null;
       if (data.nextCheckNumber !== undefined) data.nextCheckNumber = parseInt(data.nextCheckNumber) || null;
       if (data.timezoneConfirmed !== undefined) data.timezoneConfirmed = data.timezoneConfirmed === true || data.timezoneConfirmed === "true";
+      // A new company has no branding folder yet; logos are uploaded after create.
+      for (const field of ["logoUrl", "iconUrl"] as const) {
+        if (!isAllowedCompanyBrandingValue(data[field], "", null) || data[field] === "") delete data[field];
+      }
       const company = await storage.createCompany(data);
       try {
         const seedData = getDefaultRetentionPolicySeedData(company.id);
@@ -3193,6 +3202,15 @@ function hashSigningToken(token: string): string {
         data = filtered.data!;
       }
 
+      // Logo/icon values are read from disk by the PDF renderers: only this
+      // company's own branding files (or its already-stored value) may be set.
+      for (const field of ["logoUrl", "iconUrl"] as const) {
+        if (data[field] === undefined) continue;
+        if (!isAllowedCompanyBrandingValue(data[field], existing.id, (existing as any)[field])) {
+          return res.status(400).json({ message: "Upload the logo with the Company Logo / Company Icon picker.", fields: [field] });
+        }
+        if (data[field] === "") data[field] = null;
+      }
       if (data.enterpriseId === "") data.enterpriseId = null;
       if (data.legalEntityId === "") data.legalEntityId = null;
       if (data.nextCheckNumber !== undefined) data.nextCheckNumber = parseInt(data.nextCheckNumber) || null;
@@ -3226,6 +3244,85 @@ function hashSigningToken(token: string): string {
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Failed to update company" });
+    }
+  });
+
+  // ── Company logo / icon (per-company storage, written atomically) ────────
+  // Replaces the two-step "POST /api/upload then PATCH" flow, which left the
+  // file unreferenced (GET /uploads → 404, broken preview) until the PATCH
+  // landed, and 500'd on HEIC / oversize images with no usable message.
+  const companyBrandingUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: COMPANY_BRANDING_MAX_BYTES, files: 1, fields: 0 } });
+  // Loads the STORED company; each route then authorizes with canAccessCompany.
+  const loadBrandingTarget = async (req: any, res: any): Promise<{ company: any; actor: any; kind: CompanyBrandingKind } | null> => {
+    const kind = parseBrandingKind(req.params.kind);
+    if (!kind) { res.status(404).json({ message: "Not found" }); return null; }
+    const actor = await storage.getUser(req.session.userId!);
+    if (!actor) { res.status(401).json({ message: "Not authenticated" }); return null; }
+    const company = isSafeCompanyIdSegment(req.params.id) ? await storage.getCompany(req.params.id) : undefined;
+    if (!company) { res.status(404).json({ message: "Company not found" }); return null; }
+    return { company, actor, kind };
+  };
+
+  app.post("/api/companies/:id/branding/:kind", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites, (req: any, res: any, next: any) => {
+    companyBrandingUpload.single("file")(req, res, (err: any) => {
+      if (!err) return next();
+      if (err?.code === "LIMIT_FILE_SIZE") return res.status(413).json({ message: BRANDING_FORMAT_MESSAGE });
+      return res.status(400).json({ message: BRANDING_FORMAT_MESSAGE });
+    });
+  }, async (req: any, res: any) => {
+    try {
+      const target = await loadBrandingTarget(req, res);
+      if (!target) return;
+      // Same answer for "missing" and "another tenant's company".
+      if (!(await canAccessCompany(target.actor, target.company.id))) return res.status(404).json({ message: "Company not found" });
+      if (!req.file?.buffer?.length) return res.status(400).json({ message: "Choose an image to upload." });
+      if (!sniffBrandingImageType(req.file.buffer)) return res.status(400).json({ message: BRANDING_FORMAT_MESSAGE });
+      const field = COMPANY_BRANDING_KINDS[target.kind];
+      const before = (target.company as any)[field] ?? null;
+      const stored = await storeCompanyBrandingImage(resolvedUploadDir, target.company.id, target.kind, req.file.buffer);
+      let updated;
+      try {
+        updated = await storage.updateCompany(target.company.id, { [field]: stored.url } as any);
+      } catch (e) {
+        await fs.promises.unlink(stored.absPath).catch(() => {});
+        throw e;
+      }
+      await writeAuditLog({
+        actorUserId: target.actor.id,
+        targetResource: `company:${target.company.id}`,
+        changeType: `company_${target.kind}_updated`,
+        beforeValue: before,
+        afterValue: stored.url,
+        companyId: target.company.id,
+      });
+      res.json({ url: stored.url, company: updated });
+    } catch (e: any) {
+      console.error("[company-branding] upload failed:", e?.name || "Error");
+      res.status(500).json({ message: "Could not save the image. Please try again." });
+    }
+  });
+
+  app.delete("/api/companies/:id/branding/:kind", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites, async (req: any, res: any) => {
+    try {
+      const target = await loadBrandingTarget(req, res);
+      if (!target) return;
+      // Same answer for "missing" and "another tenant's company".
+      if (!(await canAccessCompany(target.actor, target.company.id))) return res.status(404).json({ message: "Company not found" });
+      const field = COMPANY_BRANDING_KINDS[target.kind];
+      const before = (target.company as any)[field] ?? null;
+      // The file stays on disk: printed checks and audit history may reference it.
+      const updated = await storage.updateCompany(target.company.id, { [field]: null } as any);
+      await writeAuditLog({
+        actorUserId: target.actor.id,
+        targetResource: `company:${target.company.id}`,
+        changeType: `company_${target.kind}_removed`,
+        beforeValue: before,
+        afterValue: null,
+        companyId: target.company.id,
+      });
+      res.json({ company: updated });
+    } catch {
+      res.status(500).json({ message: "Could not remove the image. Please try again." });
     }
   });
 
@@ -25909,7 +26006,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     if (coLogoUrl && !isCalibration) {
       const logoImg = await embedUploadOrRemoteImage(coLogoUrl);
       if (logoImg) {
-        page.drawImage(logoImg, { x: logoX, y: logoBot, width: logoW, height: logoH });
+        // Fit inside the 0.35in box without stretching a non-square logo.
+        page.drawImage(logoImg, fitImageInBox(logoImg.width, logoImg.height, { x: logoX, y: logoBot, width: logoW, height: logoH }));
         logoEmbedded = true;
       }
     }
@@ -26682,7 +26780,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   // Typed interfaces for raw SQL rows returned by check PDF endpoints.
   interface CheckRunRow { company_id: string; pay_date: string; period_start: string; period_end: string; funding_account_id: string | null; status: string | null; }
-  interface CheckCompanyRow { name: string; address: string; city: string; state: string; zip: string; phone: string; ein: string; }
+  interface CheckCompanyRow { name: string; address: string; city: string; state: string; zip: string; phone: string; ein: string; logo_url?: string | null; }
   interface CheckWorkerRow { id: string; first_name: string; last_name: string; address: string; address_2: string; city: string; state: string; zip: string; ssn: string; compensation_type: string; worker_type?: string; worker_group?: string; }
   interface CheckRsRow { id: string; company_id: string; routing_number: string; account_number: string; calibration_config: unknown; institution: string | null; }
   interface CheckTplRow { layout_config: unknown; }
@@ -26834,7 +26932,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         item: printableItemRow,
         worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
         run: runRow ? { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end } : null,
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein } : null,
+        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null,
         remittanceSource: rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null,
         isCalibration,
         isVoid,
@@ -27100,7 +27198,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       }
 
       const runNorm = { payDate: run.pay_date, periodStart: run.period_start, periodEnd: run.period_end };
-      const coNorm  = company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein } : null;
+      const coNorm  = company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null;
       const remSrc  = rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null;
 
       const { PDFDocument } = await import("pdf-lib");
@@ -27330,7 +27428,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         item: itemRow,
         worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
         run: runRow ? { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end } : null,
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein } : null,
+        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null,
         remittanceSource: { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" },
         isCalibration: false,
         isVoid: false,
@@ -27844,13 +27942,24 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         ...(tradeTotal === undefined ? [] : [`Trade credit: ${money(tradeTotal)}`]),
         cashPortion === undefined ? `Net amount: ${money(itemRow.netPay)}` : `Cash portion: ${money(cashPortion)}`,
       ];
+      // Company logo, top-right, from this run's company only. Missing or
+      // unreadable logo → the statement renders exactly as before.
+      let logoDrawn = false;
+      const logoSrc = await readLocalCompanyImage(resolvedUploadDir, company?.logoUrl || company?.iconUrl);
+      if (logoSrc) {
+        try {
+          const img = logoSrc.type === "png" ? await pdf.embedPng(logoSrc.bytes) : await pdf.embedJpg(logoSrc.bytes);
+          page.drawImage(img, fitImageInBox(img.width, img.height, { x: 486, y: 700, width: 72, height: 56 }));
+          logoDrawn = true;
+        } catch { /* corrupt image: text-only statement */ }
+      }
       lines.forEach((line, index) => {
         // Standard PDF fonts have limited Unicode coverage. Substitute only unsupported glyphs.
         const font = index === 0 ? bold : normal;
         const safe = Array.from(line).map(char => {
           try { font.encodeText(char); return char; } catch { return "?"; }
         }).join("");
-        page.drawText(safe, { x: 54, y: 730 - index * 25, size: index === 0 ? 20 : 12, font, maxWidth: 504 });
+        page.drawText(safe, { x: 54, y: 730 - index * 25, size: index === 0 ? 20 : 12, font, maxWidth: logoDrawn && index < 2 ? 420 : 504 });
       });
       const pdfBytes = await pdf.save();
       await storage.createExpenseApprovalAction({ objectType: contractor ? "contractor_statement" : "paystub", objectId: payrollItemId, actionType: "statement_downloaded", companyId: run.companyId, actorUserId: user.id, actorWorkerId: user.workerId }).catch(() => {});
