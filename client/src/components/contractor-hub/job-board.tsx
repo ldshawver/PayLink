@@ -928,15 +928,18 @@ function PostEditorDialog({ post, companyId, onClose, onSaved }: {
                 <p className="text-xs text-muted-foreground mt-1">Comma-separated worker group codes.</p>
               </div>
             )}
-            {!employee && <div>
-              <Label>Contractor audience</Label>
-              <Select value={form.contractorAudience} onValueChange={value => set("contractorAudience", value as PostForm["contractorAudience"])}>
-                <SelectTrigger data-testid="select-job-contractor-audience"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="company">Contractors at this company</SelectItem>
-                  <SelectItem value="tenant">Contractors across this tenant</SelectItem>
-                </SelectContent>
-              </Select>
+            {!employee && <div className="flex items-start gap-2">
+              <Checkbox id="job-contractor-company-only" checked={form.contractorAudience === "company"}
+                onCheckedChange={(v) => set("contractorAudience", (v === true ? "company" : "tenant") as PostForm["contractorAudience"])}
+                data-testid="checkbox-job-contractor-company-only" />
+              <div>
+                <Label htmlFor="job-contractor-company-only">Only contractors onboarded with this company</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {form.contractorAudience === "company"
+                    ? "Only contractors whose primary company is this company can see, bid on or be awarded this job."
+                    : "Active contractors from every company in your organization can see this job and send a proposal. This company pays for the work."}
+                </p>
+              </div>
             </div>}
             {employee && <p className="text-xs text-muted-foreground">Add screening questions from the posting's Screening tab after saving.</p>}
             <div className="rounded-md border p-3 space-y-2" data-testid="section-job-public-board">
@@ -2166,11 +2169,11 @@ function WorkerJobBoard({ user, initialJobId, onNavigate }: { user: any; initial
   const apps = myApps.data ?? [];
   const activeBidCount = bids.filter((b) => ACTIVE_BID_STATUSES.includes(b.status)).length;
   const activeAppCount = apps.filter((a) => ACTIVE_APPLICATION_STATUSES.includes(a.status)).length;
-  // Own-company postings that take submissions, plus open same-tenant postings from other
-  // companies (the server returns those with acceptingSubmissions=false: view-only).
+  // Postings that take submissions: own company, plus same-tenant postings from other
+  // companies that are open to the whole organization (the server decides, per posting).
   const ownCompanyId = user?.worker?.companyId ?? user?.companyId ?? null;
   const isOtherCompany = (p: JobPost) => !!ownCompanyId && !!p.companyId && p.companyId !== ownCompanyId;
-  const openPosts = applyJobFilters((available.data ?? []).filter((p) => p.acceptingSubmissions || (isOtherCompany(p) && !p.myBidId && !p.myApplicationId)), filters);
+  const openPosts = applyJobFilters((available.data ?? []).filter((p) => p.acceptingSubmissions), filters);
   const error = available.error ?? (canPropose ? mine.error : null) ?? myApps.error;
 
   return (
@@ -2190,10 +2193,11 @@ function WorkerJobBoard({ user, initialJobId, onNavigate }: { user: any; initial
               <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No open opportunities right now. You'll get a notification when something new is posted for you.</CardContent></Card>
             ) : openPosts.map((p) => (
               <PostCard key={p.id} post={p} onOpen={() => setOpenId(p.id)} showCta={p.acceptingSubmissions && !p.myBidStatus && !p.myApplicationStatus} footer={
-                !p.acceptingSubmissions && isOtherCompany(p) ? <div className="pt-1 border-t text-xs text-muted-foreground" data-testid={`text-job-other-company-${p.id}`}>Posted by {p.companyName ?? "another company"} · view only</div>
-                  : p.myBidStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your proposal: <BidStatusBadge status={p.myBidStatus} /></div>
+                p.myBidStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your proposal: <BidStatusBadge status={p.myBidStatus} /></div>
                   : p.myApplicationStatus ? <div className="pt-1 border-t flex items-center gap-2 text-xs">Your application: <ApplicationStatusBadge status={p.myApplicationStatus} /></div>
-                  : p.invited ? <div className="pt-1 border-t text-xs text-primary">You were invited to send a proposal</div> : null
+                  : p.invited ? <div className="pt-1 border-t text-xs text-primary">You were invited to send a proposal</div>
+                  : isOtherCompany(p) ? <div className="pt-1 border-t text-xs text-muted-foreground" data-testid={`text-job-other-company-${p.id}`}>Posted and paid by {p.companyName ?? "another company"} in your organization</div>
+                  : null
               } />
             ))}
           </TabsContent>

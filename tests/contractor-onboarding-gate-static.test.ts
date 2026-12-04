@@ -43,6 +43,7 @@ const GATED: Record<string, string> = {
   "POST /api/contractor-contracts/:id/send-for-signature": "contract_send_for_signature",
   "POST /api/contractor-contracts/:id/sign": "contract_sign",
   "POST /api/contractor-contracts/:id/activate": "contract_activate",
+  "POST /api/contractor-contracts/:id/agreement-invoices": "agreement_invoice",
   "POST /api/contractor-contracts/:id/reconcile-signing": "contract_reconcile_signing",
   "POST /api/contractor-contracts/:id/resend-signing-request": "contract_resend_signing",
   "POST /api/contractor-contracts/:id/replace-signing-request": "contract_replace_signing",
@@ -180,7 +181,14 @@ check("the evaluation is read-only (SELECT only)", evalBody.length > 500 && !/\b
 check("the evaluation never reads document contents, tax values or reviewer notes",
   !/\b(ciphertext|enc_key_id|enc_iv|enc_tag|storage_key|metadata_json|data_json|review_notes|ssn|tax_id|tin|birth_date|phone|first_name|last_name|email)\b/i.test(evalBody));
 check("all nine requirements are evaluated", ["worker_status", "company_access", "tenant_access", "contractor_agreement", "w9", "government_id", "emergency_contact", "review_pending", "admin_review"].every((c) => evalBody.includes(`missing.add("${c}")`)));
-check("legacy contractors with no onboarding are denied (not grandfathered)", /if \(!o\) \{\s*missing\.add\("onboarding_not_started"\)/.test(evalBody));
+// Owner decision 2026-12-04: contractors active when migration 0050 ran are
+// grandfathered (onboarding steps waived only; status/company/tenant still checked).
+check("contractors with no onboarding are denied unless 0050 recorded them (unrevoked) as legacy",
+  /if \(!o\) \{[\s\S]{0,900}contractor_gate_legacy_exemptions WHERE worker_id = \$\{w\.id\} AND company_id = \$\{w\.company_id\} AND revoked_at IS NULL[\s\S]{0,300}missing\.add\("onboarding_not_started"\)/.test(evalBody)
+  && /allowed: missing\.size === 0, missing: GATE_CODES\.filter\(\(c\) => missing\.has\(c\)\), legacyExempt: true/.test(evalBody));
+check("cross-company access requires both companies in the same single tenant",
+  evalBody.includes("const sameSingleTenant = !!ten?.action && !!ten?.own && ten.action === ten.own && !String(ten.own).includes(\",\")")
+  && evalBody.includes("(args.sessionCompanyId != null && args.sessionCompanyId !== w.company_id)"));
 check("denial body is exactly code, message, missing, guidance; guidance is fixed text",
   /res\.status\(403\)\.json\(\{\s*code: GATE_ERROR_CODE,\s*message:[\s\S]{0,200}missing: result\.missing,\s*guidance: result\.missing\.map\(\(c\) => GATE_GUIDANCE\[c\]\),\s*\}\)/.test(gateSrc)
   && !/GATE_GUIDANCE[\s\S]{0,1500}\$\{/.test(gateSrc.slice(gateSrc.indexOf("export const GATE_GUIDANCE"), gateSrc.indexOf("export interface GateResult"))));
