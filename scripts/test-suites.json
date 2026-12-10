@@ -5,7 +5,7 @@
       "description": "Deterministic unit/static tests. No database, no network, no external service, no live server. Safe to run on every PR with zero configuration. This is the GitHub Actions required check.",
       "blocksMerge": true,
       "prerequisites": [],
-      "fileCount": 153,
+      "fileCount": 154,
       "files": [
         "server/__tests__/api-json-guard.test.ts",
         "server/__tests__/auth-guard.test.ts",
@@ -41,6 +41,7 @@
         "tests/vendor-expense-cut-check-static.test.ts",
         "tests/vendor-expense-cut-check-boundary.test.ts",
         "tests/vendor-expense-cut-check-discoverability-static.test.ts",
+        "tests/expense-cut-check-funding-and-dialog-fit-static.test.ts",
         "tests/mypaylink-payment-usability-static.test.ts",
         "tests/inline-trade-valuation-wiring-static.test.ts",
         "tests/identity-resolver.test.ts",
