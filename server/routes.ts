@@ -12909,7 +12909,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const company = epRow(companyId ? await db.execute(sql`SELECT * FROM companies WHERE id = ${companyId}`) : { rows: [] });
     const rs = epRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${companyId} AND status = 'enabled' ORDER BY created_at ASC LIMIT 1`));
     if (!rs?.routing_number || !rs?.account_number) {
-      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Configure a remittance source first.");
+      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab.");
     }
     const tpl = epRow(await db.execute(sql`SELECT layout_config FROM check_templates WHERE company_id = ${companyId} AND is_default = true LIMIT 1`)) as CheckTplRow | undefined;
     return {
@@ -13149,6 +13149,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       res.set("Content-Disposition", `attachment; filename="expense-check-${issued.checkNumber}.pdf"`);
       return res.send(Buffer.from(pdf));
     } catch (e: any) {
+      // resolveExpenseCheckContext throws ExpenseRuleError (e.g. NO_FUNDING_ACCOUNT,
+      // ACCESS_DENIED) before the transaction — surface its status + message
+      // instead of collapsing it into a generic 500.
+      if (e instanceof ExpenseRuleError) return res.status(e.httpStatus).json({ error: e.code, message: e.message });
       console.error("[expense] cut-check failed:", e?.message || e);
       return res.status(500).json({ message: "Failed to issue expense check" });
     }
@@ -14082,7 +14086,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const coRow = cpRow(compId ? await db.execute(sql`SELECT * FROM companies WHERE id = ${compId}`) : { rows: [] });
     const rsRow = cpRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${compId} AND status = 'enabled' LIMIT 1`)) as CheckRsRow | undefined;
     if (!rsRow?.routing_number || !rsRow?.account_number) {
-      throw new PaymentRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Configure a remittance source first.");
+      throw new PaymentRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab.");
     }
     const workerRow = cpRow(await db.execute(sql`SELECT w.first_name, w.last_name FROM workers w WHERE w.id = ${inv.contractor_id} LIMIT 1`));
     const defaultPayeeName = workerRow ? [workerRow.first_name, workerRow.last_name].filter(Boolean).join(" ") || "Contractor" : "Contractor";
@@ -14174,7 +14178,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       const rsPre = cpRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${invPre.company_id} AND status = 'enabled' LIMIT 1`));
       if (!rsPre?.routing_number || !rsPre?.account_number) {
-        return res.status(400).json({ error: "NO_FUNDING_ACCOUNT", message: "No enabled bank account found for this company. Configure a remittance source first." });
+        return res.status(400).json({ error: "NO_FUNDING_ACCOUNT", message: "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab." });
       }
 
       // Cut-check fingerprint: an explicit requested amount, else a sentinel meaning
