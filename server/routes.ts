@@ -12918,7 +12918,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const company = epRow(companyId ? await db.execute(sql`SELECT * FROM companies WHERE id = ${companyId}`) : { rows: [] });
     const rs = epRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${companyId} AND status = 'enabled' ORDER BY created_at ASC LIMIT 1`));
     if (!rs?.routing_number || !rs?.account_number) {
-      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Configure a remittance source first.");
+      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab.");
     }
     const tpl = epRow(await db.execute(sql`SELECT layout_config FROM check_templates WHERE company_id = ${companyId} AND is_default = true LIMIT 1`)) as CheckTplRow | undefined;
     return {
@@ -13158,6 +13158,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       res.set("Content-Disposition", `attachment; filename="expense-check-${issued.checkNumber}.pdf"`);
       return res.send(Buffer.from(pdf));
     } catch (e: any) {
+      // resolveExpenseCheckContext throws ExpenseRuleError (e.g. NO_FUNDING_ACCOUNT,
+      // ACCESS_DENIED) before the transaction — surface its status + message
+      // instead of collapsing it into a generic 500.
+      if (e instanceof ExpenseRuleError) return res.status(e.httpStatus).json({ error: e.code, message: e.message });
       console.error("[expense] cut-check failed:", e?.message || e);
       return res.status(500).json({ message: "Failed to issue expense check" });
     }
@@ -13357,12 +13361,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const key = String(m ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     return PAYMENT_METHOD_LABELS[key] || String(m ?? "Payment").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   };
-  async function companyAddressLines(companyId: string | null | undefined): Promise<{ name: string; lines: string[] }> {
-    if (!companyId) return { name: "", lines: [] };
-    const co = epRow(await db.execute(sql`SELECT name, address, city, state, zip FROM companies WHERE id = ${companyId} LIMIT 1`));
-    if (!co) return { name: "", lines: [] };
+  async function companyAddressLines(companyId: string | null | undefined): Promise<{ name: string; lines: string[]; logo: PaymentDocInput["companyLogo"] }> {
+    if (!companyId) return { name: "", lines: [], logo: null };
+    const co = epRow(await db.execute(sql`SELECT name, address, city, state, zip, logo_url, icon_url FROM companies WHERE id = ${companyId} LIMIT 1`));
+    if (!co) return { name: "", lines: [], logo: null };
     const cityStateZip = [[co.city, co.state].filter(Boolean).join(", "), co.zip].filter(Boolean).join(" ");
-    return { name: String(co.name ?? ""), lines: [co.address, cityStateZip].filter(Boolean).map(String) };
+    // Payer company's own logo (logo, else icon). Missing/unreadable → text-only header.
+    const logo = await readLocalCompanyImage(resolvedUploadDir, co.logo_url || co.icon_url);
+    return { name: String(co.name ?? ""), lines: [co.address, cityStateZip].filter(Boolean).map(String), logo };
   }
   function parsePaymentDocLineItems(raw: unknown): PaymentDocInput["reference"]["lineItems"] {
     let arr: any[] = [];
@@ -13572,6 +13578,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const input: PaymentDocInput = {
         copy, payeeKind: "vendor", style,
         company: { name: co.name || "Company", addressLines: co.lines },
+        companyLogo: co.logo,
         payee: { name: payeeName, addressLines: [exp?.payee_address, exp?.payee_city_state_zip].filter(Boolean).map(String) },
         reference: {
           documentNumberLabel: `Payment on Expense ${String(exp?.check_number || pay.expense_id).slice(0, 12)}`,
@@ -14088,7 +14095,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const coRow = cpRow(compId ? await db.execute(sql`SELECT * FROM companies WHERE id = ${compId}`) : { rows: [] });
     const rsRow = cpRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${compId} AND status = 'enabled' LIMIT 1`)) as CheckRsRow | undefined;
     if (!rsRow?.routing_number || !rsRow?.account_number) {
-      throw new PaymentRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Configure a remittance source first.");
+      throw new PaymentRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab.");
     }
     const workerRow = cpRow(await db.execute(sql`SELECT w.first_name, w.last_name FROM workers w WHERE w.id = ${inv.contractor_id} LIMIT 1`));
     const defaultPayeeName = workerRow ? [workerRow.first_name, workerRow.last_name].filter(Boolean).join(" ") || "Contractor" : "Contractor";
@@ -14180,7 +14187,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       const rsPre = cpRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${invPre.company_id} AND status = 'enabled' LIMIT 1`));
       if (!rsPre?.routing_number || !rsPre?.account_number) {
-        return res.status(400).json({ error: "NO_FUNDING_ACCOUNT", message: "No enabled bank account found for this company. Configure a remittance source first." });
+        return res.status(400).json({ error: "NO_FUNDING_ACCOUNT", message: "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab." });
       }
 
       // Cut-check fingerprint: an explicit requested amount, else a sentinel meaning
@@ -17122,6 +17129,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const input: PaymentDocInput = {
         copy, payeeKind: "contractor", style,
         company: { name: co.name || "Company", addressLines: co.lines },
+        companyLogo: co.logo,
         payee: { name: workerName || "Contractor", addressLines: [worker?.address, workerCsz].filter(Boolean).map(String) },
         reference: {
           documentNumberLabel: `Payment on Invoice #${inv?.invoice_number || String(pay.invoice_id).slice(0, 8)}`,
