@@ -54,12 +54,30 @@ jobs:
             else
               APP_PATH="/home/paylinkssh/paylink-staging/PayLink"; ENV_FILE="/etc/paylink/.env.staging"
             fi
-            test "$(id -u)" != "0"
-            PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
-            test -x "$PGBIN/initdb"
+            fail() { echo "ERROR: $*" >&2; exit 1; }
+            [ "$(id -u)" != "0" ] || fail "refusing to run as root"
+            command -v psql >/dev/null 2>&1 || fail "psql client not installed on the VPS"
+            command -v pg_dump >/dev/null 2>&1 || fail "pg_dump not installed on the VPS"
             WORK="$(mktemp -d)"
-            cleanup() { "$PGBIN/pg_ctl" -D "$WORK/pg" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+            PGBIN=""
+            cleanup() { [ -n "$PGBIN" ] && "$PGBIN/pg_ctl" -D "$WORK/pg" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
             trap cleanup EXIT
+            # Postgres server binaries for the throwaway cluster: the system ones
+            # if installed, otherwise a pinned, registry-verified user-space build
+            # (npm checks the tarball integrity). Nothing is installed system-wide.
+            SYS_PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)"
+            if [ -n "$SYS_PGBIN" ] && [ -x "$SYS_PGBIN/initdb" ]; then
+              PGBIN="$SYS_PGBIN"
+            else
+              echo "no system initdb; fetching user-space PostgreSQL 17 into the temp dir"
+              mkdir -p "$WORK/pgdist"
+              ( cd "$WORK/pgdist" && npm pack --silent @embedded-postgres/linux-x64@17.12.0-beta.19 >/dev/null && tar -xzf ./*.tgz )
+              ( cd "$WORK/pgdist" && node -e 'const fs=require("fs"),p=require("path");for(const l of JSON.parse(fs.readFileSync("package/native/pg-symlinks.json"))){const t=p.join("package",l.target);try{fs.unlinkSync(t)}catch{};fs.symlinkSync(p.basename(l.source),t)}' )
+              PGBIN="$WORK/pgdist/package/native/bin"
+            fi
+            [ -x "$PGBIN/initdb" ] || fail "no usable initdb"
+            echo "throwaway server: $("$PGBIN/postgres" --version)"
+            echo "client: $(pg_dump --version)"
 
             # Code under test (an archive of the ref; the app checkout is not modified).
             git -C "$APP_PATH" fetch origin --tags
@@ -75,7 +93,7 @@ jobs:
             "$PGBIN/initdb" -D "$WORK/pg" -U rehearsal --auth=trust >/dev/null
             mkdir -p "$WORK/sock"
             "$PGBIN/pg_ctl" -D "$WORK/pg" -o "-c listen_addresses='' -k $WORK/sock -p 55499" -l "$WORK/pg.log" -w start >/dev/null
-            T() { "$PGBIN/psql" -h "$WORK/sock" -p 55499 -U rehearsal -X -q -v ON_ERROR_STOP=1 "$@"; }
+            T() { psql -h "$WORK/sock" -p 55499 -U rehearsal -X -q -v ON_ERROR_STOP=1 "$@"; }
             T -d postgres -c "CREATE DATABASE xco_rehearsal"
 
             # Schema only + the migration ledger (no customer data leaves the source).
