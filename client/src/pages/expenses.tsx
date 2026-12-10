@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -602,6 +603,7 @@ export default function ExpensesPage() {
   const [rejectTarget, setRejectTarget] = useState<{ type: string; id: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [printCheckTarget, setPrintCheckTarget] = useState<any | null>(null);
+  const [, navigate] = useLocation();
   const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "" });
   const [invoicePrintTarget, setInvoicePrintTarget] = useState<any | null>(null);
   const [invoicePrintForm, setInvoicePrintForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "" });
@@ -652,6 +654,11 @@ export default function ExpensesPage() {
       .filter(s => String(s?.status ?? "").toLowerCase() === "enabled" && s?.routingNumber && s?.accountNumber)
       .map(s => String(s.companyId)),
   );
+
+  // The open Cut Check dialog's expense has no enabled, routable funding account.
+  const printCheckNeedsFunding =
+    !!printCheckTarget && remittanceSourcesLoaded && !!printCheckTarget.companyId &&
+    !fundedCompanyIds.has(String(printCheckTarget.companyId));
 
   function renderCutCheckAction(e: any) {
     if (!canCutCheck) return null;
@@ -1592,6 +1599,19 @@ export default function ExpensesPage() {
                 />
               </div>
             </div>
+            {printCheckTarget && printCheckNeedsFunding && (
+              <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="notice-cut-check-no-funding">
+                No enabled bank account (remittance source) is set up for this expense's company, so a check can't be cut yet.{" "}
+                <a
+                  href="/app/payroll?tab=remittance-sources"
+                  className="underline font-medium"
+                  onClick={(ev) => { ev.preventDefault(); setPrintCheckTarget(null); navigate("/app/payroll?tab=remittance-sources"); }}
+                  data-testid="link-cut-check-remittance-sources"
+                >
+                  Add one under Payroll → Remittance Sources
+                </a>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPrintCheckTarget(null)} data-testid="button-cancel-print-check">Cancel</Button>
@@ -1605,7 +1625,7 @@ export default function ExpensesPage() {
             </Button>
             <Button
               onClick={() => { if (printCheckTarget) printCheckMutation.mutate({ id: String(printCheckTarget.id), form: printCheckForm }); }}
-              disabled={printCheckMutation.isPending || !printCheckForm.payeeName || !printCheckForm.amount}
+              disabled={printCheckMutation.isPending || printCheckNeedsFunding || !printCheckForm.payeeName || !printCheckForm.amount}
               data-testid="button-confirm-print-check"
             >
               {printCheckMutation.isPending
