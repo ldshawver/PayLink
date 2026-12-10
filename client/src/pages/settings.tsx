@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { CompanyAiSwitch } from "@/components/ai-status-banner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -433,15 +434,15 @@ function JurisdictionComplianceSection() {
               <div className="flex items-center gap-3">
                 <Label className="shrink-0 text-xs whitespace-nowrap">IWC Wage Order</Label>
                 <Select
-                  value={profile?.wageOrderNumber ?? ""}
-                  onValueChange={(val) => profileMutation.mutate({ wageOrderNumber: val || null })}
+                  value={profile?.wageOrderNumber || WAGE_ORDER_NOT_SET}
+                  onValueChange={(val) => profileMutation.mutate({ wageOrderNumber: val === WAGE_ORDER_NOT_SET ? null : val || null })}
                   disabled={profileMutation.isPending}
                 >
                   <SelectTrigger className="h-8 text-xs" data-testid="select-wage-order">
                     <SelectValue placeholder="Select applicable wage order…" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">Not set</SelectItem>
+                    <SelectItem value={WAGE_ORDER_NOT_SET}>Not set</SelectItem>
                     {wageOrders.map(wo => (
                       <SelectItem key={wo.number} value={wo.number}>
                         Order {wo.number} — {wo.name}
@@ -816,6 +817,9 @@ function SaasPlatformSection() {
   );
 }
 
+/** Radix Select forbids value="" (it throws), so "Not set" uses a sentinel. */
+const WAGE_ORDER_NOT_SET = "__not_set__";
+
 export default function SettingsPage() {
   const { data: companies, isLoading } = useQuery<Company[]>({
     queryKey: ["/api/companies"],
@@ -831,6 +835,7 @@ export default function SettingsPage() {
       </div>
 
       <SaasPlatformSection />
+      <CompanyAiSwitch />
 
       <div>
         <div className="flex items-center gap-2 mb-4">

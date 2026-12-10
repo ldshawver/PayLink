@@ -181,7 +181,7 @@ async function isInvited(q: Q, postId: string, workerId: string): Promise<boolea
 export async function workerCanSeePost(q: Q, post: any, who: WorkerIdentity, userId: string, allowTenantDiscovery = false): Promise<{ eligible: boolean; hasBid: boolean }> {
   if (!who.companyId) return { eligible: false, hasBid: false };
   if (who.companyId !== post.company_id) {
-    if (!allowTenantDiscovery || who.workerType !== "contractor" || post.worker_classification !== "contractor" || !post.tenant_id) {
+    if (!allowTenantDiscovery || who.workerType !== "contractor" || post.worker_classification !== "contractor" || (post.contractor_audience ?? "tenant") !== "tenant" || !post.tenant_id) {
       return { eligible: false, hasBid: false };
     }
     const membership = await q.query(
@@ -669,6 +669,7 @@ export function listAvailablePosts(deps: JobBoardDeps, actor: JobBoardActor, fil
          LEFT JOIN employment_applications a ON a.job_post_id = p.id AND a.applicant_user_id = $3 AND a.status <> 'withdrawn'
         WHERE (p.company_id = $1 OR (
           $9::boolean AND p.worker_classification = 'contractor' AND p.tenant_id IS NOT NULL
+          AND COALESCE(to_jsonb(p)->>'contractor_audience', 'tenant') = 'tenant'
           AND (SELECT count(*) FROM (
             SELECT tc.company_id FROM tenant_companies tc
             WHERE tc.company_id IN ($1, p.company_id)

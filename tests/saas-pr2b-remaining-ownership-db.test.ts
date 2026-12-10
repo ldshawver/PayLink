@@ -412,6 +412,13 @@ async function main() {
       const res = await call("adminA", m, `/api/worker-agreements/${ROW.worker_agreements.B1}${sub ? "/" + sub : ""}`, m === "POST" ? { signedByName: "x" } : undefined);
       check(`B worker agreement ${m} ${sub || "read"} B → denied`, denied(res.status), `status=${res.status}`);
     }
+    r = await call("adminA", "POST", "/api/worker-onboarding", { workerId: wOf.B1 });
+    check("B onboarding create for B's worker without a company → denied", r.status === 404, `status=${r.status}`);
+    r = await call("adminA", "POST", "/api/worker-onboarding", { workerId: wOf.A1, companyId: B1 });
+    check("B onboarding create rejects worker/company mismatch", r.status === 403, `status=${r.status}`);
+    r = await call("adminA", "POST", "/api/worker-onboarding", { workerId: wOf.A1 });
+    check("B onboarding create derives company from own worker", r.status === 201 &&
+      r.body?.onboarding?.companyId === A1, `status=${r.status}`);
     for (const [m, sub, body] of [["POST", "regenerate-token", {}], ["POST", "review", { action: "approve" }], ["GET", "documents", undefined], ["GET", "audit-log", undefined]] as const) {
       const res = await call("adminA", m, `/api/worker-onboarding/${ROW.worker_onboarding.B1}/${sub}`, body);
       check(`B onboarding ${sub} on B → denied`, denied(res.status), `status=${res.status}`);

@@ -38,6 +38,9 @@ ok("opening public settings from All Companies prompts for a company and preserv
   ui.includes('<PublicBoardSheet companyId={publicBoardCompanyId}') &&
   ui.includes("post.companyId === publicBoardCompanyId"));
 ok("admin starts across all managed companies and statuses", ui.includes("All managed companies") && ui.includes("tab-jobs-all") && ui.includes('useState<PostStatus | "all">("all")'));
+ok("the contractor editor offers company and tenant audiences", ui.includes("Contractors at this company") && ui.includes("Contractors across this tenant"));
+ok("admin can switch companies even when the default company loads successfully", ui.includes("const companyPicker = manageableCompanies.length > 0"));
+ok("job company options exclude scheduling-only access", ui.includes("company.schedulingOnly !== true"));
 ok("Overview shows the job board summary for admins and any worker", hub.includes("(jobViews.canManage || jobViews.canBrowse)") && hub.includes('<JobBoardSummaryCard mode={jobViews.canManage ? "admin" : "worker"}'));
 ok("hub is routed at /app/contractor-hub", app.includes('<Route path="/app/contractor-hub">'));
 ok("job-board notification links use the routed /app/contractor-hub path", !/["`]\/contractor-hub\?/.test(service) && (service.match(/"\/app\/contractor-hub\?section=/g) ?? []).length >= 3);

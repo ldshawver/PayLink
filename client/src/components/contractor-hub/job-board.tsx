@@ -928,6 +928,16 @@ function PostEditorDialog({ post, companyId, onClose, onSaved }: {
                 <p className="text-xs text-muted-foreground mt-1">Comma-separated worker group codes.</p>
               </div>
             )}
+            {!employee && <div>
+              <Label>Contractor audience</Label>
+              <Select value={form.contractorAudience} onValueChange={value => set("contractorAudience", value as PostForm["contractorAudience"])}>
+                <SelectTrigger data-testid="select-job-contractor-audience"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="company">Contractors at this company</SelectItem>
+                  <SelectItem value="tenant">Contractors across this tenant</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>}
             {employee && <p className="text-xs text-muted-foreground">Add screening questions from the posting's Screening tab after saving.</p>}
             <div className="rounded-md border p-3 space-y-2" data-testid="section-job-public-board">
               <p className="text-sm font-medium flex items-center gap-1.5"><Globe className="h-4 w-4" />Public job board</p>

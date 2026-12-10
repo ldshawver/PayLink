@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AiUnavailableNotice, useAiStatus } from "@/components/ai-status-banner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,6 +115,7 @@ function normalizeExpensePaymentMethod(value: any): string {
 }
 
 function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }: any) {
+  const { data: aiStatus } = useAiStatus();
   const { toast } = useToast();
   const [form, setForm] = useState({
     companyId: "", categoryId: "", expenseDate: new Date().toISOString().split("T")[0],
@@ -152,7 +155,10 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/expenses/ai-scan", { method: "POST", credentials: "include", body: fd });
-      if (!res.ok) throw new Error("AI scan failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "AI scan failed");
+      }
       const data = await res.json();
       setAiResult(data.extracted);
       if (data.extracted) {
@@ -176,7 +182,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
         if (matchCat) setForm(f => ({ ...f, categoryId: matchCat.id }));
       }
       toast({ title: "AI extraction complete" });
-    } catch { toast({ title: "AI scan failed", variant: "destructive" }); }
+    } catch (error) { toast({ title: "AI scan failed", description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
     setAiLoading(false);
   };
 
@@ -191,6 +197,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
         </div>
       </div>
 
+      <AiUnavailableNotice vision />
       <div className="border border-dashed rounded-lg p-4 text-center space-y-2">
         <div className="flex items-center justify-center gap-3">
           <label className="cursor-pointer">
@@ -210,7 +217,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
           <div className="flex items-center justify-center gap-2">
             <FileText className="h-4 w-4 text-muted-foreground" />
             <span className="text-sm">{file.name}</span>
-            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading} data-testid="button-ai-scan">
+            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading || aiStatus?.visionAvailable === false} data-testid="button-ai-scan">
               {aiLoading ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <BarChart3 className="h-3 w-3 mr-1" />}
               {aiLoading ? "Scanning..." : "AI Extract"}
             </Button>
@@ -328,6 +335,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
 }
 
 function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
+  const { data: aiStatus } = useAiStatus();
   const { toast } = useToast();
   const [form, setForm] = useState({
     companyId: "", invoiceNumber: "", invoiceDate: new Date().toISOString().split("T")[0],
@@ -366,7 +374,10 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/expenses/ai-scan", { method: "POST", credentials: "include", body: fd });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "AI scan failed");
+      }
       const data = await res.json();
       if (data.extracted) {
         const extracted = data.extracted;
@@ -381,12 +392,13 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
         }));
       }
       toast({ title: "AI extraction complete" });
-    } catch { toast({ title: "AI scan failed", variant: "destructive" }); }
+    } catch (error) { toast({ title: "AI scan failed", description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
     setAiLoading(false);
   };
 
   return (
     <div className="space-y-4">
+      <AiUnavailableNotice vision />
       <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded p-3">
         <div className="flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
@@ -412,7 +424,7 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
         {file && (
           <div className="flex items-center justify-center gap-2">
             <FileText className="h-4 w-4" /><span className="text-sm">{file.name}</span>
-            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading} data-testid="button-invoice-ai-scan">
+            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading || aiStatus?.visionAvailable === false} data-testid="button-invoice-ai-scan">
               {aiLoading ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <BarChart3 className="h-3 w-3 mr-1" />}
               AI Extract
             </Button>
@@ -602,6 +614,7 @@ export default function ExpensesPage() {
   const [rejectTarget, setRejectTarget] = useState<{ type: string; id: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [printCheckTarget, setPrintCheckTarget] = useState<any | null>(null);
+  const [, navigate] = useLocation();
   const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "" });
   const [invoicePrintTarget, setInvoicePrintTarget] = useState<any | null>(null);
   const [invoicePrintForm, setInvoicePrintForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "" });
@@ -652,6 +665,11 @@ export default function ExpensesPage() {
       .filter(s => String(s?.status ?? "").toLowerCase() === "enabled" && s?.routingNumber && s?.accountNumber)
       .map(s => String(s.companyId)),
   );
+
+  // The open Cut Check dialog's expense has no enabled, routable funding account.
+  const printCheckNeedsFunding =
+    !!printCheckTarget && remittanceSourcesLoaded && !!printCheckTarget.companyId &&
+    !fundedCompanyIds.has(String(printCheckTarget.companyId));
 
   function renderCutCheckAction(e: any) {
     if (!canCutCheck) return null;
@@ -1592,6 +1610,19 @@ export default function ExpensesPage() {
                 />
               </div>
             </div>
+            {printCheckTarget && printCheckNeedsFunding && (
+              <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="notice-cut-check-no-funding">
+                No enabled bank account (remittance source) is set up for this expense's company, so a check can't be cut yet.{" "}
+                <a
+                  href="/app/payroll?tab=remittance-sources"
+                  className="underline font-medium"
+                  onClick={(ev) => { ev.preventDefault(); setPrintCheckTarget(null); navigate("/app/payroll?tab=remittance-sources"); }}
+                  data-testid="link-cut-check-remittance-sources"
+                >
+                  Add one under Payroll → Remittance Sources
+                </a>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPrintCheckTarget(null)} data-testid="button-cancel-print-check">Cancel</Button>
@@ -1605,7 +1636,7 @@ export default function ExpensesPage() {
             </Button>
             <Button
               onClick={() => { if (printCheckTarget) printCheckMutation.mutate({ id: String(printCheckTarget.id), form: printCheckForm }); }}
-              disabled={printCheckMutation.isPending || !printCheckForm.payeeName || !printCheckForm.amount}
+              disabled={printCheckMutation.isPending || printCheckNeedsFunding || !printCheckForm.payeeName || !printCheckForm.amount}
               data-testid="button-confirm-print-check"
             >
               {printCheckMutation.isPending

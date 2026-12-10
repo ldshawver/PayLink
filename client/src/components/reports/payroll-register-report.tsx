@@ -172,6 +172,7 @@ export function PayrollRegisterReport({ run, items, company, workers, taxLines =
           name: company.name, legalName: company.legalName,
           address: company.address, city: company.city, state: company.state, zip: company.zip,
           phone: company.phone, ein: company.ein,
+          logoUrl: company.logoUrl, iconUrl: company.iconUrl,
         } : undefined}
         metadata={[
           { label: "Pay Period", value: period },

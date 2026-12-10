@@ -3291,6 +3291,12 @@ export default function SchedulePage() {
       <div className="schedule-print-view" aria-hidden="true">
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          {(() => {
+            const printCo = selectedCompany !== "all" ? companies.find(c => c.id === selectedCompany) : undefined;
+            const src = printCo?.logoUrl || printCo?.iconUrl;
+            return src ? <img src={src} alt="" data-testid="img-schedule-print-logo" style={{ height: "36px", maxWidth: "120px", objectFit: "contain" }} /> : null;
+          })()}
           <div>
             <div style={{ fontSize: "14pt", fontWeight: 700, color: "#1e3a5f" }}>
               {selectedCompany !== "all"
@@ -3302,6 +3308,7 @@ export default function SchedulePage() {
                 ? `${DAY_NAMES[viewDates[0].getDay()]} ${formatShortDate(viewDates[0])} – ${DAY_NAMES[viewDates[viewDates.length - 1].getDay()]} ${formatShortDate(viewDates[viewDates.length - 1])}`
                 : ""}
             </div>
+          </div>
           </div>
           <div style={{ fontSize: "8pt", color: "#9ca3af" }}>
             Printed {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}

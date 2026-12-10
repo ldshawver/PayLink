@@ -127,6 +127,29 @@ export interface PdfLike {
   rect: (x: number, y: number, w: number, h: number, style?: string) => void;
   line: (x1: number, y1: number, x2: number, y2: number) => void;
   text: (text: string | string[], x: number, y: number, opts?: { align?: "left" | "center" | "right" | "justify" }, transform?: unknown) => void;
+  /** jsPDF addImage; only needed when a header logo is passed. */
+  addImage?: (data: Uint8Array, format: string, x: number, y: number, w: number, h: number) => void;
+}
+
+/** A company logo for the document header (pixel size used only for aspect ratio). */
+export interface HeaderLogo { data: Uint8Array; format: "PNG" | "JPEG"; width: number; height: number }
+
+/** Fit a logo into a box (mm), preserving aspect ratio, left-aligned and vertically centred. */
+export function fitHeaderLogo(logo: { width: number; height: number }, box: { x: number; y: number; w: number; h: number }) {
+  const scale = Math.min(box.w / logo.width, box.h / logo.height);
+  const w = logo.width * scale, h = logo.height * scale;
+  return { x: box.x, y: box.y + (box.h - h) / 2, w, h };
+}
+
+function drawHeaderLogo(doc: PdfLike, logo: HeaderLogo | null | undefined, box: { x: number; y: number; w: number; h: number }): number {
+  if (!logo || !doc.addImage) return 0;
+  try {
+    const f = fitHeaderLogo(logo, box);
+    doc.addImage(logo.data, logo.format, f.x, f.y, f.w, f.h);
+    return f.w;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -138,6 +161,7 @@ export function renderDocHeader(
   pageWidth: number,
   style: DocStyle,
   opts: { displayName: string; documentTypeLabel: string; documentNumberLabel: string; dateLabel: string },
+  logo?: HeaderLogo | null,
 ): number {
   const [pr, pg, pb] = style.primaryRgb;
   const [sr, sg, sb] = style.secondaryRgb;
@@ -148,13 +172,22 @@ export function renderDocHeader(
     doc.rect(0, 0, pageWidth, 28, "F");
     doc.setFillColor(sr, sg, sb);
     doc.rect(pageWidth * 0.6, 0, pageWidth * 0.4, 28, "F");
+    // Logo sits on a white tile at the left of the bar; text shifts right of it.
+    let tx = 14;
+    if (logo && doc.addImage) {
+      doc.setFillColor(255, 255, 255);
+      doc.rect(10, 3, 30, 22, "F");
+      const w = drawHeaderLogo(doc, logo, { x: 11, y: 4, w: 28, h: 20 });
+      if (w > 0) tx = 44;
+    }
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(18);
     doc.setFont("helvetica", "bold");
-    doc.text(displayName, 14, 12);
-    doc.setFontSize(10);
+    doc.text(displayName, tx, 12);
+    // Shifted right by the logo: a slightly smaller label keeps clear of the number/date column.
+    doc.setFontSize(tx === 14 ? 10 : 8);
     doc.setFont("helvetica", "normal");
-    doc.text(documentTypeLabel, 14, 20);
+    doc.text(documentTypeLabel, tx, 20);
     doc.setFontSize(9);
     doc.text(dateLabel, pageWidth - 14, 12, { align: "right" });
     doc.text(documentNumberLabel, pageWidth - 14, 20, { align: "right" });
@@ -169,6 +202,7 @@ export function renderDocHeader(
     doc.setFontSize(11);
     doc.setFont("helvetica", "bold");
     doc.text(documentTypeLabel.toUpperCase(), pageWidth / 2, 9, { align: "center" });
+    drawHeaderLogo(doc, logo, { x: 14, y: 17, w: 30, h: 17 });
     doc.setTextColor(0, 0, 0);
     doc.setFontSize(20);
     doc.setFont("helvetica", "bold");
@@ -185,14 +219,16 @@ export function renderDocHeader(
   }
 
   // minimal
+  const lw = drawHeaderLogo(doc, logo, { x: 14, y: 6, w: 30, h: 18 });
+  const mx = lw > 0 ? 14 + lw + 4 : 14;
   doc.setTextColor(pr, pg, pb);
   doc.setFontSize(20);
   doc.setFont("helvetica", "bold");
-  doc.text(displayName, 14, 16);
+  doc.text(displayName, mx, 16);
   doc.setTextColor(120, 120, 120);
   doc.setFontSize(10);
   doc.setFont("helvetica", "normal");
-  doc.text(documentTypeLabel, 14, 22);
+  doc.text(documentTypeLabel, mx, 22);
   doc.setFontSize(9);
   doc.text(`${documentNumberLabel}  ·  ${dateLabel}`, pageWidth - 14, 16, { align: "right" });
   doc.setDrawColor(pr, pg, pb);
