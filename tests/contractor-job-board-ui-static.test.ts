@@ -38,7 +38,10 @@ ok("opening public settings from All Companies prompts for a company and preserv
   ui.includes('<PublicBoardSheet companyId={publicBoardCompanyId}') &&
   ui.includes("post.companyId === publicBoardCompanyId"));
 ok("admin starts across all managed companies and statuses", ui.includes("All managed companies") && ui.includes("tab-jobs-all") && ui.includes('useState<PostStatus | "all">("all")'));
-ok("the contractor editor offers company and tenant audiences", ui.includes("Contractors at this company") && ui.includes("Contractors across this tenant"));
+ok("the contractor editor restricts audience with the 'Only contractors onboarded with this company' checkbox (unchecked = tenant)",
+  ui.includes("Only contractors onboarded with this company") && ui.includes("checkbox-job-contractor-company-only") &&
+  ui.includes('v === true ? "company" : "tenant"'));
+ok("worker Available list shows only postings the server accepts submissions for", ui.includes("(available.data ?? []).filter((p) => p.acceptingSubmissions)"));
 ok("admin can switch companies even when the default company loads successfully", ui.includes("const companyPicker = manageableCompanies.length > 0"));
 ok("job company options exclude scheduling-only access", ui.includes("company.schedulingOnly !== true"));
 ok("Overview shows the job board summary for admins and any worker", hub.includes("(jobViews.canManage || jobViews.canBrowse)") && hub.includes('<JobBoardSummaryCard mode={jobViews.canManage ? "admin" : "worker"}'));
@@ -132,13 +135,12 @@ ok("worker view never renders another candidate's name", !workerUi.includes("con
 ok("worker view never calls events/invitations endpoints", !workerUi.includes("/events") && !workerUi.includes("/invitations"));
 ok("feature-off 503 has a friendly state", ui.includes("status === 503") && ui.includes("The job board isn't enabled yet"));
 
-// ── Same-tenant postings from other companies are listed view-only ──────────
+// ── Same-tenant postings from other companies (cross-company workflow) ─────
 {
   const worker = between("function WorkerJobBoard(", "function MyBidList(");
-  ok("worker list keeps other-company postings the server returns", worker.includes("isOtherCompany(p) && !p.myBidId && !p.myApplicationId"));
-  ok("other-company postings get no proposal button", worker.includes("showCta={p.acceptingSubmissions &&"));
-  ok("other-company postings are labelled view only", worker.includes("text-job-other-company-") && worker.includes("· view only"));
-  ok("server never accepts submissions on other-company postings", service.includes("acceptingSubmissions: open && p.company_id === who.companyId"));
+  ok("other-company postings are labelled with the paying company", worker.includes("text-job-other-company-") && worker.includes("Posted and paid by"));
+  ok("the proposal button follows the server's acceptingSubmissions", worker.includes("showCta={p.acceptingSubmissions &&"));
+  ok("server decides submissions per posting (tenant-wide postings of sibling companies accept proposals)", service.includes("acceptingSubmissions: open, invited") && service.includes("crossCompanyContractorAllowed(c, post, who)"));
 }
 
 // ── Pure logic lives outside React so tests can import it ───────────────────

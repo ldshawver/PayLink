@@ -160,8 +160,10 @@ import {
   listAvailablePosts, listMyBids, createBid, updateBid, submitBid, withdrawBid, listBidVersions,
   listBidsForPost, reviewBid, awardBid, inviteContractors, listInvitations, revokeInvitation,
   askQuestion, listQuestions, answerQuestion, addPostAttachment, addBidAttachment, listBidAttachments,
-  authorizeAttachmentDownload, removeAttachment, adminSummary, workerSummary,
+  authorizeAttachmentDownload, removeAttachment, adminSummary, workerSummary, companiesShareTenant,
 } from "./job-board/service";
+import { createAgreementInvoice } from "./contractor-marketplace/agreement-invoice";
+import { contractorTotalsByPayer } from "./contractor-marketplace/payer-totals";
 import {
   HR_DOCUMENT_MAX_BYTES, addScreeningQuestion, archiveScreeningQuestion, listMyApplications, createApplication,
   updateApplication, submitApplication, withdrawApplication, getApplication, listApplicationsForPost,
@@ -1547,6 +1549,7 @@ function mapDocumensoEventToAuditAction(status: string, eventType?: string): str
 
 interface ProposalRow {
   company_id?: string | null;
+  converted_to_invoice_id?: string | null;
   contractor_id?: string | null;
   proposal_number?: string | null;
   title?: string | null;
@@ -1588,6 +1591,7 @@ interface ProposalRow {
 }
 interface InvoiceRow {
   company_id?: string | null;
+  proposal_id?: string | null;
   contractor_id?: string | null;
   invoice_number?: string | null;
   description?: string | null;
@@ -1674,7 +1678,8 @@ async function generateProposalPdf(proposalId: string, proposal: ProposalRow, ac
 
     // Resolve style (template layout_variant + branding colors). Falls back to
     // PayLink defaults when template/branding are missing.
-    const style = await resolveDocStyle(proposal.template_id, proposal.contractor_id, proposal.company_id);
+    // Job-board proposals carry the posting company's optional branding.
+    const style = await resolveDocStyle(proposal.template_id, proposal.contractor_id, proposal.company_id, { postingCompanyBranding: !!(proposal as any).job_post_id });
     const displayName = style.businessName || companyName || "PayLink";
     let y = renderDocHeader(doc, pageWidth, style, {
       displayName,
@@ -1924,7 +1929,11 @@ async function generateInvoicePdf(invoiceId: string, invoice: InvoiceRow, actorU
     const pageWidth = doc.internal.pageSize.getWidth();
 
     // Resolve style + company name (same lookup pattern as proposal helper)
-    const style = await resolveDocStyle(invoice.template_id, invoice.contractor_id, invoice.company_id);
+    // Invoices for job-board work carry the posting (paying) company's optional branding.
+    const fromJobBoard = invoice.proposal_id
+      ? !!firstRow<{ job_post_id: string | null }>(await db.execute(sql`SELECT job_post_id FROM contractor_proposals WHERE id = ${invoice.proposal_id} AND company_id = ${invoice.company_id}`))?.job_post_id
+      : false;
+    const style = await resolveDocStyle(invoice.template_id, invoice.contractor_id, invoice.company_id, { postingCompanyBranding: fromJobBoard });
     let invoiceCompanyName: string | null = null;
     if (invoice.company_id) {
       const coRes = await db.execute(sql`SELECT name FROM companies WHERE id = ${invoice.company_id} LIMIT 1`);
@@ -16283,6 +16292,18 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!proposal) return res.status(404).json({ message: "Not found" });
       // Platform-scoped users (no companyId) may manage any proposal; tenant users must own the proposal's company
       if (!(await canAccessStoredCompany(user, proposal.company_id))) return res.status(403).json({ message: "Forbidden" });
+      // Retry / double click: return the invoice already created for this proposal.
+      if (proposal.converted_to_invoice_id) {
+        const prior = firstRow<InvoiceRow & { id: string }>(await db.execute(sql`SELECT * FROM contractor_invoices WHERE id = ${proposal.converted_to_invoice_id} AND company_id = ${proposal.company_id}`));
+        if (prior) return res.status(200).json({ proposal, invoice: prior, replayed: true });
+      }
+      // Job-board work is invoiced only from the SIGNED agreement, by its agreed terms.
+      if ((proposal as any).job_bid_id) {
+        return res.status(409).json({
+          code: "AGREEMENT_INVOICE_REQUIRED",
+          message: "This proposal came from a job posting. Create the invoice from its signed agreement instead.",
+        });
+      }
       if (!["approved", "signed"].includes(proposal.status || "")) {
         return res.status(400).json({ message: "Only approved or signed proposals can be converted to invoices" });
       }
@@ -18528,6 +18549,78 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       } catch (notifErr) { console.error("[Contract] Notify send failed:", notifErr); }
       res.json(result.rows[0]);
     } catch (e: any) { res.status(500).json({ message: "Failed to send contract: " + e.message }); }
+  });
+
+  // ── Cross-company contractor workflow: invoice a SIGNED agreement ──────────
+  // The agreement's company (the company that posted the job) issues the
+  // invoice; amounts come from the agreed terms (fixed total, approved hours ×
+  // agreed rate, or the agreed per-period amount). Retries return the same
+  // invoice. See server/contractor-marketplace/agreement-invoice.ts.
+  app.post("/api/contractor-contracts/:id/agreement-invoices", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites,
+    contractorGate("agreement_invoice", { record: "contractor_contracts", param: "id" }), async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const effective = expandRoleForGuard(user.role || "");
+      const isManager = effective.includes("admin") || effective.includes("manager");
+      const r = await createAgreementInvoice((db as any).$client, {
+        userId: user.id,
+        canManageCompany: async (companyId: string) => isManager && await canAccessCompany(user, companyId),
+      }, String(req.params.id), {
+        periodStart: req.body?.periodStart, periodEnd: req.body?.periodEnd, approvedHours: req.body?.approvedHours,
+      });
+      if (!r.ok) return res.status(r.status).json({ message: r.message });
+      const out = r.body;
+      if (!out.replayed && out.invoice?.id) {
+        await storage.createExpenseApprovalAction({
+          objectType: "contractor_invoice", objectId: out.invoice.id, actionType: "submitted",
+          actorUserId: user.id, companyId: out.invoice.company_id, newStatus: out.invoice.status,
+        }).catch(() => {});
+        createContractorNotification({ workerId: out.invoice.contractor_id, companyId: out.invoice.company_id, notificationType: "agreement_invoice_created", title: `Invoice ${out.invoice.invoice_number} created`, body: "An invoice was created from your signed agreement.", entityType: "invoice", entityId: out.invoice.id, actionUrl: `/app/contractor-hub?section=invoices&id=${out.invoice.id}` }).catch(() => {});
+        generateInvoicePdf(out.invoice.id, out.invoice, user.id).catch(() => null);
+      }
+      res.status(r.status).json(out);
+    } catch (e) {
+      console.error("[agreement-invoice] failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not create the invoice" });
+    }
+  });
+
+  // ── Contractor earnings by paying company (YTD) ───────────────────────────
+  function parseTaxYear(v: unknown): number | null {
+    const y = typeof v === "string" && /^20\d{2}$/.test(v) ? Number(v) : new Date().getUTCFullYear();
+    return y >= 2000 && y <= 2100 ? y : null;
+  }
+  // The contractor's own totals: one row per company that paid them.
+  app.get("/api/contractor-hub/earnings-by-payer", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.workerId) return res.status(404).json({ message: "No contractor profile" });
+      const w = await storage.getWorker(user.workerId);
+      if (!w || w.workerType !== "contractor") return res.status(404).json({ message: "No contractor profile" });
+      const year = parseTaxYear(req.query.year);
+      if (!year) return res.status(400).json({ message: "Invalid year" });
+      res.set("Cache-Control", "no-store");
+      res.json({ year, workerId: w.id, payers: await contractorTotalsByPayer((db as any).$client, w.id, year, null) });
+    } catch { res.status(500).json({ message: "Could not load earnings" }); }
+  });
+  // An administrator sees only the paying companies they can access.
+  app.get("/api/contractors/:workerId/earnings-by-payer", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const w = await storage.getWorker(String(req.params.workerId));
+      if (!w || w.workerType !== "contractor") return res.status(404).json({ message: "Contractor not found" });
+      const year = parseTaxYear(req.query.year);
+      if (!year) return res.status(400).json({ message: "Invalid year" });
+      const isPlatform = isPlatformCompanyBypassRole(user.role);
+      const payerIds = isPlatform ? null : await resolveGeneralCompanyIds(user);
+      const rows = await contractorTotalsByPayer((db as any).$client, w.id, year, payerIds);
+      const ownVisible = isPlatform || (!!w.companyId && (payerIds ?? []).includes(w.companyId));
+      if (!ownVisible && rows.length === 0) return res.status(404).json({ message: "Contractor not found" });
+      res.set("Cache-Control", "no-store");
+      res.json({ year, workerId: w.id, payers: rows });
+    } catch { res.status(500).json({ message: "Could not load earnings" }); }
   });
 
   app.get("/api/contractor-contracts/:id/signing-status", requireAuth, async (req, res) => {
@@ -25088,10 +25181,17 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
       const company = await storage.getCompany(companyId);
       const worker = await storage.getWorker(workerId);
-      if (!company || !worker || worker.companyId !== companyId || worker.workerType !== "contractor") {
+      // The payer may be a sibling company in the contractor's tenant that paid
+      // them for work it posted; each payer reports only its own payments.
+      const payerTenant = company ? await getTenantIdForCompany(companyId) : null;
+      const sameTenantPayer = !!worker?.companyId && worker.companyId !== companyId && !!payerTenant
+        && await companiesShareTenant((db as any).$client, worker.companyId, companyId, payerTenant);
+      if (!company || !worker || (worker.companyId !== companyId && !sameTenantPayer) || worker.workerType !== "contractor") {
         return res.status(404).json({ message: "Contractor not found for this payer." });
       }
-      if (quarter === undefined && !(await storage.contractorHasCurrentW9(companyId, workerId))) {
+      const w9OnFile = (await storage.contractorHasCurrentW9(companyId, workerId))
+        || (sameTenantPayer && await storage.contractorHasCurrentW9(worker.companyId!, workerId));
+      if (quarter === undefined && !w9OnFile) {
         return res.status(409).json({ message: "A W-9 must be on file for this contractor." });
       }
       const month = quarter === undefined ? 0 : (quarter - 1) * 3;
@@ -25121,6 +25221,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           WHERE p.company_id = ${companyId} AND p.contractor_id = ${workerId}
             AND i.company_id = ${companyId} AND i.contractor_id = ${workerId}
             AND i.is_1099_reportable = TRUE AND p.status = 'completed' AND p.voided_at IS NULL
+            AND lower(COALESCE(p.payment_provider, '')) NOT IN ('stripe', 'paypal', 'square', 'venmo')
             AND p.paid_at >= ${start}::date AND p.paid_at < ${end}::date
         )
         SELECT payroll_total.amount::text AS payroll, invoice_total.amount::text AS invoices,
@@ -36314,9 +36415,9 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
             await storage.upsert1099Summary({
               companyId: tx.companyId, workerId: tx.counterpartyId!, taxYear: year,
               cashTotal: calc.cashTotal.toFixed(2), tradeTotal: calc.tradeTotal.toFixed(2),
-              totalCompensation: calc.total.toFixed(2), meetsThreshold: calc.total >= 600,
-              threshold: "600", missingW9: calc.missingW9,
-              status: calc.total >= 600 ? "ready" : "draft", lastCalculatedAt: new Date(),
+              totalCompensation: calc.total.toFixed(2), meetsThreshold: calc.total >= calc.threshold,
+              threshold: String(calc.threshold), missingW9: calc.missingW9,
+              status: calc.total >= calc.threshold ? "ready" : "draft", lastCalculatedAt: new Date(),
             });
           }).catch(() => {});
         }
@@ -36589,8 +36690,13 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
         return res.status(403).json({ error: "CROSS_TENANT", message: "You do not have access to this company." });
       }
       const summaries = await storage.get1099Summaries(companyId as string, parseInt(year as string));
-      const allWorkers = await storage.getWorkers(companyId as string);
-      const workerMap = new Map(allWorkers.map(w => [w.id, w]));
+      // Summaries can name same-tenant contractors of a sibling company that this payer paid.
+      const workerMap = new Map<string, any>();
+      for (const s of summaries) {
+        if (workerMap.has(s.workerId)) continue;
+        const w = await storage.getWorker(s.workerId);
+        if (w) workerMap.set(w.id, w);
+      }
 
       const rows = summaries.map(s => {
         const w = workerMap.get(s.workerId);
@@ -36610,7 +36716,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
       });
 
       const csv = [
-        "Name,SSN,Address,City/State/Zip,Tax Year,Cash Payments,Trade FMV,Total Compensation,Meets $600 Threshold,W-9 Status,Summary Status",
+        "Name,SSN,Address,City/State/Zip,Tax Year,Cash Payments,Trade FMV,Total Compensation,Meets Filing Threshold,W-9 Status,Summary Status",
         ...rows,
       ].join("\n");
 

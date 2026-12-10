@@ -178,32 +178,65 @@ async function isInvited(q: Q, postId: string, workerId: string): Promise<boolea
  * of the posting's own kind (bid for contractor work, application for an
  * employee position) — which keeps it visible after the posting closes.
  */
-export async function workerCanSeePost(q: Q, post: any, who: WorkerIdentity, userId: string, allowTenantDiscovery = false): Promise<{ eligible: boolean; hasBid: boolean }> {
+/**
+ * Both companies resolve to exactly one tenant, and it is `tenantId`. A company
+ * with no mapping, or mapped to more than one tenant, never matches (fail closed).
+ */
+export async function companiesShareTenant(q: Q, companyA: string | null | undefined, companyB: string | null | undefined, tenantId: string | null | undefined): Promise<boolean> {
+  if (!companyA || !companyB || !tenantId) return false;
+  const r = await q.query(
+    `SELECT company_id FROM tenant_companies WHERE company_id IN ($1, $2)
+     GROUP BY company_id HAVING count(DISTINCT tenant_id) = 1 AND bool_and(tenant_id = $3)`,
+    [companyA, companyB, tenantId],
+  );
+  return r.rows.length === (companyA === companyB ? 1 : 2);
+}
+
+/**
+ * May this worker take part in a posting of ANOTHER company? Only contractor
+ * work whose audience is the whole tenant ("Only contractors onboarded with
+ * this company" unchecked), for a contractor of a company in the posting's
+ * verified tenant. Same-company postings answer true.
+ */
+export async function crossCompanyContractorAllowed(q: Q, post: any, who: WorkerIdentity): Promise<boolean> {
+  if (!who.companyId) return false;
+  if (who.companyId === post.company_id) return true;
+  if (who.workerType !== "contractor" || post.worker_classification !== "contractor") return false;
+  if ((post.contractor_audience ?? "tenant") !== "tenant" || !post.tenant_id) return false;
+  return companiesShareTenant(q, who.companyId, post.company_id, post.tenant_id);
+}
+
+export async function workerCanSeePost(q: Q, post: any, who: WorkerIdentity, userId: string): Promise<{ eligible: boolean; hasBid: boolean }> {
   if (!who.companyId) return { eligible: false, hasBid: false };
-  if (who.companyId !== post.company_id) {
-    if (!allowTenantDiscovery || who.workerType !== "contractor" || post.worker_classification !== "contractor" || (post.contractor_audience ?? "tenant") !== "tenant" || !post.tenant_id) {
-      return { eligible: false, hasBid: false };
-    }
-    const membership = await q.query(
-      `SELECT company_id FROM tenant_companies WHERE company_id IN ($1, $2)
-       GROUP BY company_id HAVING count(DISTINCT tenant_id) = 1 AND bool_and(tenant_id = $3)`,
-      [who.companyId, post.company_id, post.tenant_id],
-    );
-    if (membership.rows.length !== 2) return { eligible: false, hasBid: false };
-  }
+  // Visibility can widen only through an unchecked company restriction AND a
+  // verified shared tenant. A contractor who already bid keeps read access to
+  // the posting and their own bid even after the restriction is checked.
+  const crossOk = await crossCompanyContractorAllowed(q, post, who);
   const mine = post.worker_classification === "employee"
     ? await q.query(`SELECT 1 FROM employment_applications WHERE job_post_id = $1 AND applicant_user_id = $2 LIMIT 1`, [post.id, userId])
     : await q.query(`SELECT 1 FROM contractor_job_bids WHERE job_post_id = $1 AND contractor_id = $2 LIMIT 1`, [post.id, who.workerId]);
   const hasBid = mine.rows.length > 0;
   const invited = post.worker_classification === "contractor" ? await isInvited(q, post.id, who.workerId) : false;
+  if (!crossOk) {
+    // Restriction checked after the bid: keep read access to the posting and the
+    // contractor's own bid, but only while both companies share the tenant.
+    const keep = hasBid && post.worker_classification === "contractor" && await companiesShareTenant(q, who.companyId, post.company_id, post.tenant_id);
+    return { eligible: false, hasBid: keep };
+  }
   const eligible = post.status === "published" &&
     workerEligibleForPost(post, { ...who, companyId: post.company_id }, invited);
   return { eligible, hasBid };
 }
 
-/** The contractor must own the bid AND still belong to the bid's company. */
-function requireOwnBid(bid: any, who: WorkerIdentity) {
-  if (bid.contractor_id !== who.workerId || bid.company_id !== who.companyId) fail(404, NOT_FOUND_BID);
+/**
+ * The contractor must own the bid. A bid belongs to the POSTING company, so a
+ * contractor of a sibling company owns it only while both companies still
+ * resolve to the bid's tenant (company moved tenants → unreachable, fail closed).
+ */
+async function requireOwnBid(q: Q, bid: any, who: WorkerIdentity) {
+  if (!who.workerId || bid.contractor_id !== who.workerId || !who.companyId) fail(404, NOT_FOUND_BID);
+  if (bid.company_id === who.companyId) return;
+  if (!(await companiesShareTenant(q, who.companyId, bid.company_id, bid.tenant_id))) fail(404, NOT_FOUND_BID);
 }
 
 /** Immutable audit row: bid-level events → contractor_job_bid_events, everything else → job_post_events. */
@@ -245,7 +278,10 @@ export async function notifyWorkers(pool: Pool, workerIds: string[], n: Note) {
     await pool.query(
       `INSERT INTO contractor_notifications (worker_id, user_id, company_id, notification_type, title, body, entity_type, entity_id, action_url)
        SELECT w.id, (SELECT u.id FROM users u WHERE u.worker_id = w.id LIMIT 1), $2::varchar, $3::text, $4::text, $5::text, $6::text, $7::varchar, $8::text
-         FROM workers w WHERE w.id = ANY($1::varchar[]) AND w.company_id = $2::varchar`,
+         FROM workers w WHERE w.id = ANY($1::varchar[])
+          AND (w.company_id = $2::varchar OR EXISTS (
+            SELECT 1 FROM tenant_companies a JOIN tenant_companies b ON b.tenant_id = a.tenant_id
+             WHERE a.company_id = w.company_id AND b.company_id = $2::varchar))`,
       [workerIds, n.companyId, n.type, n.title, n.body ?? null, n.entityType, n.entityId, n.actionUrl ?? "/app/contractor-hub?section=jobs"],
     );
   } catch (e) {
@@ -415,16 +451,15 @@ export function getPost(deps: JobBoardDeps, actor: JobBoardActor, id: string) {
     }
     const who = actor.worker;
     if (!who) fail(404, NOT_FOUND_POST);
-    const vis = await workerCanSeePost(deps.pool, post, who, actor.userId, true);
+    const vis = await workerCanSeePost(deps.pool, post, who, actor.userId);
     if (!vis.eligible && !vis.hasBid) fail(404, NOT_FOUND_POST);
     if (!vis.hasBid) {
       const g = await deps.tenantGate(post.company_id).catch(() => ({ allowed: false }));
       if (!g.allowed) fail(404, NOT_FOUND_POST);
     }
     const company = await deps.pool.query(`SELECT name FROM companies WHERE id = $1`, [post.company_id]);
-    const ownCompany = who.companyId === post.company_id;
-    const accepting = ownCompany && submissionsOpen(post, deps.now?.()).ok && vis.eligible;
-    const base = { ...projectPostForWorker({ ...post, company_name: company.rows[0]?.name }), attachments: ownCompany ? att : [], acceptingSubmissions: accepting, viewer: "worker" };
+    const accepting = submissionsOpen(post, deps.now?.()).ok && vis.eligible;
+    const base = { ...projectPostForWorker({ ...post, company_name: company.rows[0]?.name }), attachments: att, acceptingSubmissions: accepting, viewer: "worker" };
     if (post.worker_classification === "employee") {
       const mine = await deps.pool.query(
         `SELECT * FROM employment_applications WHERE job_post_id = $1 AND applicant_user_id = $2 ORDER BY (status = 'withdrawn'), updated_at DESC LIMIT 1`,
@@ -699,7 +734,7 @@ export function listAvailablePosts(deps: JobBoardDeps, actor: JobBoardActor, fil
       const mineId = p.worker_classification === "employee" ? p.my_application_id : p.my_bid_id;
       if (!open && !mineId) continue;
       rows.push({
-        ...projectPostForWorker(p), acceptingSubmissions: open && p.company_id === who.companyId, invited: p.worker_classification === "contractor" ? p.invited : false,
+        ...projectPostForWorker(p), acceptingSubmissions: open, invited: p.worker_classification === "contractor" ? p.invited : false,
         myBidId: p.worker_classification === "contractor" ? p.my_bid_id : null,
         myBidStatus: p.worker_classification === "contractor" ? p.my_bid_status : null,
         myApplicationId: p.worker_classification === "employee" ? p.my_application_id : null,
@@ -738,25 +773,53 @@ async function listApplicantPosts(deps: JobBoardDeps, actor: JobBoardActor, a: A
 }
 
 // ── Contractor proposals (bids) ─────────────────────────────────────────────
+const BILLING_FREQUENCIES = new Set(["weekly", "biweekly", "monthly", "quarterly", "annually"]);
+/** Pricing model the award carries from the bid (and the posting's recurrence) onto the proposal. */
+export function proposalPricingFromBid(bid: any, post: any): { pricingType: "fixed" | "hourly" | "recurring" | "custom"; hourlyRate: string | null; billingFrequency: string | null } {
+  const rt = String(bid.rate_type ?? "").toLowerCase();
+  const pricingType = rt === "hourly" || rt === "recurring" || rt === "custom" ? rt : "fixed";
+  const freq = String(post.recurrence_frequency ?? "").toLowerCase();
+  return {
+    pricingType: pricingType as any,
+    hourlyRate: pricingType === "hourly" && bid.hourly_rate != null ? Number(bid.hourly_rate).toFixed(2) : null,
+    billingFrequency: pricingType === "recurring" && BILLING_FREQUENCIES.has(freq) ? freq : null,
+  };
+}
+let pricingColumnsKnown: boolean | null = null;
+async function hasProposalPricingColumns(q: Q): Promise<boolean> {
+  if (pricingColumnsKnown) return true;
+  const r = await q.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'contractor_proposals' AND column_name IN ('pricing_type','hourly_rate','billing_frequency')`);
+  pricingColumnsKnown = r.rows[0]?.n === 3 ? true : null;
+  return !!pricingColumnsKnown;
+}
+
 export function listMyBids(deps: JobBoardDeps, actor: JobBoardActor) {
   return run(async () => {
     const who = requireContractor(actor);
     const r = await deps.pool.query(
       `SELECT b.*, p.title AS job_title, p.status AS job_status
+              , c.name AS company_name
          FROM contractor_job_bids b JOIN job_posts p ON p.id = b.job_post_id AND p.company_id = b.company_id
-        WHERE b.contractor_id = $1 AND b.company_id = $2
+         JOIN companies c ON c.id = b.company_id
+        WHERE b.contractor_id = $1
+          AND (b.company_id = $2 OR (b.tenant_id IS NOT NULL AND (
+            SELECT count(*) FROM (
+              SELECT tc.company_id FROM tenant_companies tc WHERE tc.company_id IN ($2, b.company_id)
+               GROUP BY tc.company_id HAVING count(DISTINCT tc.tenant_id) = 1 AND bool_and(tc.tenant_id = b.tenant_id)
+            ) AS m) = 2))
         ORDER BY b.updated_at DESC NULLS LAST LIMIT 500`,
       [who.workerId, who.companyId],
     );
-    return { body: r.rows.map(projectBidForContractor) };
+    return { body: r.rows.map((b: any) => ({ ...projectBidForContractor(b), companyId: b.company_id, companyName: b.company_name })) };
   });
 }
 
 async function assertContractorMayBid(deps: JobBoardDeps, c: PoolClient, post: any, who: WorkerIdentity) {
-  if (who.companyId !== post.company_id) fail(404, NOT_FOUND_POST);
+  if (!who.companyId) fail(404, NOT_FOUND_POST);
   requireContractorPost(post);
+  if (!(await crossCompanyContractorAllowed(c, post, who))) fail(404, NOT_FOUND_POST);
   const invited = await isInvited(c, post.id, who.workerId);
-  if (!workerEligibleForPost({ ...post, status: "published" }, who, invited)) fail(404, NOT_FOUND_POST);
+  if (!workerEligibleForPost({ ...post, status: "published" }, { ...who, companyId: post.company_id }, invited)) fail(404, NOT_FOUND_POST);
   const open = submissionsOpen(post, deps.now?.());
   if (!open.ok) fail(open.status, open.message);
   await requireGate(deps, post.company_id);
@@ -796,10 +859,10 @@ export function updateBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: strin
     if (!cols.length) fail(400, "No editable fields supplied");
     const out = await tx(deps.pool, async (c) => {
       const peek = await loadBid(deps, c, bidId);
-      requireOwnBid(peek, who);
+      await requireOwnBid(c, peek, who);
       const post = await loadPost(deps, c, peek.job_post_id, "FOR SHARE");
       const bid = await loadBid(deps, c, bidId, "FOR UPDATE");
-      requireOwnBid(bid, who);
+      await requireOwnBid(c, bid, who);
       if (!bidIsContractorEditable(bid.status)) fail(409, `A ${bid.status.replace(/_/g, " ")} bid cannot be edited`);
       await assertContractorMayBid(deps, c, post, who);
 
@@ -842,10 +905,10 @@ export function submitBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: strin
     const who = requireContractor(actor);
     const out = await tx(deps.pool, async (c) => {
       const peek = await loadBid(deps, c, bidId);
-      requireOwnBid(peek, who);
+      await requireOwnBid(c, peek, who);
       const post = await loadPost(deps, c, peek.job_post_id, "FOR SHARE");
       const bid = await loadBid(deps, c, bidId, "FOR UPDATE");
-      requireOwnBid(bid, who);
+      await requireOwnBid(c, bid, who);
       const d = decideBidTransition(bid.status, "submit");
       if (!d.ok) fail(d.status, d.message);
       await assertContractorMayBid(deps, c, post, who);
@@ -874,10 +937,10 @@ export function withdrawBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: str
     const who = requireContractor(actor);
     const out = await tx(deps.pool, async (c) => {
       const peek = await loadBid(deps, c, bidId);
-      requireOwnBid(peek, who);
+      await requireOwnBid(c, peek, who);
       const post = await loadPost(deps, c, peek.job_post_id, "FOR SHARE");
       const bid = await loadBid(deps, c, bidId, "FOR UPDATE");
-      requireOwnBid(bid, who);
+      await requireOwnBid(c, bid, who);
       const d = decideBidTransition(bid.status, "withdraw");
       if (!d.ok) fail(d.status, d.message);
       const upd = await c.query(`UPDATE contractor_job_bids SET status = 'withdrawn', withdrawn_at = now(), updated_at = now() WHERE id = $1 RETURNING *`, [bid.id]);
@@ -899,7 +962,7 @@ export function listBidVersions(deps: JobBoardDeps, actor: JobBoardActor, bidId:
     const bid = await loadBid(deps, deps.pool, bidId);
     if (!((await canManage(actor, bid.company_id)) && bidVisibleToAdmin(bid))) {
       if (!actor.worker) fail(404, NOT_FOUND_BID);
-      requireOwnBid(bid, actor.worker!);
+      await requireOwnBid(deps.pool, bid, actor.worker!);
     }
     const r = await deps.pool.query(
       `SELECT revision_number, snapshot, created_at FROM contractor_job_bid_versions WHERE bid_id = $1 AND company_id = $2 ORDER BY revision_number`,
@@ -999,9 +1062,12 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
       if (!cap.ok) fail(cap.status, cap.message);
       await requireGate(deps, post.company_id);
 
-      const w = await c.query(`SELECT id, company_id, worker_type FROM workers WHERE id = $1`, [bid.contractor_id]);
-      if (!w.rows[0] || w.rows[0].company_id !== post.company_id || w.rows[0].worker_type !== "contractor") {
-        fail(409, "This contractor is no longer an active contractor for this company");
+      const w = await c.query(`SELECT id, company_id, worker_type, worker_group, status FROM workers WHERE id = $1`, [bid.contractor_id]);
+      const wr = w.rows[0];
+      const bidder: WorkerIdentity | null = wr ? { workerId: wr.id, companyId: wr.company_id, workerType: wr.worker_type, workerGroup: wr.worker_group, status: wr.status } : null;
+      if (!bidder || wr.worker_type !== "contractor" || (wr.status && wr.status !== "active")
+          || !(await crossCompanyContractorAllowed(c, post, bidder))) {
+        fail(409, "This contractor is no longer eligible for this posting");
       }
 
       // Existing proposal workflow — same numbering scheme as POST /api/contractor-proposals.
@@ -1029,6 +1095,13 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
           post.id, bid.id],
       );
       const proposalId = prop.rows[0].id as string;
+      // Carry the agreed pricing model onto the proposal (migration 0049; absent → legacy amount-only proposal).
+      if (await hasProposalPricingColumns(c)) {
+        const pricing = proposalPricingFromBid(bid, post);
+        await c.query(
+          `UPDATE contractor_proposals SET pricing_type = $2, hourly_rate = $3, billing_frequency = $4 WHERE id = $1`,
+          [proposalId, pricing.pricingType, pricing.hourlyRate, pricing.billingFrequency]);
+      }
       await c.query(
         `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes)
          VALUES ($1, 'created', NULL, 'draft', $2, $3)`,
@@ -1293,7 +1366,7 @@ export function addBidAttachment(deps: JobBoardDeps, actor: JobBoardActor, bidId
     const who = requireContractor(actor);
     checkFile(file);
     const bid = await loadBid(deps, deps.pool, bidId);
-    requireOwnBid(bid, who);
+    await requireOwnBid(deps.pool, bid, who);
     if (!bidIsContractorEditable(bid.status)) fail(409, `Cannot attach files to a ${bid.status.replace(/_/g, " ")} bid`);
     const post = await loadPost(deps, deps.pool, bid.job_post_id);
     requireContractorPost(post);
@@ -1315,7 +1388,7 @@ export function listBidAttachments(deps: JobBoardDeps, actor: JobBoardActor, bid
     const bid = await loadBid(deps, deps.pool, bidId);
     if (!((await canManage(actor, bid.company_id)) && bidVisibleToAdmin(bid))) {
       if (!actor.worker) fail(404, NOT_FOUND_BID);
-      requireOwnBid(bid, actor.worker!);
+      await requireOwnBid(deps.pool, bid, actor.worker!);
     }
     const r = await deps.pool.query(`SELECT * FROM job_post_attachments WHERE bid_id = $1 AND company_id = $2 AND removed_at IS NULL ORDER BY created_at`, [bid.id, bid.company_id]);
     return { body: r.rows.map(projectAttachment) };
@@ -1335,7 +1408,7 @@ export function authorizeAttachmentDownload(deps: JobBoardDeps, actor: JobBoardA
       const bid = await loadBid(deps, deps.pool, a.bid_id);
       if (!(admin && bidVisibleToAdmin(bid))) {
         if (!actor.worker) fail(404, "Attachment not found");
-        if (bid.contractor_id !== actor.worker!.workerId || bid.company_id !== actor.worker!.companyId) fail(404, "Attachment not found");
+        try { await requireOwnBid(deps.pool, bid, actor.worker!); } catch { fail(404, "Attachment not found"); }
       }
     } else if (!admin) {
       const post = await loadPost(deps, deps.pool, a.job_post_id);
@@ -1366,7 +1439,7 @@ export function removeAttachment(deps: JobBoardDeps, actor: JobBoardActor, attac
       if (a.bid_id) {
         const bid = await loadBid(deps, c, a.bid_id);
         if (!actor.worker) fail(404, "Attachment not found");
-        requireOwnBid(bid, actor.worker!);
+        await requireOwnBid(c, bid, actor.worker!);
         if (!bidIsContractorEditable(bid.status)) fail(409, "This bid can no longer be changed");
       } else {
         await requireManage(actor, a.company_id, "Attachment not found");

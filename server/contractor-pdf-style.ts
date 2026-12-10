@@ -9,6 +9,8 @@
  * All three variants honor contractor_branding.primary_color and secondary_color
  * when present, and fall back to PayLink defaults otherwise.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 
@@ -23,6 +25,31 @@ export interface DocStyle {
   footerText: string | null;
   /** Absolute or app-relative path to the contractor's logo (from contractor_branding.logo_path). Null when no logo uploaded. */
   logoPath: string | null;
+  /** PNG/JPEG bytes of the posting company's logo, when one is set and readable (job-board documents only). */
+  logoImage?: { data: Uint8Array; format: "PNG" | "JPEG" } | null;
+}
+
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * Read a company logo for embedding. Only files inside <cwd>/uploads, PNG or
+ * JPEG by magic bytes, up to 2 MB. Anything else → null (document renders
+ * without a logo, never fails).
+ */
+export function loadCompanyLogo(logoPath: string | null | undefined, root = process.cwd()): { data: Uint8Array; format: "PNG" | "JPEG" } | null {
+  try {
+    if (!logoPath || typeof logoPath !== "string" || /^[a-z]+:/i.test(logoPath)) return null;
+    const uploads = path.resolve(root, "uploads");
+    const abs = path.resolve(root, logoPath.replace(/^\/+/, ""));
+    if (!abs.startsWith(uploads + path.sep)) return null;
+    const st = fs.statSync(abs);
+    if (!st.isFile() || st.size === 0 || st.size > LOGO_MAX_BYTES) return null;
+    const data = new Uint8Array(fs.readFileSync(abs));
+    if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) return { data, format: "PNG" };
+    if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return { data, format: "JPEG" };
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 const DEFAULT_PRIMARY: Rgb = [13, 148, 136];
@@ -51,6 +78,7 @@ export async function resolveDocStyle(
   templateId: string | null | undefined,
   contractorWorkerId: string | null | undefined,
   companyId?: string | null,
+  opts: { postingCompanyBranding?: boolean } = {},
 ): Promise<DocStyle> {
   let variant: StyleVariant = "modern";
   let businessName: string | null = null;
@@ -79,6 +107,30 @@ export async function resolveDocStyle(
       variant = normalizeVariant(row?.layout_variant);
     } catch {
       /* leave default */
+    }
+  }
+  // Job-board documents (proposal/invoice for work a company posted) carry the
+  // POSTING company's optional logo and color. Unset → the existing style below.
+  if (opts.postingCompanyBranding && companyId) {
+    try {
+      const cb = await db.execute(
+        sql`SELECT accent_color, dba_name, legal_name, footer_text, logo_path
+              FROM company_branding WHERE company_id = ${companyId} ORDER BY updated_at DESC NULLS LAST LIMIT 1`,
+      );
+      const row = cb.rows[0] as { accent_color?: string; dba_name?: string; legal_name?: string; footer_text?: string; logo_path?: string } | undefined;
+      if (row && (row.accent_color || row.logo_path || row.dba_name || row.legal_name)) {
+        return {
+          variant,
+          primaryRgb: hexToRgb(row.accent_color, DEFAULT_PRIMARY),
+          secondaryRgb: hexToRgb(row.accent_color, DEFAULT_SECONDARY),
+          businessName: row.dba_name || row.legal_name || null,
+          footerText: row.footer_text || null,
+          logoPath: row.logo_path || null,
+          logoImage: loadCompanyLogo(row.logo_path),
+        };
+      }
+    } catch {
+      /* fall through to the existing style */
     }
   }
   if (contractorWorkerId) {
@@ -166,6 +218,10 @@ export function renderDocHeader(
   const [pr, pg, pb] = style.primaryRgb;
   const [sr, sg, sb] = style.secondaryRgb;
   const { displayName, documentTypeLabel, documentNumberLabel, dateLabel } = opts;
+  // An explicit logo wins; otherwise use the posting company's logo carried on
+  // the style (job-board documents). Its pixel size isn't known, so it is fitted
+  // as a square — the same box the job-board header used before.
+  if (!logo && style.logoImage) logo = { ...style.logoImage, width: 1, height: 1 };
 
   if (style.variant === "modern") {
     doc.setFillColor(pr, pg, pb);

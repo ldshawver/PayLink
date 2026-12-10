@@ -182,8 +182,8 @@ async function main() {
       ok("same-tenant contractor sees a sibling-company posting", shared.some((p: any) => p.id === oneTime.id));
       ok("sibling-company discovery preserves invite-only visibility", !shared.some((p: any) => p.id === invitedOnly.id));
       const detail = (await svc.getPost(deps, CB1, oneTime.id) as any).body;
-      ok("sibling-company detail is browse-only and omits attachments", detail?.id === oneTime.id &&
-        detail.acceptingSubmissions === false && detail.attachments.length === 0);
+      ok("sibling-company detail of a tenant-wide posting accepts proposals", detail?.id === oneTime.id &&
+        detail.acceptingSubmissions === true && Array.isArray(detail.attachments));
       okR("manager restricts the posting to its own company", await svc.updatePost(deps, ADMIN_A, oneTime.id, { contractorAudience: "company" }), 200);
       ok("company-only posts are absent from sibling discovery", !(await svc.listAvailablePosts(deps, CB1) as any).body.some((p: any) => p.id === oneTime.id));
       okR("company-only posting rejects direct sibling detail", await svc.getPost(deps, CB1, oneTime.id), 404);

@@ -1,3 +1,4 @@
+import { contractorTotalsByPayer, contractorIdsPaidByCompany, necThreshold } from "./contractor-marketplace/payer-totals";
 import { eq, and, desc, sql, gte, lte, isNull, or, inArray, ne, notInArray } from "drizzle-orm";
 import { db } from "./db";
 import { getLocalDateStr, localTimeToUTC } from "./timezone-utils";
@@ -879,7 +880,7 @@ export interface IStorage {
   get1099SummaryByWorker(companyId: string, workerId: string, year: number): Promise<Contractor1099Summary | undefined>;
   upsert1099Summary(data: InsertContractor1099Summary): Promise<Contractor1099Summary>;
   update1099Summary(id: string, data: Partial<Contractor1099Summary>): Promise<Contractor1099Summary | undefined>;
-  calculate1099Summary(companyId: string, workerId: string, year: number): Promise<{ cashTotal: number; tradeTotal: number; total: number; missingW9: boolean }>;
+  calculate1099Summary(companyId: string, workerId: string, year: number): Promise<{ cashTotal: number; tradeTotal: number; total: number; missingW9: boolean; threshold: number }>;
   generateAll1099Summaries(companyId: string, year: number): Promise<Contractor1099Summary[]>;
 
   // Platform Modules
@@ -4068,18 +4069,16 @@ export class DatabaseStorage implements IStorage {
     return r;
   }
 
-  async calculate1099Summary(companyId: string, workerId: string, year: number): Promise<{ cashTotal: number; tradeTotal: number; total: number; missingW9: boolean }> {
-    const invoiceRows = await db.select().from(contractorInvoices).where(
-      and(
-        eq(contractorInvoices.companyId, companyId),
-        eq(contractorInvoices.contractorId, workerId),
-        eq(contractorInvoices.is1099Reportable, true),
-        eq(contractorInvoices.status, "paid")
-      )
-    );
-    const cashTotal = invoiceRows
-      .filter(inv => inv.invoiceDate && inv.invoiceDate.startsWith(String(year)))
-      .reduce((sum, inv) => sum + parseFloat(inv.paidAmount || inv.amount), 0);
+  /**
+   * 1099-NEC totals for ONE payer company. Cash = what this company actually
+   * paid the contractor in the calendar year (payment date; voided and
+   * card/network payments excluded; confirmed contractor payroll included) —
+   * see server/contractor-marketplace/payer-totals.ts. The contractor may be
+   * a sibling-company contractor paid for this company's posted work.
+   */
+  async calculate1099Summary(companyId: string, workerId: string, year: number): Promise<{ cashTotal: number; tradeTotal: number; total: number; missingW9: boolean; threshold: number }> {
+    const [payer] = await contractorTotalsByPayer((db as any).$client, workerId, year, [companyId]);
+    const cashTotal = payer ? Number(payer.reportable) : 0;
 
     const tradeRows = await db.select().from(tradeTransactions).where(
       and(
@@ -4093,32 +4092,35 @@ export class DatabaseStorage implements IStorage {
       .filter(t => t.taxYear === year)
       .reduce((sum, t) => sum + parseFloat(t.fairMarketValue), 0);
 
-    // W-9 status is derived from the canonical contractor-compliance view,
-    // which includes an existing W-9 that only lives in worker_documents.
-    const hasW9 = await this.contractorHasCurrentW9(companyId, workerId);
+    // W-9: the contractor's tax details live with their profile — accept a W-9
+    // on file with the paying company or with the contractor's own company.
+    const [w] = await db.select({ companyId: workers.companyId }).from(workers).where(eq(workers.id, workerId));
+    const hasW9 = (await this.contractorHasCurrentW9(companyId, workerId))
+      || (!!w?.companyId && w.companyId !== companyId && await this.contractorHasCurrentW9(w.companyId, workerId));
 
-    return { cashTotal, tradeTotal, total: cashTotal + tradeTotal, missingW9: !hasW9 };
+    return { cashTotal, tradeTotal, total: cashTotal + tradeTotal, missingW9: !hasW9, threshold: necThreshold(year) };
   }
 
   async generateAll1099Summaries(companyId: string, year: number): Promise<Contractor1099Summary[]> {
-    const companyWorkers = await db.select().from(workers).where(
-      and(eq(workers.companyId, companyId), eq(workers.workerType, "contractor" as any))
-    );
+    // Every contractor THIS company paid (including same-tenant contractors of a
+    // sibling company paid for this company's posted work) plus its own contractors.
+    const workerIds = await contractorIdsPaidByCompany((db as any).$client, companyId, year);
 
     const results: Contractor1099Summary[] = [];
-    for (const worker of companyWorkers) {
-      const calc = await this.calculate1099Summary(companyId, worker.id, year);
+    for (const workerId of workerIds) {
+      const calc = await this.calculate1099Summary(companyId, workerId, year);
+      const meets = calc.total >= calc.threshold;
       const summary = await this.upsert1099Summary({
         companyId,
-        workerId: worker.id,
+        workerId,
         taxYear: year,
         cashTotal: calc.cashTotal.toFixed(2),
         tradeTotal: calc.tradeTotal.toFixed(2),
         totalCompensation: calc.total.toFixed(2),
-        meetsThreshold: calc.total >= 600,
-        threshold: "600",
+        meetsThreshold: meets,
+        threshold: String(calc.threshold),
         missingW9: calc.missingW9,
-        status: calc.total >= 600 ? "ready" : "draft",
+        status: meets ? "ready" : "draft",
         lastCalculatedAt: new Date(),
       });
       results.push(summary);

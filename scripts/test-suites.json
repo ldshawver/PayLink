@@ -216,6 +216,7 @@
         "tests/demo-tenant-purge-db.test.ts",
         "tests/uploads-access-db.test.ts",
         "tests/contractor-job-board-db.test.ts",
+        "tests/cross-company-contractor-workflow-db.test.ts",
         "tests/job-board-public-schema-db.test.ts",
         "tests/job-board-public-access-db.test.ts",
         "tests/feedback-applicant-access-db.test.ts",
