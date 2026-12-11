@@ -61,7 +61,10 @@ jobs:
           port: ${{ secrets.APP_VPS_PORT }}
           timeout: 30s
           command_timeout: 25m
-          script_stop: true
+          # script_stop must stay off: it injects "exit if $? != 0" after every
+          # line, which exits 1 silently inside a multi-line else branch ($? is
+          # the false if-test). The script's own set -Eeuo pipefail stops on errors.
+          script_stop: false
           script: |
             set -Eeuo pipefail
             TARGET="${{ inputs.target }}"
