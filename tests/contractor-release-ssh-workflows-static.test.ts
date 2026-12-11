@@ -26,4 +26,13 @@ for (const file of [
   assert.match(workflow, /script: \|\n\s+set -Eeuo pipefail\n/, `${file} script must start with set -Eeuo pipefail`);
 }
 
-console.log("PASS: contractor release SSH workflows do not use script_stop");
+// 0037-0040 never record themselves: production must already have them in its
+// ledger; only staging may apply (IF NOT EXISTS) and record them.
+const apply = fs.readFileSync(".github/workflows/apply-contractor-workflow-migrations.yml", "utf8");
+assert.match(apply, /if \[ "\$TARGET" = "production" \]; then\n\s+for v in 0037 0038 0039 0040; do HAS "\$v" \|\| \{ echo "ERROR/);
+assert.match(apply, /if \[ "\$TARGET" = "staging" \]; then\n\s+for v in 0037 0038 0039 0040; do/);
+assert.ok(apply.indexOf('if [ "$TARGET" = "staging" ]; then') > apply.indexOf("backup verified"), "staging ledger backfill runs after the verified backup");
+const rehearse = fs.readFileSync(".github/workflows/rehearse-contractor-workflow.yml", "utf8");
+assert.match(rehearse, /\|\| fail "\$v missing from the source ledger"/);
+
+console.log("PASS: contractor release SSH workflows do not use script_stop; only staging backfills 0037-0040");

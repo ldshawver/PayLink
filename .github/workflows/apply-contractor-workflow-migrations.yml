@@ -102,14 +102,24 @@ jobs:
               echo "0046 paypal_webhook_events: $(PSQL -c "SELECT to_regclass('public.paypal_webhook_events') IS NOT NULL")"
               echo "0047 job_posts.contractor_audience: $(PSQL -c "SELECT count(*) FROM information_schema.columns WHERE table_name='job_posts' AND column_name='contractor_audience'")"
               echo "0049 contractor_proposals.pricing_type: $(PSQL -c "SELECT count(*) FROM information_schema.columns WHERE table_name='contractor_proposals' AND column_name='pricing_type'")"
-              echo "0050 legacy exemptions: $(PSQL -c "SELECT CASE WHEN to_regclass('public.contractor_gate_legacy_exemptions') IS NULL THEN 'table missing' ELSE (SELECT count(*)::text FROM contractor_gate_legacy_exemptions) END")"
+              echo "0037-0040 objects (users.active_session_id, password_reset_tokens, platform_settings, ai_controls): $(PSQL -c "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name='users' AND column_name='active_session_id') || ',' || (to_regclass('public.password_reset_tokens') IS NOT NULL) || ',' || (to_regclass('public.platform_settings') IS NOT NULL) || ',' || (to_regclass('public.ai_controls') IS NOT NULL)")"
+              if [ "$(PSQL -c "SELECT to_regclass('public.contractor_gate_legacy_exemptions') IS NOT NULL")" = "t" ]; then
+                echo "0050 legacy exemptions: $(PSQL -c "SELECT count(*) FROM contractor_gate_legacy_exemptions")"
+              else
+                echo "0050 legacy exemptions: table missing"
+              fi
               echo "active contractors without Contractor Hub onboarding: $(PSQL -c "SELECT count(*) FROM workers w WHERE w.worker_type='contractor' AND w.status::text='active' AND NOT EXISTS (SELECT 1 FROM worker_onboarding o WHERE o.worker_id=w.id AND o.package_key='contractor_hub_v2')")"
             }
             echo "== before"; report
             if [ "$MODE" != "apply" ]; then echo "preflight only: nothing changed"; exit 0; fi
 
             HAS() { [ "$(PSQL -c "SELECT count(*) FROM paylink_migrations.applied WHERE version = '$1'")" = "1" ]; }
-            for v in 0037 0038 0039 0040; do HAS "$v" || { echo "ERROR: $v is not in the ledger; resolve before applying 0041+" >&2; exit 1; }; done
+            # 0037-0040 never record themselves. Production's ledger has them; staging's
+            # schema was built without the ledger, so on staging only they are applied
+            # (each is CREATE/ADD ... IF NOT EXISTS) and recorded below, after the backup.
+            if [ "$TARGET" = "production" ]; then
+              for v in 0037 0038 0039 0040; do HAS "$v" || { echo "ERROR: $v is not in the ledger; resolve before applying 0041+" >&2; exit 1; }; done
+            fi
 
             mkdir -p "$BACKUP_DIR" 2>/dev/null || true
             if [ ! -w "$BACKUP_DIR" ]; then BACKUP_DIR="${HOME:-/home/paylinkssh}/paylink-predeploy-backups"; mkdir -p "$BACKUP_DIR"; fi
@@ -131,6 +141,13 @@ jobs:
               echo "applying $f"
               psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/$1.sql"
             }
+            if [ "$TARGET" = "staging" ]; then
+              for v in 0037 0038 0039 0040; do
+                HAS "$v" && continue
+                apply "$v"
+                PSQL -c "INSERT INTO paylink_migrations.applied (version, name) VALUES ('$v', 'recorded by apply-contractor-workflow-migrations (staging)') ON CONFLICT (version) DO NOTHING" >/dev/null
+              done
+            fi
             for v in 0041 0042 0043 0044 0045; do HAS "$v" || apply "$v"; done
             apply 0046
             apply 0047
