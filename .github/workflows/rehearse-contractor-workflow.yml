@@ -108,14 +108,12 @@ jobs:
             # Same order as apply-contractor-workflow-migrations.yml.
             HAS() { [ "$(T -d xco_rehearsal -At -c "SELECT count(*) FROM paylink_migrations.applied WHERE version = '$1'")" = "1" ]; }
             apply() { f="$(ls migrations/$1_*.sql)"; echo "applying $f"; T -d xco_rehearsal -f "$f" >/dev/null; }
-            # 0037-0040 never record themselves. Production must already have them in
-            # its ledger; staging's ledger lacks them, so (as the apply workflow does on
-            # staging) they are applied idempotently and recorded.
+            # 0037-0040 never record themselves, so no environment's ledger lists them.
+            # As the apply workflow does, each missing one is applied (IF NOT EXISTS) and recorded.
             for v in 0037 0038 0039 0040; do
               HAS "$v" && continue
-              [ "${{ inputs.source }}" = "staging" ] || fail "$v missing from the source ledger"
               apply "$v"
-              T -d xco_rehearsal -c "INSERT INTO paylink_migrations.applied (version, name) VALUES ('$v', 'recorded by rehearsal (staging)') ON CONFLICT (version) DO NOTHING" >/dev/null
+              T -d xco_rehearsal -c "INSERT INTO paylink_migrations.applied (version, name) VALUES ('$v', 'recorded by rehearsal') ON CONFLICT (version) DO NOTHING" >/dev/null
             done
             for v in 0041 0042 0043 0044 0045; do HAS "$v" || apply "$v"; done
             apply 0046; apply 0047

@@ -26,13 +26,18 @@ for (const file of [
   assert.match(workflow, /script: \|\n\s+set -Eeuo pipefail\n/, `${file} script must start with set -Eeuo pipefail`);
 }
 
-// 0037-0040 never record themselves: production must already have them in its
-// ledger; only staging may apply (IF NOT EXISTS) and record them.
+// 0037-0040 never record themselves (no environment's ledger lists them): the
+// apply workflow applies (IF NOT EXISTS) and records them only after the verified backup.
 const apply = fs.readFileSync(".github/workflows/apply-contractor-workflow-migrations.yml", "utf8");
-assert.match(apply, /if \[ "\$TARGET" = "production" \]; then\n\s+for v in 0037 0038 0039 0040; do HAS "\$v" \|\| \{ echo "ERROR/);
-assert.match(apply, /if \[ "\$TARGET" = "staging" \]; then\n\s+for v in 0037 0038 0039 0040; do/);
-assert.ok(apply.indexOf('if [ "$TARGET" = "staging" ]; then') > apply.indexOf("backup verified"), "staging ledger backfill runs after the verified backup");
-const rehearse = fs.readFileSync(".github/workflows/rehearse-contractor-workflow.yml", "utf8");
-assert.match(rehearse, /\|\| fail "\$v missing from the source ledger"/);
+const backfill = apply.indexOf("for v in 0037 0038 0039 0040; do\n              HAS \"$v\" && continue");
+assert.ok(backfill > 0, "0037-0040 backfill loop present");
+assert.ok(backfill > apply.indexOf("backup verified"), "0037-0040 backfill runs after the verified backup");
+assert.ok(backfill < apply.indexOf("for v in 0041 0042"), "0037-0040 recorded before 0041 (which requires 0037)");
+for (const v of ["0037", "0038", "0039", "0040"]) {
+  const sql = fs.readFileSync(fs.readdirSync("migrations").map((f) => `migrations/${f}`).find((f) => f.startsWith(`migrations/${v}_`))!, "utf8");
+  const stmts = sql.replace(/--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean);
+  for (const stmt of stmts) assert.match(stmt, /IF NOT EXISTS/i, `${v} must stay idempotent: ${stmt.slice(0, 60)}`);
+}
+assert.match(apply, /0041 blocker, duplicate \(company_id, employee_number\) pairs/);
 
-console.log("PASS: contractor release SSH workflows do not use script_stop; only staging backfills 0037-0040");
+console.log("PASS: contractor release SSH workflows do not use script_stop; 0037-0040 backfill is idempotent and backup-gated");
