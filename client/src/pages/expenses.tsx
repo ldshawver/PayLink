@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -70,10 +70,14 @@ function cutCheckEligibility(
   e: any,
   fundedCompanyIds: Set<string>,
   fundingKnown: boolean,
+  canChooseCompany: boolean,
 ): { ok: boolean; reason: string | null } {
   const base = baseExpensePayEligibility(e);
   if (!base.ok) return base;
-  if (fundingKnown && e?.companyId && !fundedCompanyIds.has(String(e.companyId))) {
+  // The paying company + bank account are chosen in the Cut Check dialog, and the
+  // funding list only covers the session company — so it can rule an expense out
+  // only for a user who has no other company to pay from.
+  if (fundingKnown && !canChooseCompany && fundedCompanyIds.size === 0) {
     return { ok: false, reason: "Funding account required" };
   }
   return { ok: true, reason: null };
@@ -615,7 +619,7 @@ export default function ExpensesPage() {
   const [rejectReason, setRejectReason] = useState("");
   const [printCheckTarget, setPrintCheckTarget] = useState<any | null>(null);
   const [, navigate] = useLocation();
-  const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "" });
+  const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "", companyId: "", remittanceSourceId: "" });
   const [invoicePrintTarget, setInvoicePrintTarget] = useState<any | null>(null);
   const [invoicePrintForm, setInvoicePrintForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "" });
   const [markPaidExpenseId, setMarkPaidExpenseId] = useState<string | null>(null);
@@ -666,14 +670,38 @@ export default function ExpensesPage() {
       .map(s => String(s.companyId)),
   );
 
-  // The open Cut Check dialog's expense has no enabled, routable funding account.
-  const printCheckNeedsFunding =
-    !!printCheckTarget && remittanceSourcesLoaded && !!printCheckTarget.companyId &&
-    !fundedCompanyIds.has(String(printCheckTarget.companyId));
+  // Companies the user can pay from (scheduling-only siblings are not payable).
+  const payableCompanies = (companies as any[]).filter(c => !c.schedulingOnly);
+
+  // Bank accounts of the paying company chosen in the Cut Check dialog. Only
+  // enabled accounts with both routing + account numbers can print a check.
+  const { data: dialogSources = [], isFetching: dialogSourcesLoading } = useQuery<any[]>({
+    queryKey: ["/api/remittance-sources", { companyId: printCheckForm.companyId }],
+    queryFn: async () => {
+      const r = await fetch(`/api/remittance-sources?companyId=${encodeURIComponent(printCheckForm.companyId)}`, { credentials: "include" });
+      return r.ok ? r.json() : [];
+    },
+    enabled: canCutCheck && !!printCheckTarget && !!printCheckForm.companyId,
+  });
+  const usableDialogSources = (dialogSources as any[]).filter(
+    s => String(s?.companyId) === printCheckForm.companyId &&
+      String(s?.status ?? "").toLowerCase() === "enabled" && s?.routingNumber && s?.accountNumber,
+  );
+  useEffect(() => {
+    if (!printCheckTarget || dialogSourcesLoading) return;
+    if (usableDialogSources.some(s => s.id === printCheckForm.remittanceSourceId)) return;
+    const first = usableDialogSources[0]?.id ?? "";
+    if (first !== printCheckForm.remittanceSourceId) setPrintCheckForm(f => ({ ...f, remittanceSourceId: first }));
+  }, [printCheckTarget, dialogSourcesLoading, usableDialogSources.map(s => s.id).join(","), printCheckForm.remittanceSourceId]);
+  const printCheckCompanyLocked = !!printCheckTarget?.companyId &&
+    String(printCheckTarget?.paymentStatus ?? "").toLowerCase() === "partially_paid";
+  const printCheckReady = !!printCheckForm.companyId && !!printCheckForm.remittanceSourceId && !!printCheckForm.payeeName;
+  // The chosen paying company has no bank account a check can be drawn on.
+  const printCheckNeedsFunding = !!printCheckTarget && !!printCheckForm.companyId && !dialogSourcesLoading && usableDialogSources.length === 0;
 
   function renderCutCheckAction(e: any) {
     if (!canCutCheck) return null;
-    const { ok, reason } = cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded);
+    const { ok, reason } = cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded, payableCompanies.length > 1);
     const rp = recordPaymentEligibility(e);
     const isPaid = String(e?.paymentStatus ?? "").toLowerCase() === "paid";
     const isPartial = String(e?.paymentStatus ?? "").toLowerCase() === "partially_paid";
@@ -738,7 +766,7 @@ export default function ExpensesPage() {
 
   // Expenses this user could cut a check for right now (mirrors the per-row gate).
   const eligibleCutCheckExpenses = canCutCheck
-    ? allExpenses.filter((e: any) => cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded).ok)
+    ? allExpenses.filter((e: any) => cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded, payableCompanies.length > 1).ok)
     : [];
 
   /**
@@ -876,6 +904,8 @@ export default function ExpensesPage() {
           payeeCityStateZip: form.payeeCityStateZip,
           memo: form.memo,
           amount: parseFloat(form.amount),
+          companyId: form.companyId,
+          remittanceSourceId: form.remittanceSourceId,
         }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.message || e.error || "Failed to issue check"); }
@@ -897,6 +927,7 @@ export default function ExpensesPage() {
       preview: "1",
       payeeName: form.payeeName, payeeAddress: form.payeeAddress,
       payeeCityStateZip: form.payeeCityStateZip, memo: form.memo,
+      companyId: form.companyId, remittanceSourceId: form.remittanceSourceId,
       ...(form.amount ? { amount: String(parseFloat(form.amount)) } : {}),
     });
     window.open(`/api/expenses/${id}/print-check?${q.toString()}`, "_blank");
@@ -911,6 +942,8 @@ export default function ExpensesPage() {
       memo: expense.memo || expense.description || "",
       amount: expense.amount || "",
       idempotencyKey: crypto.randomUUID(),
+      companyId: expense.companyId ? String(expense.companyId) : payableCompanies.length === 1 ? String(payableCompanies[0].id) : "",
+      remittanceSourceId: "",
     });
     setPrintCheckTarget(expense);
   }
@@ -1560,6 +1593,60 @@ export default function ExpensesPage() {
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2 space-y-1">
+                <Label>Paying Company <span className="text-destructive">*</span></Label>
+                <Select
+                  value={printCheckForm.companyId}
+                  onValueChange={v => setPrintCheckForm(f => ({ ...f, companyId: v, remittanceSourceId: "", idempotencyKey: crypto.randomUUID() }))}
+                  disabled={printCheckCompanyLocked}
+                >
+                  <SelectTrigger data-testid="select-check-company"><SelectValue placeholder="Select the company this expense is for" /></SelectTrigger>
+                  <SelectContent>{payableCompanies.map((c: any) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}</SelectContent>
+                </Select>
+                {printCheckCompanyLocked ? (
+                  <p className="text-xs text-muted-foreground">This expense is partially paid, so its company can't be changed.</p>
+                ) : printCheckForm.companyId && printCheckForm.companyId !== String(printCheckTarget?.companyId ?? "") ? (
+                  <p className="text-xs text-amber-600" data-testid="text-check-company-reassign">
+                    {printCheckTarget?.companyId ? "The expense will be moved to this company when the check is cut." : "The expense will be assigned to this company when the check is cut."}
+                  </p>
+                ) : null}
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Pay From (bank account) <span className="text-destructive">*</span></Label>
+                <Select
+                  value={printCheckForm.remittanceSourceId}
+                  onValueChange={v => setPrintCheckForm(f => ({ ...f, remittanceSourceId: v, idempotencyKey: crypto.randomUUID() }))}
+                  disabled={!printCheckForm.companyId || usableDialogSources.length === 0}
+                >
+                  <SelectTrigger data-testid="select-check-funding-account">
+                    <SelectValue placeholder={!printCheckForm.companyId ? "Select a company first" : dialogSourcesLoading ? "Loading bank accounts…" : "No bank account available"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {usableDialogSources.map((s: any) => (
+                      <SelectItem key={s.id} value={String(s.id)}>
+                        {s.name}{s.institution ? ` · ${s.institution}` : ""} · ••••{String(s.accountNumber).slice(-4)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {printCheckNeedsFunding && (
+                  <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="notice-cut-check-no-funding">
+                    This company has no enabled bank account (remittance source) with routing and account numbers.{" "}
+                    <a
+                      href="/app/payroll?tab=remittance-sources"
+                      className="underline font-medium"
+                      onClick={(ev) => { ev.preventDefault(); setPrintCheckTarget(null); navigate("/app/payroll?tab=remittance-sources"); }}
+                      data-testid="link-cut-check-remittance-sources"
+                    >
+                      Add one under Payroll → Remittance Sources
+                    </a>
+                    , or pick another company.
+                  </div>
+                )}
+                {printCheckForm.remittanceSourceId && (
+                  <p className="text-xs text-muted-foreground">The routing and account numbers of this account print on the check, and the check number comes from it.</p>
+                )}
+              </div>
+              <div className="col-span-2 space-y-1">
                 <Label>Payee Name <span className="text-destructive">*</span></Label>
                 <Input
                   value={printCheckForm.payeeName}
@@ -1610,33 +1697,20 @@ export default function ExpensesPage() {
                 />
               </div>
             </div>
-            {printCheckTarget && printCheckNeedsFunding && (
-              <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="notice-cut-check-no-funding">
-                No enabled bank account (remittance source) is set up for this expense's company, so a check can't be cut yet.{" "}
-                <a
-                  href="/app/payroll?tab=remittance-sources"
-                  className="underline font-medium"
-                  onClick={(ev) => { ev.preventDefault(); setPrintCheckTarget(null); navigate("/app/payroll?tab=remittance-sources"); }}
-                  data-testid="link-cut-check-remittance-sources"
-                >
-                  Add one under Payroll → Remittance Sources
-                </a>
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPrintCheckTarget(null)} data-testid="button-cancel-print-check">Cancel</Button>
             <Button
               variant="outline"
               onClick={() => { if (printCheckTarget) previewExpenseCheck(String(printCheckTarget.id), printCheckForm); }}
-              disabled={!printCheckForm.payeeName}
+              disabled={!printCheckReady}
               data-testid="button-preview-print-check"
             >
               <Printer className="h-4 w-4 mr-1" />Preview
             </Button>
             <Button
               onClick={() => { if (printCheckTarget) printCheckMutation.mutate({ id: String(printCheckTarget.id), form: printCheckForm }); }}
-              disabled={printCheckMutation.isPending || printCheckNeedsFunding || !printCheckForm.payeeName || !printCheckForm.amount}
+              disabled={printCheckMutation.isPending || printCheckNeedsFunding || !printCheckForm.payeeName || !printCheckReady || !printCheckForm.amount}
               data-testid="button-confirm-print-check"
             >
               {printCheckMutation.isPending

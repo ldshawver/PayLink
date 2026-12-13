@@ -12901,8 +12901,21 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   // Resolve an expense + its company scope + funding account for a check render.
   // PURE READ — no financial writes. Throws ExpenseRuleError.
-  async function resolveExpenseCheckContext(expenseId: string, req: any, sessionCompanyIdArg?: string | null): Promise<{
-    expense: any; companyId: string; company: any; remittanceSource: any; layoutConfig: any; calibrationOffsets: any;
+  //
+  // opts.companyId — the company the expense is paid for (chosen in the Cut Check
+  //   dialog). Defaults to the expense's stored company; an expense with no
+  //   stored company falls back to the submitter's company, then the session
+  //   company. Choosing a company other than the stored one is only allowed while
+  //   the expense has no live (non-void) payments; cut-check then persists it.
+  // opts.remittanceSourceId — the funding bank account whose routing/account
+  //   numbers print on the check. Must belong to the resolved company. Defaults
+  //   to that company's oldest enabled account that has both numbers.
+  // opts.allowDisabledSource — reprint/reissue of an already-issued check may use
+  //   the account it was drawn on even if it has since been disabled.
+  async function resolveExpenseCheckContext(expenseId: string, req: any, sessionCompanyIdArg?: string | null, opts: {
+    companyId?: unknown; remittanceSourceId?: unknown; allowDisabledSource?: boolean;
+  } = {}): Promise<{
+    expense: any; companyId: string; companyReassigned: boolean; company: any; remittanceSource: any; layoutConfig: any; calibrationOffsets: any;
   }> {
     const expense = epRow(await db.execute(sql`SELECT * FROM expenses WHERE id = ${expenseId}`));
     if (!expense) throw new ExpenseRuleError(404, "EXPENSE_NOT_FOUND", "Expense not found");
@@ -12914,18 +12927,86 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     if (expense.company_id && !(await canAccessCompany(user!, expense.company_id))) {
       throw new ExpenseRuleError(403, "ACCESS_DENIED", "Access denied");
     }
-    const companyId = expense.company_id || sessionCompanyId;
-    const company = epRow(companyId ? await db.execute(sql`SELECT * FROM companies WHERE id = ${companyId}`) : { rows: [] });
-    const rs = epRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE company_id = ${companyId} AND status = 'enabled' ORDER BY created_at ASC LIMIT 1`));
+    // A company-less expense belongs to its submitter's company; without this check
+    // any manager could claim (and pay) another tenant's unassigned expense.
+    const ownerCompanyId = await expenseOwnerCompanyId({ companyId: expense.company_id, submitterId: expense.submitter_id });
+    if (!(await canAccessStoredCompany(user, ownerCompanyId))) {
+      throw new ExpenseRuleError(403, "ACCESS_DENIED", "Access denied");
+    }
+    const requestedCompanyId = typeof opts.companyId === "string" && opts.companyId.trim() ? opts.companyId.trim() : null;
+    const requestedSourceId = typeof opts.remittanceSourceId === "string" && opts.remittanceSourceId.trim() ? opts.remittanceSourceId.trim() : null;
+    const companyId: string | null = requestedCompanyId
+      || expense.company_id
+      || ownerCompanyId
+      || sessionCompanyId
+      || null;
+    if (!companyId) {
+      throw new ExpenseRuleError(400, "COMPANY_REQUIRED", "Select the company this expense is for before cutting a check.");
+    }
+    const companyReassigned = String(companyId) !== String(expense.company_id ?? "");
+    if (companyReassigned) {
+      // The chosen paying company must be one the actor may act for.
+      if (!(await canAccessCompany(user!, companyId))) throw new ExpenseRuleError(403, "ACCESS_DENIED", "Access denied");
+      // Never across tenants — including for platform roles, who pass canAccessCompany everywhere.
+      if (ownerCompanyId && ownerCompanyId !== companyId &&
+          (await getTenantIdForCompany(ownerCompanyId)) !== (await getTenantIdForCompany(companyId))) {
+        throw new ExpenseRuleError(403, "EXPENSE_CROSS_TENANT", "This expense belongs to a different organization and can't be paid by the selected company.");
+      }
+      if (expense.company_id) {
+        const live = epRow(await db.execute(sql`SELECT COUNT(*)::int AS n FROM expense_payments WHERE expense_id = ${expenseId} AND status <> 'void'`));
+        if (Number(live?.n ?? 0) > 0) {
+          throw new ExpenseRuleError(409, "EXPENSE_COMPANY_LOCKED", "This expense already has a payment recorded, so its company can no longer be changed.");
+        }
+      }
+    }
+    const company = epRow(await db.execute(sql`SELECT * FROM companies WHERE id = ${companyId}`));
+    if (!company) throw new ExpenseRuleError(400, "COMPANY_NOT_FOUND", "The selected company was not found.");
+    const companyLabel = String(company.name || "this company");
+    let rs: any;
+    if (requestedSourceId) {
+      rs = epRow(await db.execute(sql`SELECT * FROM remittance_sources WHERE id = ${requestedSourceId} AND company_id = ${companyId} LIMIT 1`));
+      if (!rs) {
+        throw new ExpenseRuleError(400, "FUNDING_ACCOUNT_NOT_FOUND", `The selected bank account does not belong to ${companyLabel}.`);
+      }
+      if ((!opts.allowDisabledSource && rs.status !== "enabled") || !rs.routing_number || !rs.account_number) {
+        throw new ExpenseRuleError(400, "FUNDING_ACCOUNT_UNUSABLE", "The selected bank account is disabled or is missing its routing/account number.");
+      }
+    } else {
+      rs = epRow(await db.execute(sql`
+        SELECT * FROM remittance_sources
+        WHERE company_id = ${companyId} AND status = 'enabled'
+          AND COALESCE(routing_number, '') <> '' AND COALESCE(account_number, '') <> ''
+        ORDER BY created_at ASC LIMIT 1`));
+    }
     if (!rs?.routing_number || !rs?.account_number) {
-      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", "No enabled bank account found for this company. Add one in Payroll, on the Remittance Sources tab.");
+      throw new ExpenseRuleError(400, "NO_FUNDING_ACCOUNT", `No enabled bank account with routing and account numbers found for ${companyLabel}. Add one in Payroll, on the Remittance Sources tab, or choose another company.`);
     }
     const tpl = epRow(await db.execute(sql`SELECT layout_config FROM check_templates WHERE company_id = ${companyId} AND is_default = true LIMIT 1`)) as CheckTplRow | undefined;
     return {
-      expense, companyId: String(companyId), company, remittanceSource: rs,
+      expense, companyId: String(companyId), companyReassigned, company, remittanceSource: rs,
       layoutConfig: tpl ? parseLayoutConfig(tpl.layout_config) : undefined,
       calibrationOffsets: rs.calibration_config ? parseCalibrationOffsets(rs.calibration_config) : undefined,
     };
+  }
+
+  // Persist the paying company chosen in the Cut Check dialog onto the LOCKED
+  // expense row (inside the issuing tx). Only allowed while the expense has no
+  // live (non-void) payments; audited as 'company_assigned'. Mutates `e`.
+  async function assignExpenseCompanyInTx(tx: any, e: any, companyId: string, validatedCompanyId: string | null, actorUserId: string | undefined): Promise<void> {
+    if (String(e.company_id ?? "") === companyId) return;
+    // Access/tenant checks ran against validatedCompanyId; refuse if it moved since.
+    if (String(e.company_id ?? "") !== String(validatedCompanyId ?? "")) {
+      throw new ExpenseRuleError(409, "EXPENSE_CHANGED", "This expense was changed by someone else. Reload and try again.");
+    }
+    const live = epRow(await tx.execute(sql`SELECT COUNT(*)::int AS n FROM expense_payments WHERE expense_id = ${e.id} AND status <> 'void'`));
+    if (e.company_id && Number(live?.n ?? 0) > 0) {
+      throw new ExpenseRuleError(409, "EXPENSE_COMPANY_LOCKED", "This expense already has a payment recorded, so its company can no longer be changed.");
+    }
+    await tx.execute(sql`UPDATE expenses SET company_id = ${companyId}, updated_at = NOW() WHERE id = ${e.id}`);
+    await tx.execute(sql`
+      INSERT INTO expense_approval_actions (object_type, object_id, action_type, actor_user_id, company_id, previous_status, new_status, metadata_json)
+      VALUES ('expense', ${e.id}, 'company_assigned', ${actorUserId ?? null}, ${companyId}, ${e.payment_status ?? 'unpaid'}, ${e.payment_status ?? 'unpaid'}, ${JSON.stringify({ previousCompanyId: e.company_id ?? null, companyId })})`);
+    e.company_id = companyId;
   }
 
   async function renderExpenseCheckPdf(ctx: {
@@ -12971,7 +13052,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   const expenseCheckPreview = async (req: any, res: any, sessionCompanyId: string | null | undefined) => {
     try {
       const body = (req.method === "POST" ? req.body : req.query) || {};
-      const ctx = await resolveExpenseCheckContext(String(req.params.id), req, sessionCompanyId);
+      const ctx = await resolveExpenseCheckContext(String(req.params.id), req, sessionCompanyId, {
+        companyId: body.companyId, remittanceSourceId: body.remittanceSourceId,
+      });
       const pdfBytes = await renderExpenseCheckPdf(ctx, {
         amount: body.amount, checkNumber: body.checkNumber, memo: body.memo,
         payeeName: body.payeeName, payeeAddress: body.payeeAddress, payeeCityStateZip: body.payeeCityStateZip,
@@ -13023,7 +13106,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (scopeRow?.company_id && !(await canAccessCompany(scopeUser!, scopeRow.company_id))) {
         return res.status(403).json({ error: "ACCESS_DENIED", message: "Access denied" });
       }
-      const ctx = await resolveExpenseCheckContext(expenseId, req, sessionCompanyId);
+      const ctx = await resolveExpenseCheckContext(expenseId, req, sessionCompanyId, {
+        companyId: (req.body as any)?.companyId, remittanceSourceId: (req.body as any)?.remittanceSourceId,
+      });
       const bodyPayeeName = String((req.body as any)?.payeeName ?? "").trim() || null;
       const bodyPayeeAddress = String((req.body as any)?.payeeAddress ?? "").trim() || null;
       const bodyPayeeCsz = String((req.body as any)?.payeeCityStateZip ?? "").trim() || null;
@@ -13062,7 +13147,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       // Not a replay — enforce eligibility for a fresh issuance.
       const elig = checkExpenseEligibility(
-        { companyId: ctx.expense.company_id, status: ctx.expense.status, paymentStatus: ctx.expense.payment_status, vendor: ctx.expense.vendor, payeeName: ctx.expense.payee_name || bodyPayeeName, isArchived: ctx.expense.is_archived, archivedAt: ctx.expense.archived_at, amount: ctx.expense.amount },
+        { companyId: ctx.companyReassigned ? ctx.companyId : ctx.expense.company_id, status: ctx.expense.status, paymentStatus: ctx.expense.payment_status, vendor: ctx.expense.vendor, payeeName: ctx.expense.payee_name || bodyPayeeName, isArchived: ctx.expense.is_archived, archivedAt: ctx.expense.archived_at, amount: ctx.expense.amount },
         { companyId: ctx.companyId },
       );
       if (!elig.ok) return res.status(elig.code === "EXPENSE_CROSS_COMPANY" ? 403 : 422).json({ error: elig.code, message: elig.message });
@@ -13080,6 +13165,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
             if (!isKeyReplay(raced)) throw new ExpenseRuleError(409, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different expense check.");
             return { payment: raced, checkNumber: String(raced.reference_number ?? ""), replay: true };
           }
+          await assignExpenseCompanyInTx(tx, e, ctx.companyId, ctx.expense.company_id ?? null, req.session.userId);
           const eg = checkExpenseEligibility(
             { companyId: e.company_id, status: e.status, paymentStatus: e.payment_status, vendor: e.vendor, payeeName: e.payee_name, isArchived: e.is_archived, archivedAt: e.archived_at, amount: e.amount },
             { companyId: ctx.companyId },
@@ -13174,7 +13260,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!pay) return res.status(404).json({ message: "Payment not found" });
       const user = await storage.getUser(req.session.userId!);
       if (pay.company_id && !(await canAccessCompany(user!, pay.company_id))) return res.status(403).json({ message: "Access denied" });
-      const ctx = await resolveExpenseCheckContext(String(pay.expense_id), req);
+      const ctx = await resolveExpenseCheckContext(String(pay.expense_id), req, undefined, {
+        companyId: pay.company_id, remittanceSourceId: pay.remittance_source_id, allowDisabledSource: true,
+      });
       const pdf = await renderExpenseCheckPdf(ctx, { amount: pay.amount, checkNumber: pay.reference_number });
       res.set("Content-Type", "application/pdf");
       res.set("X-Reprint", "1");
@@ -13262,7 +13350,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const user = await storage.getUser(req.session.userId!);
       if (orig.company_id && !(await canAccessCompany(user!, orig.company_id))) return res.status(403).json({ message: "Access denied" });
 
-      const ctx = await resolveExpenseCheckContext(String(orig.expense_id), req);
+      const ctx = await resolveExpenseCheckContext(String(orig.expense_id), req, undefined, {
+        // A reissue allocates a NEW check number, so the account must still be enabled.
+        companyId: orig.company_id, remittanceSourceId: orig.remittance_source_id,
+      });
       const newAmountCents = (req.body as any)?.amount !== undefined ? toCents((req.body as any).amount) : toCents(orig.amount);
       if (!Number.isFinite(newAmountCents) || newAmountCents <= 0) return res.status(400).json({ error: "INVALID_AMOUNT", message: "Replacement amount must be a positive number." });
       const fingerprint = expensePaymentFingerprint({
