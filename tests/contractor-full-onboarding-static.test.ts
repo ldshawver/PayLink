@@ -92,11 +92,14 @@ check("POST full: admin + CSRF + demo block", /app\.post\("\/api\/contractor-onb
 check("POST resolve: admin + CSRF + demo block", /app\.post\("\/api\/contractor-onboarding\/captures\/:captureId\/resolve", requireAuth, requireRole\("admin"\), requireCsrfToken, blockDemoWrites/.test(routes));
 check("chosen company is authorized against the admin's own list before anything is created",
   full.indexOf("listOnboardingCompanies(user)") > 0 && full.indexOf("listOnboardingCompanies(user)") < full.indexOf("createContractorForOnboarding("));
-check("company list = home company as admin, or an admin/owner grant", /a\.role IN \('admin','owner'\)/.test(full) && /user\.role === "admin"/.test(full));
+const roles = read("server/contractor-onboarding/roles.ts");
+check("company list = home company for every admin-equivalent role, or an admin/owner grant",
+  /ONBOARDING_ADMIN_ROLES as readonly string\[\]\)\.includes/.test(full) && /a\.role IN \(\$\{roleList\(ONBOARDING_GRANT_ROLES\)\}\)/.test(full)
+  && /"owner"/.test(roles) && /"tenant_admin"/.test(roles) && !/platform_/.test(roles.replace(/\/\*[\s\S]*?\*\//g, "")));
 check("account-setup gate is skipped only for the full flow", /setup\?\.status !== "completed" && !o\.full_flow/.test(esign));
 check("company representative signs first, contractor second", /signingOrder: 1 \},\s*\{ \.\.\.contractor, signingOrder: 2 \}/.test(esign));
 check("representative = the onboarding's creator, and must be an active admin/manager of the same company",
-  /const repId: string \| null = o\.created_by_user_id \|\|/.test(esign) && /u\.role IN \('admin','manager'\)/.test(esign) && !/countersigner_user_id/.test(esign));
+  /const repId: string \| null = o\.created_by_user_id \|\|/.test(esign) && /u\.role IN \(\$\{roleList\(COUNTERSIGN_HOME_ROLES\)\}\)/.test(esign) && !/countersigner_user_id/.test(esign));
 check("completion also requires the representative's signature", /countersigner_mismatch/.test(complete));
 check("capture writes only fixed worker columns (sql.raw from a constant map)", /sql\.raw\(col\)/.test(capture) && /const WORKER_COLUMN/.test(capture) && !/sql\.raw\([^c]/.test(capture));
 check("capture never overwrites a filled column", /COALESCE\(TRIM\(\$\{sql\.raw\(col\)\}\), ''\) = ''/.test(capture));

@@ -23,6 +23,7 @@
  * or signing tokens. Never logged or audited: names, emails, URLs, field values.
  */
 import { sql } from "drizzle-orm";
+import { COUNTERSIGN_GRANT_ROLES, COUNTERSIGN_HOME_ROLES, roleList } from "./roles";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
 import {
@@ -236,9 +237,9 @@ export async function startOnboardingSignature(args: {
         const rep = repId ? firstRow<any>(await tx.execute(sql`
           SELECT u.id, u.email, u.first_name, u.last_name, u.username FROM users u
            WHERE u.id = ${repId} AND COALESCE(u.is_active, true) AND u.email IS NOT NULL
-             AND ((u.company_id = ${o.company_id} AND u.role IN ('admin','manager'))
+             AND ((u.company_id = ${o.company_id} AND u.role IN (${roleList(COUNTERSIGN_HOME_ROLES)}))
                   OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = u.id AND a.company_id = ${o.company_id}
-                               AND a.is_active AND a.role IN ('admin','manager','owner')))`)) : null;
+                               AND a.is_active AND a.role IN (${roleList(COUNTERSIGN_GRANT_ROLES)})))`)) : null;
         if (!rep) return { done: fail(409, "countersigner_not_configured", "The administrator who created this onboarding needs an active account with an email address to sign the agreement first.") };
         if (String(rep.email).toLowerCase() === String(o.email || "").toLowerCase()) {
           return { done: fail(409, "countersigner_is_contractor", "The company representative and the contractor cannot be the same person.") };
