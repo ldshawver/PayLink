@@ -597,6 +597,84 @@ function PaystubsTab({ worker }: { worker: Worker | null }) {
   );
 }
 
+// ─── Tax forms + signed onboarding documents (private, encrypted) ────────────
+
+interface MyTaxForm { id: string; label: string; taxYear: number; payerName: string; postedAt: string }
+interface MyPrivateDoc { id: string; kind: string; label: string; uploadedAt: string }
+
+function TaxFormsAndSignedDocuments() {
+  const { data: taxForms = [] } = useQuery<MyTaxForm[]>({ queryKey: ["/api/my/tax-forms"] });
+  const { data: privateDocs = [] } = useQuery<MyPrivateDoc[]>({ queryKey: ["/api/my/private-documents"] });
+  const signed = privateDocs.filter((d) => d.kind === "signed_contractor_agreement" || d.kind === "signed_w9");
+  if (taxForms.length === 0 && signed.length === 0) return null;
+  return (
+    <div className="space-y-4" data-testid="section-tax-and-signed-documents">
+      {taxForms.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Tax Forms</h3>
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>Form</TableHead><TableHead>Tax year</TableHead><TableHead>Paid by</TableHead><TableHead>Posted</TableHead><TableHead></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
+                  {taxForms.map((f) => (
+                    <TableRow key={f.id} data-testid={`row-tax-form-${f.id}`}>
+                      <TableCell className="font-medium">{f.label}</TableCell>
+                      <TableCell>{f.taxYear}</TableCell>
+                      <TableCell>{f.payerName}</TableCell>
+                      <TableCell>{new Date(f.postedAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-view-tax-form-${f.id}`}>
+                          <a href={`/api/my/tax-forms/${f.id}`} target="_blank" rel="noopener noreferrer">View</a>
+                        </Button>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-tax-form-${f.id}`}>
+                          <a href={`/api/my/tax-forms/${f.id}?download=1`} download><Download className="h-4 w-4" /></a>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </>
+      )}
+      {signed.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Signed Agreement &amp; W-9</h3>
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>Document</TableHead><TableHead>Signed</TableHead><TableHead></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
+                  {signed.map((d) => (
+                    <TableRow key={d.id} data-testid={`row-signed-document-${d.id}`}>
+                      <TableCell className="font-medium">{d.label}</TableCell>
+                      <TableCell>{new Date(d.uploadedAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-view-signed-document-${d.id}`}>
+                          <a href={`/api/private-documents/${d.id}`} target="_blank" rel="noopener noreferrer">View</a>
+                        </Button>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-signed-document-${d.id}`}>
+                          <a href={`/api/private-documents/${d.id}?download=1`} download><Download className="h-4 w-4" /></a>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── Documents Tab ─────────────────────────────────────────────────────────────
 
 function DocumentsTab() {
@@ -608,6 +686,7 @@ function DocumentsTab() {
 
   return (
     <div className="space-y-4">
+      <TaxFormsAndSignedDocuments />
       <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">My Documents</h3>
       <Card>
         <CardContent className="p-0 overflow-x-auto">

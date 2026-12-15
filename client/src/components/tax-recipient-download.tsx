@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, getCsrfToken } from "@/lib/queryClient";
 
 const TEMPLATE = new URL("../assets/irs-1099-nec-2026.pdf", import.meta.url).href;
 const ALL = "all-contractors";
 
 interface Contractor { id: string; firstName: string; lastName: string }
 interface PreparedForm {
+  workerId: string;
   name: string;
   payroll: string;
   invoices: string;
@@ -38,6 +39,8 @@ export function TaxRecipientDownload({ companyId, contractors }: {
   const [prepared, setPrepared] = useState<PreparedForm[]>([]);
   const [issues, setIssues] = useState<string[]>([]);
   const [reviewed, setReviewed] = useState(false);
+  const [postToPortal, setPostToPortal] = useState(false);
+  const [posted, setPosted] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [w2Error, setW2Error] = useState("");
@@ -48,6 +51,7 @@ export function TaxRecipientDownload({ companyId, contractors }: {
     setPrepared([]);
     setIssues([]);
     setReviewed(false);
+    setPosted([]);
   }
 
   async function prepare() {
@@ -67,7 +71,7 @@ export function TaxRecipientDownload({ companyId, contractors }: {
           });
           const row = await response.json() as PreparedForm;
           rows.push({
-            ...row, name,
+            ...row, workerId: worker.id, name,
             compensation: row.compensation ?? row.fields?.[18] ?? "0",
             unverified: row.unverified ?? "0",
           });
@@ -102,6 +106,7 @@ export function TaxRecipientDownload({ companyId, contractors }: {
       const bytes = await template.arrayBuffer();
       const [{ fill2026NecCopyB }, { PDFDocument }] = await Promise.all([import("@/lib/fill-1099-nec"), import("pdf-lib")]);
       const bundle = await PDFDocument.create();
+      const forPortal: { row: PreparedForm; pdf: Uint8Array }[] = [];
       for (const row of exportable) {
         if (!row.fields) throw new Error("A recipient record is missing. Reload the preview.");
         const input = new FormData();
@@ -110,7 +115,28 @@ export function TaxRecipientDownload({ companyId, contractors }: {
         const pdf = await PDFDocument.load(await fill2026NecCopyB(bytes, input));
         const [page] = await bundle.copyPages(pdf, [0]);
         bundle.addPage(page);
+        // The contractor's own copy shows only the last four digits of their TIN.
+        if (postToPortal) forPortal.push({ row, pdf: await fill2026NecCopyB(bytes, input, { truncateRecipientTin: true }) });
       }
+      const done: string[] = [];
+      const failed: string[] = [];
+      for (const { row, pdf } of forPortal) {
+        const body = new FormData();
+        body.set("companyId", companyId);
+        body.set("workerId", row.workerId);
+        body.set("year", "2026");
+        body.set("file", new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), "1099-nec.pdf");
+        const response = await fetch("/api/tax-wizard/1099-nec/issue", {
+          method: "POST", credentials: "include", headers: { "x-csrf-token": getCsrfToken() ?? "" }, body,
+        });
+        if (response.ok) done.push(row.name);
+        else {
+          const json = await response.json().catch(() => ({}));
+          failed.push(`${row.name}: ${json?.message || "Could not post the form to the contractor."}`);
+        }
+      }
+      setPosted(done);
+      if (failed.length) setIssues(failed);
       downloadFile(new Blob([new Uint8Array(await bundle.save())], { type: "application/pdf" }),
         exportable.length === 1 ? "2026-1099-NEC-Copy-B.pdf" : "2026-1099-NEC-Copy-B-admin-bundle.pdf");
     } catch (failure) {
@@ -175,6 +201,13 @@ export function TaxRecipientDownload({ companyId, contractors }: {
             {issues.length > 0 && " The download excludes the contractors flagged above."}
             {exportable.length > 1 && " The combined PDF contains multiple recipients and is for administrator use only."}
           </label>}
+          {annual && exportable.length > 0 && <label className="block text-sm">
+            <input type="checkbox" checked={postToPortal} onChange={event => setPostToPortal(event.target.checked)} data-testid="checkbox-nec-post-to-portal" />
+            {" "}Also post each contractor's form to their login (their copy shows only the last four digits of their TIN).
+          </label>}
+          {posted.length > 0 && <p className="text-sm" role="status" data-testid="text-nec-posted">
+            Posted to the contractor's login: {posted.join(", ")}.
+          </p>}
           <Button type="submit" disabled={busy || !exportable.length || (annual && !reviewed)}
             data-testid="button-fill-nec-copy-b">
             {annual ? "Download Copy B PDF" : "Export quarterly CSV"}

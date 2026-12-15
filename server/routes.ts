@@ -125,9 +125,10 @@ import {
 } from "./contractor-onboarding/esign";
 import {
   UPLOADABLE_KINDS, listWorkerPrivateDocs, storePrivateDocument, openPrivateDocument, ownOnboardingSummary,
-  onboardingWorkerForCompany, canAccessWorkerPrivateDocs, privateDocsUnavailable, type PrivateDocKind,
+  onboardingWorkerForCompany, canAccessWorkerPrivateDocs, privateDocsUnavailable, privateDocsReady, type PrivateDocKind,
 } from "./private-documents/service";
 import { PRIVATE_DOC_MAX_BYTES } from "./private-documents/store";
+import { issueTaxForm, listOwnTaxForms, openOwnTaxForm, TAX_FORM_MAX_BYTES } from "./private-documents/tax-forms";
 import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
@@ -25261,6 +25262,60 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (err) { res.status(500).json({ message: "Failed to fetch tax filing snapshots" }); }
   });
 
+  /**
+   * Payer + contractor for a 1099-NEC. Call AFTER resolveListScope() has
+   * confirmed the actor administers the paying company: the contractor must
+   * belong to it or to a same-tenant sibling company it paid for posted work.
+   * Sends the error response and returns null otherwise.
+   */
+  async function resolveNecPayer(res: Response, companyId: string, workerId: string) {
+    const company = await storage.getCompany(companyId);
+    const worker = await storage.getWorker(workerId);
+    // The payer may be a sibling company in the contractor's tenant that paid
+    // them for work it posted; each payer reports only its own payments.
+    const payerTenant = company ? await getTenantIdForCompany(companyId) : null;
+    const sameTenantPayer = !!worker?.companyId && worker.companyId !== companyId && !!payerTenant
+      && await companiesShareTenant((db as any).$client, worker.companyId, companyId, payerTenant);
+    if (!company || !worker || (worker.companyId !== companyId && !sameTenantPayer) || worker.workerType !== "contractor") {
+      res.status(404).json({ message: "Contractor not found for this payer." });
+      return null;
+    }
+    return { company, worker, sameTenantPayer };
+  }
+
+  // Post a prepared, reviewed 1099-NEC Copy B to the contractor's own login
+  // (encrypted private storage; the contractor sees it under My Documents).
+  const taxFormUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: TAX_FORM_MAX_BYTES, files: 1, fields: 4 } });
+  app.post("/api/tax-wizard/1099-nec/issue", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, (req, res, next) => {
+    taxFormUpload.single("file")(req, res, (err: any) => {
+      if (err?.code === "LIMIT_FILE_SIZE") return res.status(413).json({ code: "too_large", message: "The form PDF is larger than 10 MB." });
+      if (err) return res.status(400).json({ code: "bad_upload", message: "Send one PDF in the 'file' field." });
+      next();
+    });
+  }, async (req, res) => {
+    try {
+      const companyId = typeof req.body?.companyId === "string" ? req.body.companyId : "";
+      const workerId = typeof req.body?.workerId === "string" ? req.body.workerId : "";
+      const year = Number(req.body?.year);
+      if (!companyId || !workerId || year !== 2026) return res.status(400).json({ message: "Select a payer, contractor, and tax year 2026." });
+      const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
+      if (!scope) return;
+      if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
+      const payer = await resolveNecPayer(res, companyId, workerId);
+      if (!payer) return;
+      const user = await storage.getUser(req.session.userId!);
+      const result = await issueTaxForm({
+        actor: { id: user!.id, role: String(user!.role || "") }, payerCompanyId: companyId, workerId, taxYear: year,
+        formType: "1099_nec", file: (req as any).file?.buffer,
+      });
+      if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      res.status(201).json(result.document);
+    } catch (e) {
+      console.error("POST /api/tax-wizard/1099-nec/issue failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not post the form to the contractor." });
+    }
+  });
+
   app.post("/api/tax-wizard/1099-nec/prepare", requireAuth, requireRole("admin"), requireCsrfToken, async (req, res) => {
     try {
       const { companyId, workerId, year, quarter } = req.body ?? {};
@@ -25273,16 +25328,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const scope = await resolveListScope(req, res, companyId, { allowPlatformAll: false });
       if (!scope) return;
       if (scope.companyId !== companyId) return res.status(403).json({ message: "Company access denied" });
-      const company = await storage.getCompany(companyId);
-      const worker = await storage.getWorker(workerId);
-      // The payer may be a sibling company in the contractor's tenant that paid
-      // them for work it posted; each payer reports only its own payments.
-      const payerTenant = company ? await getTenantIdForCompany(companyId) : null;
-      const sameTenantPayer = !!worker?.companyId && worker.companyId !== companyId && !!payerTenant
-        && await companiesShareTenant((db as any).$client, worker.companyId, companyId, payerTenant);
-      if (!company || !worker || (worker.companyId !== companyId && !sameTenantPayer) || worker.workerType !== "contractor") {
-        return res.status(404).json({ message: "Contractor not found for this payer." });
-      }
+      const payer = await resolveNecPayer(res, companyId, workerId);
+      if (!payer) return;
+      const { company, worker, sameTenantPayer } = payer;
       const w9OnFile = (await storage.contractorHasCurrentW9(companyId, workerId))
         || (sameTenantPayer && await storage.contractorHasCurrentW9(worker.companyId!, workerId));
       if (quarter === undefined && !w9OnFile) {
@@ -28205,6 +28253,52 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       res.setHeader("Content-Disposition", `attachment; filename="${contractor ? "contractor-statement" : "paystub"}.pdf"`);
       res.send(Buffer.from(pdfBytes));
     } catch (e: any) { res.status(500).json({ message: safeErrorMessage(e, "Failed to download statement PDF") }); }
+  });
+
+  // The signed-in worker's own tax forms (1099-NEC posted by each paying company).
+  app.get("/api/my/tax-forms", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.workerId) return res.json([]);
+      res.setHeader("Cache-Control", "no-store, private");
+      res.json(await listOwnTaxForms(user.workerId));
+    } catch (e) {
+      console.error("GET /api/my/tax-forms failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load tax forms" });
+    }
+  });
+  app.get("/api/my/tax-forms/:id", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(404).json({ message: "Document not found." });
+      const disposition = req.query.download === "1" ? "download" : "view";
+      const result = await openOwnTaxForm({
+        actor: { id: user.id, role: String(user.role || ""), workerId: user.workerId ?? null }, documentId: String(req.params.id), disposition,
+      });
+      if (!result.ok) return res.status(result.status).json({ message: result.message });
+      res.setHeader("Cache-Control", "no-store, private");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `${disposition === "download" ? "attachment" : "inline"}; filename="${result.filename}"`);
+      res.send(result.body);
+    } catch (e) {
+      console.error("GET /api/my/tax-forms/:id failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not open the document." });
+    }
+  });
+  // The signed-in worker's own private documents (signed agreement, signed W-9, ID), after onboarding too.
+  app.get("/api/my/private-documents", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      const worker = user?.workerId ? await storage.getWorker(user.workerId) : undefined;
+      if (!worker?.companyId || !(await privateDocsReady())) return res.json([]);
+      res.setHeader("Cache-Control", "no-store, private");
+      res.json(await listWorkerPrivateDocs(worker.companyId, worker.id));
+    } catch (e) {
+      console.error("GET /api/my/private-documents failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load documents" });
+    }
   });
 
   app.get("/api/my/documents", requireAuth, async (req, res) => {
