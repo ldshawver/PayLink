@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AiUnavailableNotice, useAiStatus } from "@/components/ai-status-banner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -19,7 +19,7 @@ import {
   Receipt as ReceiptIcon, Plus, Trash2, Upload, FileText, DollarSign, Download,
   Camera, Loader2, CheckCircle2, XCircle, Clock, AlertTriangle, Send,
   CreditCard, BarChart3, RefreshCw, Eye, Building2, Printer, BanknoteIcon,
-  ArrowLeftRight, ExternalLink,
+  ArrowLeftRight, ExternalLink, Ban,
 } from "lucide-react";
 
 const EXPENSE_POLICY = "All expenses must be approved by a supervisor or manager before they are incurred, or they will not be reimbursed.";
@@ -623,6 +623,38 @@ export default function ExpensesPage() {
   const [invoicePrintTarget, setInvoicePrintTarget] = useState<any | null>(null);
   const [invoicePrintForm, setInvoicePrintForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "" });
   const [markPaidExpenseId, setMarkPaidExpenseId] = useState<string | null>(null);
+  // Void a payment that was recorded by mistake (keeps the record as void, expense goes back to unpaid).
+  const [voidTarget, setVoidTarget] = useState<any | null>(null);
+  const [voidPayments, setVoidPayments] = useState<any[] | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidBusy, setVoidBusy] = useState(false);
+  async function openVoidPayment(e: any) {
+    setVoidTarget(e); setVoidReason(""); setVoidPayments(null);
+    const r = await fetch(`/api/expenses/${e.id}/payments`, { credentials: "include" });
+    const rows = r.ok ? await r.json() : [];
+    setVoidPayments((Array.isArray(rows) ? rows : []).filter((p: any) => p.status !== "void"));
+  }
+  async function submitVoid(paymentId: string | null) {
+    if (!voidTarget || !voidReason.trim() || voidBusy) return;
+    setVoidBusy(true);
+    try {
+      const url = paymentId ? `/api/expense-payments/${paymentId}/void` : `/api/expenses/${voidTarget.id}/reverse-paid`;
+      const res = await fetch(url, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || "Could not void the payment.");
+      toast({ title: "Payment voided", description: "The expense is unpaid again, so you can cut a new check." });
+      queryClient.invalidateQueries({ queryKey: ["/api/expenses"] });
+      setVoidTarget(null);
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message, variant: "destructive" });
+    } finally {
+      setVoidBusy(false);
+    }
+  }
   const [recordPayTarget, setRecordPayTarget] = useState<any | null>(null);
   const [recordPayForm, setRecordPayForm] = useState({ method: "cash", amount: "", referenceNumber: "", description: "", tradeCompensationId: "", idempotencyKey: "" });
 
@@ -744,6 +776,11 @@ export default function ExpensesPage() {
           >
             <FileText className="h-3 w-3" /> View Payment Statement / Receipt
           </a>
+        )}
+        {(isPaid || isPartial) && (
+          <Button size="sm" variant="ghost" onClick={() => openVoidPayment(e)} data-testid={`button-void-expense-payment-${e.id}`}>
+            <Ban className="h-3 w-3 mr-1" /> Void Payment
+          </Button>
         )}
         {!isPaid && String(e?.status ?? "").toLowerCase() === "approved" && (
           <Button size="sm" variant="ghost" onClick={() => setMarkPaidExpenseId(e.id)} data-testid={`button-mark-paid-expense-${e.id}`}>
@@ -1557,6 +1594,53 @@ export default function ExpensesPage() {
             <Button variant="destructive" onClick={() => { if (rejectTarget) rejectMutation.mutate({ ...rejectTarget, reason: rejectReason }); }} data-testid="button-confirm-reject">
               {rejectMutation.isPending ? "Rejecting..." : "Reject"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Void a payment recorded by mistake ─────────────────────────────── */}
+      <Dialog open={!!voidTarget} onOpenChange={(v) => { if (!v) setVoidTarget(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Void Payment</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Use this when the payment was recorded but the check was not actually issued, or was issued wrong. The payment stays on
+            record as <strong>void</strong> and the expense goes back to unpaid, so you can cut a new check. If a printed check already
+            went out, stop payment on it with the bank.
+          </p>
+          <div>
+            <Label htmlFor="void-payment-reason" className="text-xs mb-1.5 block">Reason (required)</Label>
+            <Textarea id="void-payment-reason" value={voidReason} maxLength={500} onChange={(ev) => setVoidReason(ev.target.value)}
+              placeholder="e.g. Check not cut, payee details were wrong" data-testid="input-void-payment-reason" />
+          </div>
+          {voidPayments === null ? (
+            <p className="text-sm text-muted-foreground"><Loader2 className="h-4 w-4 mr-1 inline animate-spin" />Loading payments…</p>
+          ) : voidPayments.length > 0 ? (
+            <ul className="space-y-2" data-testid="list-void-payments">
+              {voidPayments.map((p: any) => (
+                <li key={p.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
+                  <span>
+                    {p.payment_method === "check" ? "Check" : String(p.payment_method || "Payment")}
+                    {p.reference_number ? ` #${p.reference_number}` : ""} · ${Number(p.amount ?? 0).toFixed(2)}
+                    {p.payment_date || p.issued_at ? ` · ${new Date(p.payment_date || p.issued_at).toLocaleDateString()}` : ""}
+                  </span>
+                  <Button size="sm" variant="destructive" disabled={!voidReason.trim() || voidBusy}
+                    onClick={() => submitVoid(p.id)} data-testid={`button-confirm-void-payment-${p.id}`}>
+                    {voidBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Void"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded border p-2 text-sm" data-testid="void-mark-paid-only">
+              <span>Marked paid{voidTarget?.checkNumber ? ` (check #${voidTarget.checkNumber})` : ""}, no payment record.</span>
+              <Button size="sm" variant="destructive" disabled={!voidReason.trim() || voidBusy}
+                onClick={() => submitVoid(null)} data-testid="button-confirm-reverse-paid">
+                {voidBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Undo Paid"}
+              </Button>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoidTarget(null)} data-testid="button-cancel-void-payment">Cancel</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
