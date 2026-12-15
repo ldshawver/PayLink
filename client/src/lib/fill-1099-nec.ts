@@ -17,7 +17,13 @@ export const NEC_FIELDS = [
 
 const VERIFIED_TEMPLATE = "68a8f00078be6dd6a4912cc4209df317b31840d5fe19560222d39df9f2f7ff49";
 
-export async function fill2026NecCopyB(bytes: ArrayBuffer, input: FormData) {
+/**
+ * Fills Copy B of the 2026 IRS Form 1099-NEC.
+ * `truncateRecipientTin`: show only the last four digits of the recipient's TIN
+ * (IRS permits a truncated TIN on the recipient's statement). Used for the copy
+ * posted to the contractor's login, so the full TIN is not stored again.
+ */
+export async function fill2026NecCopyB(bytes: ArrayBuffer, input: FormData, opts: { truncateRecipientTin?: boolean } = {}) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   if (Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("") !== VERIFIED_TEMPLATE) {
     throw new Error("Choose the original IRS Form 1099-NEC PDF for the supported December 2026 revision.");
@@ -44,12 +50,13 @@ export async function fill2026NecCopyB(bytes: ArrayBuffer, input: FormData) {
     if ((index === 8 || index === 9) && !/^\d{9}$/.test(value.replace(/-/g, ""))) {
       throw new Error(`${label} must contain nine digits.`);
     }
+    const shown = index === 9 && opts.truncateRecipientTin ? `***-**-${value.replace(/-/g, "").slice(-4)}` : value;
     const field = textField(index + 2);
     const maxLength = field.getMaxLength();
-    if (maxLength !== undefined && value.length > maxLength) {
+    if (maxLength !== undefined && shown.length > maxLength) {
       throw new Error(`${label} must be ${maxLength} characters or fewer.`);
     }
-    field.setText(format === "money" ? Number(value).toFixed(2) : value);
+    field.setText(format === "money" ? Number(value).toFixed(2) : shown);
   }
   if (input.get("directSales") === "on") {
     const checkbox = fields.find((field) => field.getName().endsWith(".c1_3[0]"));
