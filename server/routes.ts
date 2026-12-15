@@ -13065,7 +13065,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     return renderCheckPdf({
       item: null, worker: null, run: null,
       company: co ? { name: co.name || "", address: co.address || "", city: co.city || "", state: co.state || "", zip: co.zip || "", phone: co.phone || "", ein: co.ein || "", dba: co.dba || "", checkImageUrl: checkBrandImageUrl(co) } : null,
-      remittanceSource: { routingNumber: ctx.remittanceSource.routing_number, accountNumber: ctx.remittanceSource.account_number },
+      remittanceSource: { routingNumber: ctx.remittanceSource.routing_number, accountNumber: ctx.remittanceSource.account_number, bankName: ctx.remittanceSource.institution || "" },
       isCalibration: false, layoutConfig: ctx.layoutConfig, calibrationOffsets: ctx.calibrationOffsets,
       vendorCheck: {
         payeeName: String(opts.payeeName || e.payee_name || e.vendor || "Vendor"),
@@ -14248,7 +14248,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const remainingCents = Math.max(0, totalCents - paidToDateCents);
     const pdfBytes = await renderCheckPdf({
       item: null, worker: null, run: null, company: coNorm,
-      remittanceSource: { routingNumber: rsRow.routing_number, accountNumber: rsRow.account_number },
+      remittanceSource: { routingNumber: rsRow.routing_number, accountNumber: rsRow.account_number, bankName: (rsRow as any).institution || "" },
       isCalibration: false, layoutConfig, calibrationOffsets,
       vendorCheck: {
         payeeName: String(opts.payeeName || defaultPayeeName),
