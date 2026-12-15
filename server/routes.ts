@@ -12889,6 +12889,43 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     }
   });
 
+  // POST /api/expenses/:id/reverse-paid — undo a "Mark Paid" (or legacy print-check)
+  // that recorded NO payment in the expense_payments ledger, so a check can be cut.
+  // A ledger payment (Cut Check / Record Payment) must be voided through
+  // POST /api/expense-payments/:id/void instead, which keeps the payment as void.
+  // Nothing is deleted: the previous paid state is kept in expense_approval_actions.
+  app.post("/api/expenses/:id/reverse-paid", requireAuth, requireRole("admin", "manager"), requireCsrfToken, async (req, res) => {
+    try {
+      const reason = String((req.body as any)?.reason ?? "").trim().slice(0, 500);
+      if (!reason) return res.status(400).json({ error: "REASON_REQUIRED", message: "A reason is required to reverse a payment." });
+      const user = await storage.getUser(req.session.userId!);
+      const expPre = pgRow<any>(await db.execute(sql`SELECT id, company_id, submitter_id FROM expenses WHERE id = ${req.params.id}`));
+      if (!expPre) return res.status(404).json({ message: "Expense not found" });
+      const expOwner = await expenseOwnerCompanyId({ companyId: expPre.company_id, submitterId: expPre.submitter_id });
+      if (!(await canAccessStoredCompany(user, expOwner))) return res.status(403).json({ message: "Access denied" });
+      const out = await db.transaction(async (tx) => {
+        const exp = pgRow<any>(await tx.execute(sql`SELECT * FROM expenses WHERE id = ${req.params.id} FOR UPDATE`));
+        if (!exp || String(exp.payment_status) !== "paid") return { status: 409, body: { error: "NOT_PAID", message: "This expense is not marked as paid." } };
+        const active = pgRow<any>(await tx.execute(sql`SELECT count(*)::int AS n FROM expense_payments WHERE expense_id = ${exp.id} AND status <> 'void'`));
+        if (Number(active?.n ?? 0) > 0) {
+          return { status: 409, body: { error: "HAS_PAYMENT", message: "This expense has a recorded payment. Void that payment instead." } };
+        }
+        const updated = pgRow<any>(await tx.execute(sql`
+          UPDATE expenses SET payment_status = 'unpaid', paid_at = NULL, check_number = NULL, paid_by_user_id = NULL, updated_at = NOW()
+           WHERE id = ${exp.id} RETURNING *`));
+        await tx.execute(sql`
+          INSERT INTO expense_approval_actions (object_type, object_id, action_type, actor_user_id, company_id, previous_status, new_status, notes, metadata_json)
+          VALUES ('expense', ${exp.id}, 'payment_reversed', ${user!.id}, ${exp.company_id}, 'paid', 'unpaid', ${reason},
+                  ${JSON.stringify({ previousCheckNumber: exp.check_number ?? null, previousPaidAt: exp.paid_at ?? null, previousPaidByUserId: exp.paid_by_user_id ?? null })})`);
+        return { status: 200, body: updated };
+      });
+      res.status(out.status).json(out.body);
+    } catch (e: any) {
+      console.error("[expense] reverse-paid failed:", e?.message || e);
+      res.status(500).json({ message: "Failed to reverse the payment" });
+    }
+  });
+
   // POST /api/expenses/:id/print-check — generate vendor check PDF + mark expense as paid
   // ── Expense payment lifecycle helpers (Release B2) ───────────────────────
   class ExpenseRuleError extends Error {
