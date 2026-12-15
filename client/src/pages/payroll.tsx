@@ -6376,6 +6376,22 @@ function CheckLayoutTab() {
                 </div>
                 <div className="grid gap-3 pt-1">
                   <div>
+                    <Label className="text-sm font-medium">Bank on the Check</Label>
+                    <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America prints its logo.</p>
+                  </div>
+                  <div className="grid gap-2">
+                    <div className="grid gap-1">
+                      <Label className="text-xs">Bank Name</Label>
+                      <Input data-testid="input-bank-name" placeholder="From the bank account's Institution" value={layoutConfig.bankName ?? ""} onChange={e => setStringField("bankName", e.target.value)} className="h-8" />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label className="text-xs">Bank Branch Address</Label>
+                      <Input data-testid="input-bank-address" placeholder="e.g. 1100 Alhambra Blvd, Sacramento, CA 95816" value={layoutConfig.bankAddress ?? ""} onChange={e => setStringField("bankAddress", e.target.value)} className="h-8" />
+                    </div>
+                  </div>
+                </div>
+                <div className="grid gap-3 pt-1">
+                  <div>
                     <Label className="text-sm font-medium">Return (Sender) Address Override</Label>
                     <p className="text-xs text-muted-foreground mt-0.5">Leave blank to use the company profile address. Useful for P.O. Box or alternate mailing address.</p>
                   </div>
@@ -6545,6 +6561,22 @@ function CheckLayoutTab() {
                   <div className="grid gap-1">
                     <Label className="text-xs">Y Offset (up +, in points)</Label>
                     <Input data-testid="input-edit-paystub-y" type="number" value={layoutConfig.paystubOffsetY ?? -18} onChange={e => setOffsetField("paystubOffsetY", Number(e.target.value))} className="h-8" />
+                  </div>
+                </div>
+              </div>
+              <div className="grid gap-3 pt-1">
+                <div>
+                  <Label className="text-sm font-medium">Bank on the Check</Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America prints its logo.</p>
+                </div>
+                <div className="grid gap-2">
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Bank Name</Label>
+                    <Input data-testid="input-edit-bank-name" placeholder="From the bank account's Institution" value={layoutConfig.bankName ?? ""} onChange={e => setStringField("bankName", e.target.value)} className="h-8" />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Bank Branch Address</Label>
+                    <Input data-testid="input-edit-bank-address" placeholder="e.g. 1100 Alhambra Blvd, Sacramento, CA 95816" value={layoutConfig.bankAddress ?? ""} onChange={e => setStringField("bankAddress", e.target.value)} className="h-8" />
                   </div>
                 </div>
               </div>
