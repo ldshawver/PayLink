@@ -164,6 +164,9 @@ async function main() {
     await mkUser("repA", "manager", co.A, `repa-${sfx}@example.test`);
     await mkUser("mgrA", "manager", co.A, null);
     await mkUser("adminB", "admin", co.B, `adminb-${sfx}@example.test`);
+    // Admin-equivalent roles that requireRole("admin") admits (owner, tenant_*): the dropdown must not be empty for them.
+    await mkUser("ownerB", "owner", co.B, `ownerb-${sfx}@example.test`);
+    await mkUser("tadminD", "tenant_admin", co.D, `tadmind-${sfx}@example.test`);
     await pool.query(`INSERT INTO company_user_access (user_id, company_id, role, is_active) VALUES ($1,$2,'admin',true), ($1,$3,'employee',true)`, [UID.adminA, co.C, co.D]);
     server = await startTestServer(url);
     const adminA = await login("adminA"), adminB = await login("adminB"), repA = await login("repA");
@@ -185,6 +188,15 @@ async function main() {
     check("flags the company without an address", r.body.find((c: any) => c.id === co.C)?.hasAddress === false && r.body.find((c: any) => c.id === co.A)?.hasAddress === true);
     r = await repA.req("GET", "/api/contractor-onboarding/companies");
     check("manager cannot use the create flow → 403", r.status === 403, r.status);
+    {
+      const ownerB = await login("ownerB"), tadminD = await login("tadminD");
+      r = await ownerB.req("GET", "/api/contractor-onboarding/companies");
+      const ob = (r.body || []).map((c: any) => c.id);
+      check("owner role sees their home company (was empty)", r.status === 200 && ob.length === 1 && ob[0] === co.B, r.body);
+      r = await tadminD.req("GET", "/api/contractor-onboarding/companies");
+      const td = (r.body || []).map((c: any) => c.id);
+      check("tenant_admin role sees their home company only", r.status === 200 && td.length === 1 && td[0] === co.D, r.body);
+    }
 
     console.log("\n— create: validation + authorization —");
     const email = `ana-${sfx}@example.test`;
