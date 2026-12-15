@@ -8315,7 +8315,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     select: (d: any) => Array.isArray(d) ? d : [],
   });
 
-  const { data: onboardingCompanies = [] } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
+  const { data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
     queryKey: ["/api/contractor-onboarding/companies"],
     enabled: isAdmin && createOpen && isFullContractor,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
@@ -8577,6 +8577,11 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                       ))}
                     </SelectContent>
                   </Select>
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-no-onboarding-companies">
+                      Your account doesn't administer any company yet, so there is nothing to choose. Ask a company owner or a platform administrator to give you admin access to the company.
+                    </p>
+                  )}
                   {selectedCompany && !selectedCompany.hasAddress && (
                     <p className="text-xs text-amber-600 mt-1" data-testid="text-company-address-missing">
                       This company has no address on file, so the W-9 requester box will show the name only.

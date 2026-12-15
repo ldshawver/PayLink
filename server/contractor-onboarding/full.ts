@@ -20,6 +20,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { createContractorForOnboarding, normalizeCreateInput, type CreateContractorInput, type CreateOutcome } from "./create";
+import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, roleList } from "./roles";
 import { startOnboardingSignature, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
@@ -38,15 +39,24 @@ export function normalizeFullInput(body: unknown): { ok: true; value: FullInput 
 
 export interface CompanyOption { id: string; name: string; hasAddress: boolean }
 
-/** Companies this user may onboard contractors into: home company as admin, or an admin/owner grant. */
-export async function listOnboardingCompanies(user: { id: string; companyId?: string | null; role?: string | null }): Promise<CompanyOption[]> {
+export type OnboardingActor = { id: string; companyId?: string | null; workerId?: string | null; role?: string | null };
+
+/**
+ * Companies this user may onboard contractors into: their home company when
+ * their role administers it, plus companies where they hold an active
+ * admin/owner grant. The home company falls back to the user's linked worker
+ * record when users.company_id is empty (same rule as resolveTenantCompanyId).
+ */
+export async function listOnboardingCompanies(user: OnboardingActor): Promise<CompanyOption[]> {
+  const homeAdmin = (ONBOARDING_ADMIN_ROLES as readonly string[]).includes(String(user.role ?? ""));
   const rows = rowsOf<any>(await db.execute(sql`
     SELECT c.id, COALESCE(NULLIF(TRIM(c.legal_name), ''), c.name) AS name,
            (COALESCE(TRIM(c.address), '') <> '' AND COALESCE(TRIM(c.city), '') <> '') AS has_address
       FROM companies c
-     WHERE (c.id = ${user.companyId ?? null} AND ${user.role === "admin"})
+     WHERE (${homeAdmin} AND c.id = COALESCE(${user.companyId ?? null}::varchar,
+                                            (SELECT w.company_id FROM workers w WHERE w.id = ${user.workerId ?? null}::varchar)))
         OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = ${user.id} AND a.company_id = c.id
-                     AND a.is_active AND a.role IN ('admin','owner'))
+                     AND a.is_active AND a.role IN (${roleList(ONBOARDING_GRANT_ROLES)}))
      ORDER BY 2`));
   return rows.map((r) => ({ id: r.id, name: r.name, hasAddress: !!r.has_address }));
 }
@@ -61,7 +71,7 @@ export type FullOutcome =
 const toDocResult = (r: StartOutcome): DocResult => (r.ok ? { outcome: r.outcome } : { outcome: "not_sent", code: r.code, message: r.message });
 
 export async function createFullContractorOnboarding(args: {
-  user: { id: string; companyId?: string | null; role?: string | null };
+  user: OnboardingActor;
   input: FullInput; client?: DocumensoTemplateClient;
   /** Sends the expiring account-setup invitation (so the contractor can upload their ID). */
   sendInvite?: (a: { companyId: string; onboardingId: string; actorUserId: string }) => Promise<{ ok: true; outcome: "sent" | "already_sent" | "in_progress" } | { ok: false; code: string; message: string }>;
