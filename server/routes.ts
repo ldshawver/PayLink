@@ -26286,32 +26286,44 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         }
       }
     }
-    // Logo box: top-left at (3.35in, 0.16in), sized to the real asset's aspect
-    // ratio (never stretched/distorted) so the approved mark prints undistorted.
+    // Bank block: logo with the bank address under it, centered on the check
+    // face (x 4.25in). The logo is aspect-fit (never stretched) into a
+    // 1.80in x 0.30in box so wide wordmarks and taller uploaded marks both fit.
+    const bankCenterX = z1x(4.25) + bankLogoOffX;
     const bankLogoTopIn = 0.16;
-    const bankLogoWpt = 80;
-    const bankLogoHpt = bankLogoImg ? Math.round(bankLogoWpt * (bankLogoImg.height / bankLogoImg.width)) : 24;
-    const bankLogoX = z1x(3.35) + bankLogoOffX;
-    const bankLogoY = z1y(bankLogoTopIn + bankLogoHpt / 72) + bankLogoOffY; // bottom-left corner (PDF Y-up)
-    if (bankLogoImg) {
-      page.drawImage(bankLogoImg, { x: bankLogoX, y: bankLogoY, width: bankLogoWpt, height: bankLogoHpt });
+    const bankLogoBoxW = Math.round(1.80 * 72);
+    const bankLogoBoxH = Math.round(0.30 * 72);
+    const bankLogoRect = bankLogoImg
+      ? fitImageInBox(bankLogoImg.width, bankLogoImg.height, { x: bankCenterX - bankLogoBoxW / 2, y: z1y(bankLogoTopIn) - bankLogoBoxH + bankLogoOffY, width: bankLogoBoxW, height: bankLogoBoxH })
+      : null;
+    if (bankLogoImg && bankLogoRect) {
+      // Top-align the fitted logo inside its box so the address sits right under it.
+      const logoY = z1y(bankLogoTopIn) + bankLogoOffY - bankLogoRect.height;
+      page.drawImage(bankLogoImg, { x: bankLogoRect.x, y: logoY, width: bankLogoRect.width, height: bankLogoRect.height });
     }
     // Bank name text is only drawn when no real logo image renders — a real
     // logo already carries the brand name, so a text label beside/under it
     // would be redundant "substitute text" layered on the approved asset.
-    const bankTextTopIn = bankLogoImg ? bankLogoTopIn + bankLogoHpt / 72 + 0.05 : bankLogoTopIn + 0.10;
+    const bankTextTopIn = bankLogoRect ? bankLogoTopIn + bankLogoRect.height / 72 + 0.13 : bankLogoTopIn + 0.10;
     if (bankName && !bankLogoIsRealAsset) {
-      const bnW = bankName.length * 5.6;
-      const bankCenterX = z1x(3.35) + bankLogoWpt / 2;
-      page.drawText(bankName, { x: Math.round(bankCenterX - bnW / 2) + bankLogoOffX, y: z1y(bankTextTopIn) + bankLogoOffY, size: 10, font: hvB, color: rgb(0.08, 0.08, 0.32) });
+      const bnW = hvB.widthOfTextAtSize(bankName, 10);
+      page.drawText(bankName, { x: Math.round(bankCenterX - bnW / 2), y: z1y(bankTextTopIn) + bankLogoOffY, size: 10, font: hvB, color: rgb(0.08, 0.08, 0.32) });
     }
-    // Bank address always renders — directly under the logo (or under the name
-    // text when no logo image is available) — never overlapping it.
+    // Bank address always renders, centered directly under the logo (or under
+    // the name text when no logo image is available) and never overlapping it.
     if (bankAddress) {
       const addrTopIn = bankName && !bankLogoIsRealAsset ? bankTextTopIn + 0.14 : bankTextTopIn;
-      const bnaW = bankAddress.length * 3.5;
-      const bankCenterX = z1x(3.35) + bankLogoWpt / 2;
-      page.drawText(bankAddress, { x: Math.round(bankCenterX - bnaW / 2) + bankLogoOffX, y: z1y(addrTopIn) + bankLogoOffY, size: 7.5, font: hv, color: rgb(0.30, 0.30, 0.30) });
+      // Keep the block clear of the fractional routing at x 5.25in: an address
+      // wider than the logo box wraps after its street line ("1100 Main St" /
+      // "City, ST 00000"), each line centered.
+      const comma = bankAddress.indexOf(",");
+      const addrLines = hv.widthOfTextAtSize(bankAddress, 7.5) > bankLogoBoxW && comma > 0
+        ? [bankAddress.slice(0, comma).trim(), bankAddress.slice(comma + 1).trim()]
+        : [bankAddress];
+      addrLines.forEach((line, i) => {
+        const w = hv.widthOfTextAtSize(line, 7.5);
+        page.drawText(line, { x: Math.round(bankCenterX - w / 2), y: z1y(addrTopIn + i * 0.12) + bankLogoOffY, size: 7.5, font: hv, color: rgb(0.30, 0.30, 0.30) });
+      });
     }
 
     // ── Fractional ABA routing — upper-right corner (x ~5.25in), ANSI X9 requirement ─
