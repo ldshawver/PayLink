@@ -80,12 +80,12 @@ async function main() {
   const tall = fitImageInBox(100, 400, { x: 10, y: 10, width: 72, height: 56 });
   check("tall logo keeps aspect inside box", Math.abs(tall.height - 56) < 1e-9 && Math.abs(tall.width - 14) < 1e-9 && tall.x > 10);
 
-  console.log("\n— every payroll check render path carries the logo (static) —");
+  console.log("\n— every payroll check render path carries the company image, icon first (static) —");
   const routes = fs.readFileSync(path.join(process.cwd(), "server", "routes.ts"), "utf8");
   const checkCompanyObjects = routes.match(/company: company \? \{ name: company\.name, address: company\.address[^}]*\}/g) ?? [];
-  check("payroll check + reprint pass logoUrl", checkCompanyObjects.length >= 2 && checkCompanyObjects.every((m) => m.includes("logoUrl: company.logo_url")), `${checkCompanyObjects.length} sites`);
+  check("payroll check + reprint pass the icon-first image", checkCompanyObjects.length >= 2 && checkCompanyObjects.every((m) => m.includes("checkImageUrl: checkBrandImageUrl(company)")), `${checkCompanyObjects.length} sites`);
   const coNorms = routes.match(/const coNorm\s*=[^;]*;/g) ?? [];
-  check("payroll packet (batch) passes logoUrl", coNorms.length >= 1 && coNorms.every((m) => m.includes("logoUrl")), `${coNorms.length} sites`);
+  check("payroll packet (batch) passes the icon-first image", coNorms.length >= 1 && coNorms.every((m) => m.includes("checkImageUrl: checkBrandImageUrl(")), `${coNorms.length} sites`);
   check("check logo is aspect-fit, not stretched", /drawImage\(logoImg, fitImageInBox\(/.test(routes));
   check("paystub PDF draws the company logo", /readLocalCompanyImage\(resolvedUploadDir, company\?\.logoUrl/.test(routes));
   check("PATCH /api/companies/:id guards logo values", /isAllowedCompanyBrandingValue\(data\[field\], existing\.id/.test(routes));
