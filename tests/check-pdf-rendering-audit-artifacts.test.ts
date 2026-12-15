@@ -18,7 +18,13 @@ assert(routes.includes('"bank of america": "bank-of-america.png"'), "Bank of Ame
 assert(routes.includes("function loadBundledBankLogoBytes("), "bundled bank logo is loaded from disk, never fetched remotely");
 assert(!routes.includes('page.drawText("Bank of America", { x: bx + 5'), "no hand-drawn vector substitute for a real bank logo remains");
 assert(routes.includes('cfg.bankLogoUrl || cfg.bankLogo?.url'), "tenant-uploaded bank logo takes precedence");
-assert(routes.includes('cfg.bankAddress || (remittanceSource as any)?.bankAddress || ""'), "bank address comes from configuration/remittance source only");
+// Bank address: template config, then the remittance source, then (only for a
+// bank with a bundled logo) the owner-provided branch address in BANK_DEFAULT_BRANCH_ADDRESS.
+assert(routes.includes('cfg.bankAddress || (remittanceSource as any)?.bankAddress ||'), "configured bank address takes precedence");
+assert(routes.includes("BANK_DEFAULT_BRANCH_ADDRESS[bankBrandKey(normalizeBrandName(bankName))]"), "default branch address only for a recognized bundled bank brand");
+for (const k of ["bank of america", "safe credit union", "golden 1 credit union"]) {
+  assert(new RegExp(`BANK_LOGO_ASSETS[\\s\\S]*"${k}":`).test(routes), `${k} has a bundled logo`);
+}
 // v2.2.7: the Adiken-only hard-coded vector logo escape hatch was removed
 // entirely — no tenant, Adiken included, gets a synthetic logo fallback.
 assert(!routes.includes("allowBuiltInAdikenLogo") && !routes.includes("isAdikenTenant"), "no tenant-specific hard-coded logo fallback remains");
