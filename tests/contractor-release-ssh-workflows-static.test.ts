@@ -38,6 +38,11 @@ for (const v of ["0037", "0038", "0039", "0040"]) {
   const stmts = sql.replace(/--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean);
   for (const stmt of stmts) assert.match(stmt, /IF NOT EXISTS/i, `${v} must stay idempotent: ${stmt.slice(0, 60)}`);
 }
+// 0051 (contractor tax forms) is applied only after the verified backup, only when the tag carries it, and only once.
+const a0051 = apply.indexOf("HAS 0051 || apply 0051");
+assert.ok(a0051 > apply.indexOf("backup verified"), "0051 runs after the verified backup");
+assert.match(apply, /grep -q '\^migrations\/0051_'; then HAS 0051 \|\| apply 0051; fi/);
+assert.match(apply, /0051 contractor_tax_documents/);
 assert.match(apply, /0041 blocker, duplicate \(company_id, employee_number\) pairs/);
 
 console.log("PASS: contractor release SSH workflows do not use script_stop; 0037-0040 backfill is idempotent and backup-gated");
