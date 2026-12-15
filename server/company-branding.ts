@@ -147,6 +147,21 @@ export async function readLocalCompanyImage(
   }
 }
 
+/**
+ * The image printed on checks: the company ICON (companies.icon_url, roughly
+ * square, fits the check's small brand box), falling back to the LOGO
+ * (companies.logo_url) only when no icon is set. Accepts a raw companies row
+ * (snake_case) or a normalized object (camelCase). Checks only — invoices,
+ * proposals and pay stubs keep using the logo.
+ */
+export function checkBrandImageUrl(
+  company: { iconUrl?: unknown; icon_url?: unknown; logoUrl?: unknown; logo_url?: unknown } | null | undefined,
+): string {
+  const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  if (!company) return "";
+  return s(company.iconUrl) || s(company.icon_url) || s(company.logoUrl) || s(company.logo_url);
+}
+
 /** Scale an image to fit inside a box without distortion, centred in the box. */
 export function fitImageInBox(
   imgW: number, imgH: number,

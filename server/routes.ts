@@ -141,6 +141,7 @@ import { copyPublishedScheduleWeek } from "./schedule-copy-week";
 import { autoCreateProposalBackedInvoice, buildContractDocumensoReturnUrl, buildContractSigningUrl, canSignContract, findSignerSpecificDocumensoLink, resolveDocumensoSenderIdentity } from "./contract-signing-flow";
 import { assertContractorTradeCreditsPrintable, calculateContractorTradeSettlement } from "./contractor-trade-compensation";
 import { buildMicrString, buildFractionalRouting, formatCheckNumber } from "./check-micr";
+import { paymentCheckDate, vendorCheckDisplayDate } from "./check-date";
 import {
   CONTRACTOR_PAYMENT_METHODS, DESCRIPTION_REQUIRED_METHODS, normalizeContractorPaymentMethod,
   toCents, fromCents, checkPaymentAmount, recomputeInvoiceStatus, paymentFingerprint,
@@ -180,7 +181,7 @@ import {
 import { fetchRemoteImageBytesSafe } from "./remote-image-fetch";
 import {
   COMPANY_BRANDING_KINDS, COMPANY_BRANDING_MAX_BYTES, BRANDING_FORMAT_MESSAGE, type CompanyBrandingKind,
-  fitImageInBox, isAllowedCompanyBrandingValue, isSafeCompanyIdSegment, parseBrandingKind,
+  checkBrandImageUrl, fitImageInBox, isAllowedCompanyBrandingValue, isSafeCompanyIdSegment, parseBrandingKind,
   readLocalCompanyImage, sniffBrandingImageType, storeCompanyBrandingImage,
 } from "./company-branding";
 
@@ -13011,7 +13012,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   async function renderExpenseCheckPdf(ctx: {
     expense: any; company: any; remittanceSource: any; layoutConfig: any; calibrationOffsets: any;
-  }, opts: { amount?: unknown; checkNumber?: string | number | null; memo?: string; payeeName?: string; payeeAddress?: string; payeeCityStateZip?: string }): Promise<Uint8Array> {
+  }, opts: { amount?: unknown; checkNumber?: string | number | null; checkDate?: string | null; memo?: string; payeeName?: string; payeeAddress?: string; payeeCityStateZip?: string }): Promise<Uint8Array> {
     const e = ctx.expense;
     const co = ctx.company;
     const thisAmountCents = toCents(opts.amount ?? e.amount);
@@ -13025,7 +13026,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const remainingCents = Math.max(0, totalCents - paidToDateCents);
     return renderCheckPdf({
       item: null, worker: null, run: null,
-      company: co ? { name: co.name || "", address: co.address || "", city: co.city || "", state: co.state || "", zip: co.zip || "", phone: co.phone || "", ein: co.ein || "", dba: co.dba || "", logoUrl: co.logo_url || "" } : null,
+      company: co ? { name: co.name || "", address: co.address || "", city: co.city || "", state: co.state || "", zip: co.zip || "", phone: co.phone || "", ein: co.ein || "", dba: co.dba || "", checkImageUrl: checkBrandImageUrl(co) } : null,
       remittanceSource: { routingNumber: ctx.remittanceSource.routing_number, accountNumber: ctx.remittanceSource.account_number },
       isCalibration: false, layoutConfig: ctx.layoutConfig, calibrationOffsets: ctx.calibrationOffsets,
       vendorCheck: {
@@ -13034,6 +13035,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         payeeCityStateZip: String(opts.payeeCityStateZip || e.payee_city_state_zip || ""),
         amount: fromCents(toCents(opts.amount ?? e.amount)),
         checkNumber: opts.checkNumber != null ? String(opts.checkNumber) : undefined,
+        checkDate: opts.checkDate ?? null,
         memo: String(opts.memo || e.memo || e.description || ""),
         checkKind: "vendor",
         contractReference: e.contractor_invoice_id ? `Contractor invoice ${String(e.contractor_invoice_id).slice(0, 8)}` : (e.related_invoice_id ? `Invoice ${String(e.related_invoice_id).slice(0, 8)}` : null),
@@ -13138,7 +13140,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const priorByKey = epRow(await db.execute(sql`SELECT * FROM expense_payments WHERE company_id = ${ctx.companyId} AND idempotency_key = ${idem.key} LIMIT 1`));
       if (priorByKey) {
         if (!isKeyReplay(priorByKey)) return res.status(409).json({ error: "IDEMPOTENCY_KEY_REUSED", message: "This Idempotency-Key was already used for a different expense check." });
-        const pdf = await renderExpenseCheckPdf(ctx, { amount: priorByKey.amount, checkNumber: priorByKey.reference_number, payeeName: payeeName || undefined, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
+        const pdf = await renderExpenseCheckPdf(ctx, { amount: priorByKey.amount, checkNumber: priorByKey.reference_number, checkDate: paymentCheckDate(priorByKey), payeeName: payeeName || undefined, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
         res.set("Content-Type", "application/pdf");
         res.set("X-Payment-Id", String(priorByKey.id));
         res.set("Content-Disposition", `attachment; filename="expense-check-${priorByKey.reference_number || expenseId}.pdf"`);
@@ -13216,7 +13218,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           const committed = epRow(await db.execute(sql`SELECT * FROM expense_payments WHERE company_id = ${ctx.companyId} AND idempotency_key = ${idem.key} LIMIT 1`));
           if (committed) {
             if (!isKeyReplay(committed)) return res.status(409).json({ error: "IDEMPOTENCY_KEY_REUSED", message: "This Idempotency-Key was already used for a different expense check." });
-            const pdf = await renderExpenseCheckPdf(ctx, { amount: committed.amount, checkNumber: committed.reference_number, payeeName: bodyPayeeName ?? elig.payeeName, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
+            const pdf = await renderExpenseCheckPdf(ctx, { amount: committed.amount, checkNumber: committed.reference_number, checkDate: paymentCheckDate(committed), payeeName: bodyPayeeName ?? elig.payeeName, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
             res.set("Content-Type", "application/pdf");
             res.set("X-Payment-Id", String(committed.id));
             return res.send(Buffer.from(pdf));
@@ -13226,7 +13228,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         throw txErr;
       }
 
-      const pdf = await renderExpenseCheckPdf(ctx, { amount: issued.payment.amount, checkNumber: issued.checkNumber || issued.payment.reference_number, payeeName: bodyPayeeName ?? elig.payeeName, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
+      const pdf = await renderExpenseCheckPdf(ctx, { amount: issued.payment.amount, checkNumber: issued.checkNumber || issued.payment.reference_number, checkDate: paymentCheckDate(issued.payment), payeeName: bodyPayeeName ?? elig.payeeName, payeeAddress: bodyPayeeAddress ?? undefined, payeeCityStateZip: bodyPayeeCsz ?? undefined, memo: bodyMemo ?? undefined });
       if (issued.replay) {
         res.set("Content-Type", "application/pdf");
         res.set("X-Payment-Id", String(issued.payment.id));
@@ -13263,7 +13265,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const ctx = await resolveExpenseCheckContext(String(pay.expense_id), req, undefined, {
         companyId: pay.company_id, remittanceSourceId: pay.remittance_source_id, allowDisabledSource: true,
       });
-      const pdf = await renderExpenseCheckPdf(ctx, { amount: pay.amount, checkNumber: pay.reference_number });
+      const pdf = await renderExpenseCheckPdf(ctx, { amount: pay.amount, checkNumber: pay.reference_number, checkDate: paymentCheckDate(pay) });
       res.set("Content-Type", "application/pdf");
       res.set("X-Reprint", "1");
       res.set("Content-Disposition", `attachment; filename="expense-check-${pay.reference_number || pay.id}.pdf"`);
@@ -14170,7 +14172,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   async function buildContractorInvoiceCheckPdf(
     invoiceId: string,
     req: any,
-    opts: { amount?: unknown; checkNumber?: string | number | null; memo?: string; payeeName?: string; payeeAddress?: string; payeeCityStateZip?: string },
+    opts: { amount?: unknown; checkNumber?: string | number | null; checkDate?: string | null; memo?: string; payeeName?: string; payeeAddress?: string; payeeCityStateZip?: string },
   ): Promise<{ pdfBytes: Uint8Array; invoice: any; companyId: string }> {
     const inv = cpRow(await db.execute(sql`SELECT * FROM contractor_invoices WHERE id = ${invoiceId}`));
     if (!inv) throw new PaymentRuleError(404, "INVOICE_NOT_FOUND", "Invoice not found");
@@ -14195,7 +14197,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const calibrationOffsets = (rsRow as any).calibration_config ? parseCalibrationOffsets((rsRow as any).calibration_config) : undefined;
     const coNorm = coRow ? {
       name: coRow.name || "", address: coRow.address || "", city: coRow.city || "", state: coRow.state || "",
-      zip: coRow.zip || "", phone: coRow.phone || "", ein: coRow.ein || "", dba: coRow.dba || "", logoUrl: coRow.logo_url || "",
+      zip: coRow.zip || "", phone: coRow.phone || "", ein: coRow.ein || "", dba: coRow.dba || "", checkImageUrl: checkBrandImageUrl(coRow),
     } : null;
     const thisAmountCents = toCents(opts.amount ?? inv.amount);
     const totalCents = toCents(inv.amount);
@@ -14216,6 +14218,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         payeeCityStateZip: String(opts.payeeCityStateZip || ""),
         amount: fromCents(toCents(opts.amount ?? inv.amount)),
         checkNumber: opts.checkNumber != null ? String(opts.checkNumber) : undefined,
+        checkDate: opts.checkDate ?? null,
         memo: String(opts.memo || inv.description || inv.invoice_number || ""),
         checkKind: "contractor",
         invoiceNumber: inv.invoice_number || null,
@@ -14296,7 +14299,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           return res.status(409).json({ error: "IDEMPOTENCY_KEY_REUSED", message: "This Idempotency-Key was already used for a different check." });
         }
         // Replay: re-render the already-issued check, no write.
-        const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: priorByKey.amount, checkNumber: priorByKey.reference_number, memo: invPre.description || invPre.invoice_number || "" });
+        const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: priorByKey.amount, checkNumber: priorByKey.reference_number, checkDate: paymentCheckDate(priorByKey), memo: invPre.description || invPre.invoice_number || "" });
         res.set("Content-Type", "application/pdf");
         res.set("X-Payment-Id", String(priorByKey.id));
         res.set("Content-Disposition", `attachment; filename="invoice-check-${invoiceId}.pdf"`);
@@ -14347,7 +14350,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           if (committed) {
             const explicitMismatch = requestedCents !== null && toCents(committed.amount) !== requestedCents;
             if (explicitMismatch) return res.status(409).json({ error: "IDEMPOTENCY_KEY_REUSED", message: "This Idempotency-Key was already used for a different check." });
-            const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: committed.amount, checkNumber: committed.reference_number });
+            const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: committed.amount, checkNumber: committed.reference_number, checkDate: paymentCheckDate(committed) });
             res.set("Content-Type", "application/pdf");
             res.set("X-Payment-Id", String(committed.id));
             return res.send(Buffer.from(pdfBytes));
@@ -14357,7 +14360,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         throw txErr;
       }
 
-      const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: issued.payment.amount, checkNumber: issued.checkNumber, memo: invPre.description || invPre.invoice_number || "" });
+      const { pdfBytes } = await buildContractorInvoiceCheckPdf(invoiceId, req, { amount: issued.payment.amount, checkNumber: issued.checkNumber, checkDate: paymentCheckDate(issued.payment), memo: invPre.description || invPre.invoice_number || "" });
       notifyAfterCommit(issued.payment.id, {
         workerId: invPre.contractor_id, companyId: invPre.company_id, notificationType: "check_issued",
         title: `Check ${issued.checkNumber} issued: $${fromCents(toCents(issued.payment.amount)).toFixed(2)}`,
@@ -14382,7 +14385,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (pay.payment_method !== "check") return res.status(400).json({ error: "NOT_A_CHECK_PAYMENT", message: "This payment was not issued as a check." });
       const user = await storage.getUser(req.session.userId!);
       if (pay.company_id && !(await canAccessCompany(user!, pay.company_id))) return res.status(403).json({ message: "Access denied" });
-      const { pdfBytes } = await buildContractorInvoiceCheckPdf(String(pay.invoice_id), req, { amount: pay.amount, checkNumber: pay.reference_number });
+      const { pdfBytes } = await buildContractorInvoiceCheckPdf(String(pay.invoice_id), req, { amount: pay.amount, checkNumber: pay.reference_number, checkDate: paymentCheckDate(pay) });
       res.set("Content-Type", "application/pdf");
       res.set("Content-Disposition", `attachment; filename="invoice-check-${pay.reference_number || pay.id}.pdf"`);
       res.set("X-Reprint", "1");
@@ -25815,6 +25818,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     vendorCheck?: {
       payeeName: string; payeeAddress?: string; payeeCityStateZip?: string;
       amount: number; checkNumber?: string; memo?: string;
+      /** YYYY-MM-DD printed as the check / stub / remittance date. Issued checks pass
+       * the payment's recorded date (reprints keep it); omitted → today, Los Angeles. */
+      checkDate?: string | null;
       // ── v2.2.7 detailed-stub fields (all optional; omitting any keeps the
       // prior sparse rendering for callers that don't pass them) ────────────
       /** "contractor" | "vendor" | "payee" — drives the dynamic check-type banner wording. */
@@ -26015,9 +26021,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const account  = isCalibration ? "1234567890" : (remittanceSource?.accountNumber  || "").replace(/\D/g, "");
     const fmtDate  = (d: string | null | undefined) =>
       d ? new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "N/A";
+    // Payroll checks print the run's pay date. Vendor/expense/contractor checks
+    // have no run (run: null, which used to print "N/A"): they print checkDate,
+    // else today's date in America/Los_Angeles.
     const payDate  = isCalibration
       ? new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
-      : fmtDate(run?.payDate);
+      : params.vendorCheck
+        ? vendorCheckDisplayDate(params.vendorCheck.checkDate)
+        : fmtDate(run?.payDate);
     const pStart   = isCalibration ? "01/01/2025" : fmtDate(run?.periodStart);
     const pEnd     = isCalibration ? "01/15/2025" : fmtDate(run?.periodEnd);
     // Coerce first: Postgres NUMERIC/DECIMAL columns (payroll_items.regular_pay
@@ -26200,11 +26211,25 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     const logoH  = Math.round(0.35 * 72);
     drawGuide(logoX, logoBot, logoW, logoH, "LOGO 0.35in sq");
 
-    // Attempt to embed company logo from tenant/company-scoped upload URL if available.
+    // Company ICON (icon_url), falling back to the logo only when no icon is set
+    // (checkBrandImageUrl). Callers pass it as checkImageUrl; a raw companies row
+    // resolves the same way. Local uploads load through the shared PNG/JPEG
+    // reader (readLocalCompanyImage); remote URLs keep the existing fetch path.
     let logoEmbedded = false;
-    const coLogoUrl: string | undefined = (company as any)?.logo_url || (company as any)?.logoUrl;
+    const coLogoUrl: string = String((company as any)?.checkImageUrl || "") || checkBrandImageUrl(company);
     if (coLogoUrl && !isCalibration) {
-      const logoImg = await embedUploadOrRemoteImage(coLogoUrl);
+      let logoImg: any = null;
+      if (/^\/?uploads\//.test(coLogoUrl)) {
+        const local = await readLocalCompanyImage(resolvedUploadDir, coLogoUrl);
+        if (local) {
+          try { logoImg = local.type === "png" ? await doc.embedPng(local.bytes) : await doc.embedJpg(local.bytes); }
+          catch (embedErr) { console.warn(`[CHECK_PDF] Company image embed failed (${embedErr instanceof Error ? embedErr.name : typeof embedErr}) — using text fallback`); }
+        } else {
+          console.warn("[CHECK_PDF] Company image unreadable or not PNG/JPEG — using text fallback");
+        }
+      } else {
+        logoImg = await embedUploadOrRemoteImage(coLogoUrl);
+      }
       if (logoImg) {
         // Fit inside the 0.35in box without stretching a non-square logo.
         page.drawImage(logoImg, fitImageInBox(logoImg.width, logoImg.height, { x: logoX, y: logoBot, width: logoW, height: logoH }));
@@ -26980,7 +27005,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   // Typed interfaces for raw SQL rows returned by check PDF endpoints.
   interface CheckRunRow { company_id: string; pay_date: string; period_start: string; period_end: string; funding_account_id: string | null; status: string | null; }
-  interface CheckCompanyRow { name: string; address: string; city: string; state: string; zip: string; phone: string; ein: string; logo_url?: string | null; }
+  interface CheckCompanyRow { name: string; address: string; city: string; state: string; zip: string; phone: string; ein: string; logo_url?: string | null; icon_url?: string | null; }
   interface CheckWorkerRow { id: string; first_name: string; last_name: string; address: string; address_2: string; city: string; state: string; zip: string; ssn: string; compensation_type: string; worker_type?: string; worker_group?: string; }
   interface CheckRsRow { id: string; company_id: string; routing_number: string; account_number: string; calibration_config: unknown; institution: string | null; }
   interface CheckTplRow { layout_config: unknown; }
@@ -27132,7 +27157,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         item: printableItemRow,
         worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
         run: runRow ? { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end } : null,
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null,
+        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, checkImageUrl: checkBrandImageUrl(company) } : null,
         remittanceSource: rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null,
         isCalibration,
         isVoid,
@@ -27398,7 +27423,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       }
 
       const runNorm = { payDate: run.pay_date, periodStart: run.period_start, periodEnd: run.period_end };
-      const coNorm  = company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null;
+      const coNorm  = company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, checkImageUrl: checkBrandImageUrl(company) } : null;
       const remSrc  = rs ? { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" } : null;
 
       const { PDFDocument } = await import("pdf-lib");
@@ -27628,7 +27653,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         item: itemRow,
         worker: worker ? { firstName: worker.first_name, lastName: worker.last_name, address: worker.address, city: worker.city, state: worker.state, zip: worker.zip, ssn: worker.ssn, compensationType: worker.compensation_type, workerType: worker.worker_type, workerGroup: worker.worker_group } : null,
         run: runRow ? { payDate: runRow.pay_date, periodStart: runRow.period_start, periodEnd: runRow.period_end } : null,
-        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, logoUrl: company.logo_url || "" } : null,
+        company: company ? { name: company.name, address: company.address, city: company.city, state: company.state, zip: company.zip, phone: company.phone, ein: company.ein, checkImageUrl: checkBrandImageUrl(company) } : null,
         remittanceSource: { routingNumber: rs.routing_number, accountNumber: rs.account_number, bankName: rs.institution || "" },
         isCalibration: false,
         isVoid: false,
