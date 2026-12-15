@@ -373,10 +373,30 @@ const resolvedUploadDir = process.env.UPLOAD_DIR || path.join(process.cwd(), "up
 // public/images/bank-logos/ — never draw a hand-built substitute logo.
 const BANK_LOGO_ASSETS: Record<string, string> = {
   "bank of america": "bank-of-america.png",
+  "safe credit union": "safe-credit-union.png",
+  "golden 1 credit union": "golden-1-credit-union.png",
 };
+// Institution spellings people type on a remittance source, normalized
+// (lowercase, non-alphanumerics → single space), mapped to a BANK_LOGO_ASSETS key.
+const BANK_BRAND_ALIASES: Record<string, string> = {
+  "bofa": "bank of america", "boa": "bank of america", "bank of america na": "bank of america",
+  "safe": "safe credit union", "safe cu": "safe credit union", "safe federal credit union": "safe credit union",
+  "golden 1": "golden 1 credit union", "golden one": "golden 1 credit union", "golden one credit union": "golden 1 credit union",
+  "golden 1 cu": "golden 1 credit union", "golden1": "golden 1 credit union", "golden1 credit union": "golden 1 credit union",
+};
+// Branch address printed under a bundled bank logo when the company's check
+// template sets no Bank Branch Address. Owner-provided (Sacramento branches).
+const BANK_DEFAULT_BRANCH_ADDRESS: Record<string, string> = {
+  "bank of america": "1100 Alhambra Blvd, Sacramento, CA 95816",
+  "safe credit union": "6341 Folsom Blvd., Sacramento, CA 95819",
+  "golden 1 credit union": "670 J Street, Sacramento, CA 95814",
+};
+function bankBrandKey(normalizedBankName: string): string {
+  return BANK_BRAND_ALIASES[normalizedBankName] ?? normalizedBankName;
+}
 const bundledBankLogoCache = new Map<string, Buffer | null>();
 function loadBundledBankLogoBytes(normalizedBankName: string): Buffer | null {
-  const file = BANK_LOGO_ASSETS[normalizedBankName];
+  const file = BANK_LOGO_ASSETS[bankBrandKey(normalizedBankName)];
   if (!file) return null;
   if (bundledBankLogoCache.has(file)) return bundledBankLogoCache.get(file)!;
   try {
@@ -26348,8 +26368,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     // ── Bank block — top-center (center x 4.25in) ────────────────────────
     // Bank name: template config takes priority; fall back to remittance source institution field.
     const bankName    = isCalibration ? "Bank of America" : sanitizeForPdf(cfg.bankName || (remittanceSource as any)?.bankName || (remittanceSource as any)?.institution || "");
-    // Bank address is configuration-only. Do not hardcode production addresses.
-    const bankAddress = isCalibration ? "1100 Alhambra Blvd, Sacramento, CA 95816" : sanitizeForPdf(cfg.bankAddress || (remittanceSource as any)?.bankAddress || "");
+    // Bank address: template config, then a recognized bank's owner-provided branch address.
+    const bankAddress = isCalibration ? "1100 Alhambra Blvd, Sacramento, CA 95816" : sanitizeForPdf(
+      cfg.bankAddress || (remittanceSource as any)?.bankAddress ||
+      // Recognized bank with a bundled logo: its known branch address (owner-provided).
+      (bankBrandingEnabled ? BANK_DEFAULT_BRANCH_ADDRESS[bankBrandKey(normalizeBrandName(bankName))] : "") || "");
     const bankLogoUrl: string | undefined = cfg.bankLogoUrl || cfg.bankLogo?.url;
     const normalizedBankName = normalizeBrandName(bankName);
     // Logo priority: (1) a tenant-configured upload/remote logo for this bank,
@@ -26373,11 +26396,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     }
     // Bank block: logo with the bank address under it, centered on the check
     // face (x 4.25in). The logo is aspect-fit (never stretched) into a
-    // 1.80in x 0.30in box so wide wordmarks and taller uploaded marks both fit.
+    // 1.80in x 0.42in box so wide wordmarks (Bank of America) and taller marks
+    // (Golden 1, SAFE) both print at a readable size.
     const bankCenterX = z1x(4.25) + bankLogoOffX;
     const bankLogoTopIn = 0.16;
     const bankLogoBoxW = Math.round(1.80 * 72);
-    const bankLogoBoxH = Math.round(0.30 * 72);
+    const bankLogoBoxH = Math.round(0.42 * 72);
     const bankLogoRect = bankLogoImg
       ? fitImageInBox(bankLogoImg.width, bankLogoImg.height, { x: bankCenterX - bankLogoBoxW / 2, y: z1y(bankLogoTopIn) - bankLogoBoxH + bankLogoOffY, width: bankLogoBoxW, height: bankLogoBoxH })
       : null;
@@ -26399,10 +26423,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     if (bankAddress) {
       const addrTopIn = bankName && !bankLogoIsRealAsset ? bankTextTopIn + 0.14 : bankTextTopIn;
       // Keep the block clear of the fractional routing at x 5.25in: an address
-      // wider than the logo box wraps after its street line ("1100 Main St" /
+      // wider than 1.5in wraps after its street line ("1100 Main St" /
       // "City, ST 00000"), each line centered.
       const comma = bankAddress.indexOf(",");
-      const addrLines = hv.widthOfTextAtSize(bankAddress, 7.5) > bankLogoBoxW && comma > 0
+      const addrLines = hv.widthOfTextAtSize(bankAddress, 7.5) > 1.5 * 72 && comma > 0
         ? [bankAddress.slice(0, comma).trim(), bankAddress.slice(comma + 1).trim()]
         : [bankAddress];
       addrLines.forEach((line, i) => {

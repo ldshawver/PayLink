@@ -6377,7 +6377,7 @@ function CheckLayoutTab() {
                 <div className="grid gap-3 pt-1">
                   <div>
                     <Label className="text-sm font-medium">Bank on the Check</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America prints its logo.</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America, SAFE Credit Union and Golden 1 print their logo, and their Sacramento branch address when this is blank.</p>
                   </div>
                   <div className="grid gap-2">
                     <div className="grid gap-1">
@@ -6567,7 +6567,7 @@ function CheckLayoutTab() {
               <div className="grid gap-3 pt-1">
                 <div>
                   <Label className="text-sm font-medium">Bank on the Check</Label>
-                  <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America prints its logo.</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America, SAFE Credit Union and Golden 1 print their logo, and their Sacramento branch address when this is blank.</p>
                 </div>
                 <div className="grid gap-2">
                   <div className="grid gap-1">
