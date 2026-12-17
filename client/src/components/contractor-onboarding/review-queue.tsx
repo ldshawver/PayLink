@@ -130,7 +130,7 @@ function ReviewDialog({ row, canApprove, onClose }: { row: QueueRow; canApprove:
               <div className="space-y-2 border-t pt-3">
                 <Label htmlFor="rc-step">Ask the contractor to redo</Label>
                 <select id="rc-step" className="w-full rounded-md border bg-background p-2 text-sm" value={step} onChange={(e) => setStep(e.target.value)} data-testid="select-redo-step">
-                  <option value="government_id">Government ID</option><option value="emergency_contact">Emergency contact</option>
+                  <option value="government_id">Government ID</option><option value="emergency_contact">Emergency contact</option><option value="profile_details">Your details (address, phone)</option>
                   <option value="contractor_agreement">Contractor agreement</option><option value="w9">W-9</option>
                 </select>
                 <Textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they fix? (Don't include ID or tax numbers.)" data-testid="input-redo-note" />

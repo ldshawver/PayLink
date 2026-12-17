@@ -154,6 +154,7 @@ async function main() {
     await seedSigned(c1, co.A, "w9", "contractor_onboarding_w9", "signed_w9");
     if ((await con1.upload("/api/my-onboarding/government-id/front", jpeg(), "front.jpg")).status !== 201) throw new Error("id upload");
     if ((await con1.req("PUT", "/api/my-onboarding/emergency-contact", { name: "Rae Contact", relationship: "Sibling", phone: "555 010 7777" })).status !== 200) throw new Error("ec");
+    if ((await con1.req("PUT", "/api/my-onboarding/profile-details", { address: "1 Gate St", city: "Fresno", state: "CA", zip: "93701", phone: "555 010 5555" })).status !== 200) throw new Error("pd");
     const NOTE = `Reviewed in person ${sfx}`;
     let r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/review`, { decision: "approve", confirmIdVerified: true, confirmW9Reviewed: true, confirmationPhrase: "APPROVE ONBOARDING", note: NOTE, currentPassword: pw });
     if (r.body?.outcome !== "verified") throw new Error("approve " + r.text);

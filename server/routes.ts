@@ -137,6 +137,7 @@ import { assessOnboarding } from "./contractor-onboarding/adi";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
 import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
 import { notifyStaffWhenReadySafe } from "./contractor-onboarding/completion";
+import { getProfileDetails, normalizeProfileDetails, saveProfileDetails } from "./contractor-onboarding/profile-details";
 import { isContractorOnboarding, listReviewQueue, normalizeReviewInput, reauthenticateReviewer, reviewOnboarding } from "./contractor-onboarding/review";
 import { provisionDemoTenant } from "./demo-seed";
 import { copyPublishedScheduleWeek } from "./schedule-copy-week";
@@ -4233,6 +4234,40 @@ function hashSigningToken(token: string): string {
     } catch (e) {
       console.error("POST /api/my-onboarding/government-id/:side failed:", (e as Error)?.message);
       res.status(500).json({ message: "Could not store the document. Please try again." });
+    }
+  });
+
+  // "Your details" questionnaire: mailing address + phone the W-9 did not supply.
+  // The contractor reads and edits only their own worker record.
+  app.get("/api/my-onboarding/profile-details", requireAuth, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      const r = await getProfileDetails(me.companyId, me.workerId);
+      if (!r) return res.status(404).json({ message: "Onboarding record not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(r);
+    } catch (e) {
+      console.error("GET /api/my-onboarding/profile-details failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load your details" });
+    }
+  });
+  app.put("/api/my-onboarding/profile-details", requireAuth, requireCsrfToken, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      const parsed = normalizeProfileDetails(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const summary = await ownOnboardingSummary(me.companyId, me.workerId);
+      const result = await saveProfileDetails({
+        companyId: me.companyId, workerId: me.workerId, onboardingId: summary?.onboardingId ?? null, actorUserId: me.userId, value: parsed.value,
+      });
+      await notifyStaffWhenReadySafe(summary?.onboardingId);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ details: parsed.value, changed: result.changed.length > 0 });
+    } catch (e) {
+      console.error("PUT /api/my-onboarding/profile-details failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not save your details." });
     }
   });
 
