@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb, bigint } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -3315,6 +3315,24 @@ export const appDoctorRepairTickets = pgTable("app_doctor_repair_tickets", {
 export const insertAppDoctorRepairTicketSchema = createInsertSchema(appDoctorRepairTickets).omit({ id: true, createdAt: true, updatedAt: true });
 export type AppDoctorRepairTicket = typeof appDoctorRepairTickets.$inferSelect;
 export type InsertAppDoctorRepairTicket = z.infer<typeof insertAppDoctorRepairTicketSchema>;
+
+// ── Background job health (migration 0054) ─────────────────────────────────
+// One row per scheduled background job, written by server/workers/job-health.ts.
+export const backgroundJobHealth = pgTable("background_job_health", {
+  jobName: text("job_name").primaryKey(),
+  intervalMs: bigint("interval_ms", { mode: "number" }),
+  lastStartedAt: timestamp("last_started_at"),
+  lastFinishedAt: timestamp("last_finished_at"),
+  lastSuccessAt: timestamp("last_success_at"),
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at"),
+  lastDurationMs: integer("last_duration_ms"),
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  totalRuns: integer("total_runs").notNull().default(0),
+  totalFailures: integer("total_failures").notNull().default(0),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export type BackgroundJobHealth = typeof backgroundJobHealth.$inferSelect;
 
 // ── Portal Access Tokens ──────────────────────────────────────────
 export const portalAccessTokens = pgTable("portal_access_tokens", {

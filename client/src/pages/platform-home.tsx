@@ -126,6 +126,69 @@ function TrialLengthSetting() {
   );
 }
 
+type JobHealth = {
+  jobName: string;
+  status: "healthy" | "failing" | "overdue" | "not_run_yet";
+  lastFinishedAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  consecutiveFailures: number;
+  totalRuns: number;
+  totalFailures: number;
+};
+
+const JOB_STATUS_LABEL: Record<JobHealth["status"], string> = {
+  healthy: "Healthy",
+  failing: "Failing",
+  overdue: "Overdue",
+  not_run_yet: "Not run yet",
+};
+
+function BackgroundJobsCard() {
+  const { data, isLoading, isError } = useQuery<{ jobs: JobHealth[] }>({ queryKey: ["/api/platform/job-health"] });
+  const jobs = data?.jobs ?? [];
+  const problems = jobs.filter((j) => j.status === "failing" || j.status === "overdue").length;
+  return (
+    <Card data-testid="card-background-jobs">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+          <ServerCog className="h-4 w-4 text-amber-500" /> Background jobs
+          {problems > 0 && <Badge variant="destructive" className="text-xs" data-testid="badge-job-problems">{problems} need attention</Badge>}
+        </CardTitle>
+        <p className="text-xs text-muted-foreground">A job that fails 3 times in a row opens an App Doctor report automatically.</p>
+      </CardHeader>
+      <CardContent>
+        {isLoading && <p className="text-xs text-muted-foreground">Loading…</p>}
+        {isError && <p className="text-xs text-destructive" data-testid="text-jobs-error">Job health could not be loaded.</p>}
+        {data && jobs.length === 0 && <p className="text-xs text-muted-foreground" data-testid="text-jobs-empty">No job has run since this was turned on.</p>}
+        {jobs.length > 0 && (
+          <ul className="divide-y">
+            {jobs.map((j) => (
+              <li key={j.jobName} className="py-2 flex items-start justify-between gap-3 text-xs" data-testid={`row-job-${j.jobName}`}>
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">{j.jobName}</p>
+                  <p className="text-muted-foreground">
+                    {j.lastFinishedAt ? `Last run ${new Date(j.lastFinishedAt).toLocaleString()}` : "No run yet"}
+                    {j.totalRuns > 0 ? ` · ${j.totalFailures} of ${j.totalRuns} runs failed` : ""}
+                  </p>
+                  {j.status === "failing" && j.lastError && <p className="text-destructive truncate" title={j.lastError}>{j.lastError}</p>}
+                </div>
+                <Badge
+                  variant={j.status === "healthy" ? "secondary" : j.status === "not_run_yet" ? "outline" : "destructive"}
+                  className="text-xs shrink-0"
+                  data-testid={`status-job-${j.jobName}`}
+                >
+                  {JOB_STATUS_LABEL[j.status]}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function PlatformHomePage() {
   const { data: licenses = [] } = useQuery<any[]>({ queryKey: ["/api/license-requests"] });
   const { data: projects = [] } = useQuery<any[]>({ queryKey: ["/api/onboarding-projects"] });
@@ -198,6 +261,7 @@ export default function PlatformHomePage() {
           </div>
         </div>
 
+        <BackgroundJobsCard />
         <TrialLengthSetting />
         <PlatformAiSwitch />
 
