@@ -52,13 +52,6 @@ export default function MyOnboardingPage() {
     );
   }
   const step = (k: string) => data.steps.find((s) => s.key === k);
-  const SignButton = ({ kind, label, doneLabel }: { kind: "contractor_agreement" | "w9"; label: string; doneLabel: string }) => (
-    step(kind)?.status === "completed"
-      ? <span className="text-sm text-muted-foreground flex items-center gap-1" data-testid={`text-signed-${kind}`}><CheckCircle2 className="h-4 w-4 text-green-600" />{doneLabel}</span>
-      : <Button variant="outline" disabled={sign.isPending} onClick={() => sign.mutate(kind)} data-testid={`button-sign-${kind}`}>
-          <FileSignature className="h-4 w-4 mr-2" />{label}
-        </Button>
-  );
   const done = data.steps.filter((s) => s.status === "completed").length;
   const docOf = (kind: string) => data.documents.find((d) => d.kind === kind);
 
@@ -86,34 +79,32 @@ export default function MyOnboardingPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">1. Independent contractor agreement</CardTitle>
-          <CardDescription>The company signs first. You'll review and sign in Documenso, then return here.</CardDescription>
+          <CardTitle className="text-base">Documents to sign</CardTitle>
+          <CardDescription>You'll sign in Documenso, then return here.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <SignButton kind="contractor_agreement" label="Sign contractor agreement" doneLabel="Agreement signed" />
+        <CardContent className="flex flex-col sm:flex-row gap-2">
+          {([["contractor_agreement", "Sign contractor agreement"], ["w9", "Complete and sign W-9"]] as const).map(([kind, label]) => (
+            step(kind)?.status === "completed"
+              ? <span key={kind} className="text-sm text-muted-foreground flex items-center gap-1"><CheckCircle2 className="h-4 w-4 text-green-600" />{label.replace(/^Sign |^Complete and sign /, "")} signed</span>
+              : <Button key={kind} variant="outline" disabled={sign.isPending} onClick={() => sign.mutate(kind)} data-testid={`button-sign-${kind}`}>
+                  <FileSignature className="h-4 w-4 mr-2" />{label}
+                </Button>
+          ))}
         </CardContent>
       </Card>
-
-      <Card data-testid="card-w9-and-id">
-        <CardHeader>
-          <CardTitle className="text-base">2. Form W-9 and a copy of your ID</CardTitle>
-          <CardDescription>
-            Fill in and sign the W-9 in Documenso, then upload a photo or scan of a driver's license, state ID or passport
-            (JPEG, PNG, HEIC or PDF, up to 10 MB). Your ID is stored encrypted; only you and your company's administrators can open it.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <SignButton kind="w9" label="Complete and sign W-9" doneLabel="W-9 signed" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <IdUpload side="front" label="ID front" doc={docOf("government_id_front")} onDone={refresh} />
-            <IdUpload side="back" label="ID back (if your ID has one)" doc={docOf("government_id_back")} onDone={refresh} />
-          </div>
-        </CardContent>
-      </Card>
-
-      {step("profile_details") && <ProfileDetailsCard onSaved={refresh} />}
 
       <EmergencyContactCard onSaved={refresh} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Government-issued ID</CardTitle>
+          <CardDescription>A photo or scan of a driver's license, state ID or passport. JPEG, PNG, HEIC or PDF, up to 10 MB. Stored encrypted; only you and your company's administrators can open it.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <IdUpload side="front" label="Front" doc={docOf("government_id_front")} onDone={refresh} />
+          <IdUpload side="back" label="Back (if your ID has one)" doc={docOf("government_id_back")} onDone={refresh} />
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -203,78 +194,6 @@ function EmergencyContactCard({ onSaved }: { onSaved: () => void }) {
           {error && <p role="alert" className="sm:col-span-2 text-sm text-destructive" data-testid="text-ec-error">{error}</p>}
           <div className="sm:col-span-2">
             <Button type="submit" disabled={save.isPending} data-testid="button-save-emergency-contact">
-              {save.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}Save
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
-  );
-}
-
-type Details = { address: string; address2: string | null; city: string; state: string; zip: string; phone: string };
-/** "Your details": anything the W-9 did not fill in. Prefilled from the profile so the contractor only confirms or completes it. */
-function ProfileDetailsCard({ onSaved }: { onSaved: () => void }) {
-  const { toast } = useToast();
-  const { data } = useQuery<{ details: Partial<Details>; missing: string[] }>({ queryKey: ["/api/my-onboarding/profile-details"], retry: false });
-  const [form, setForm] = useState({ address: "", address2: "", city: "", state: "", zip: "", phone: "" });
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (data?.details) {
-      const d = data.details;
-      setForm({ address: d.address ?? "", address2: d.address2 ?? "", city: d.city ?? "", state: d.state ?? "", zip: d.zip ?? "", phone: d.phone ?? "" });
-    }
-  }, [data]);
-  const save = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/api/my-onboarding/profile-details", {
-        method: "PUT", credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
-        body: JSON.stringify({ ...form, address2: form.address2 || null }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.message || "Could not save.");
-      return body;
-    },
-    onSuccess: () => {
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ["/api/my-onboarding/profile-details"] });
-      onSaved();
-      toast({ title: "Details saved" });
-    },
-    onError: (e: Error) => setError(e.message),
-  });
-  const field = (key: keyof typeof form, label: string, props: Record<string, unknown> = {}) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`pd-${key}`}>{label}</Label>
-      <Input id={`pd-${key}`} value={form[key]} autoComplete="off" data-testid={`input-pd-${key}`}
-        onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...props} />
-    </div>
-  );
-  const missing = data?.missing ?? [];
-  return (
-    <Card data-testid="card-profile-details">
-      <CardHeader>
-        <CardTitle className="text-base">3. Your details</CardTitle>
-        <CardDescription>
-          {missing.length
-            ? "Fill in anything your W-9 didn't include, and check the rest. This is where we mail your checks and tax forms."
-            : "We filled these in from your W-9. Check them and save. This is where we mail your checks and tax forms."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="grid gap-4 sm:grid-cols-2" noValidate onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(); }}>
-          <div className="sm:col-span-2">{field("address", "Street address", { maxLength: 120 })}</div>
-          <div className="sm:col-span-2">{field("address2", "Apartment, suite, etc. (optional)", { maxLength: 120 })}</div>
-          {field("city", "City", { maxLength: 120 })}
-          <div className="grid grid-cols-2 gap-4">
-            {field("state", "State", { maxLength: 2, placeholder: "CA" })}
-            {field("zip", "ZIP code", { maxLength: 10, inputMode: "numeric" })}
-          </div>
-          {field("phone", "Phone", { type: "tel", maxLength: 25 })}
-          {error && <p role="alert" className="sm:col-span-2 text-sm text-destructive" data-testid="text-pd-error">{error}</p>}
-          <div className="sm:col-span-2">
-            <Button type="submit" disabled={save.isPending} data-testid="button-save-profile-details">
               {save.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}Save
             </Button>
           </div>
