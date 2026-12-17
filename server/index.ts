@@ -4315,10 +4315,6 @@ Thank you,
     await runInv("companies.paypal_plan_id", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_plan_id TEXT`);
     await runInv("companies.paypal_quantity", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_quantity INTEGER`);
     await runInv("companies.paypal_next_billing_at", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_next_billing_at TIMESTAMP`);
-    // PayPal seat sync (migration 0052). Nullable.
-    await runInv("companies.paypal_pending_quantity", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_pending_quantity INTEGER`);
-    await runInv("companies.paypal_revision_approve_url", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_revision_approve_url TEXT`);
-    await runInv("companies.paypal_seat_synced_at", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_seat_synced_at TIMESTAMP`);
     await runInv("paypal_webhook_events table", sqlInv`CREATE TABLE IF NOT EXISTS paypal_webhook_events (
       event_id TEXT PRIMARY KEY,
       event_type TEXT NOT NULL,

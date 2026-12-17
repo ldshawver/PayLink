@@ -10,11 +10,56 @@
  *
  * No money moves here: PayPal bills on its own schedule. Sandbox unless
  * PAYPAL_ENV=live. The scheduled job is off unless PAYPAL_SEAT_SYNC_ENABLED=true.
+ *
+ * Needs migration 0052, which the app never applies itself: the migration
+ * workflow applies it after a verified backup. Until 0052 is recorded in the
+ * ledger, everything here is a no-op (see paypalSeatSyncReady).
  */
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { paypalRequest, type PaypalDeps } from "./paypal-client";
 import { paypalQuantity } from "./paypal-pricing";
+
+let readyCache = false;
+let notReadyLogged = false;
+/**
+ * True once migration 0052 is applied and recorded. Only a positive answer is
+ * cached, so the feature turns on without a restart after the workflow runs.
+ */
+export async function paypalSeatSyncReady(): Promise<boolean> {
+  if (readyCache) return true;
+  try {
+    const r = await db.execute(sql`
+      SELECT (to_regclass('paylink_migrations.applied') IS NOT NULL
+              AND EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_schema = 'public' AND table_name = 'companies'
+                            AND column_name = 'paypal_revision_approve_url')
+              AND EXISTS (SELECT 1 FROM paylink_migrations.applied WHERE version = '0052')) AS ok
+    `);
+    readyCache = !!(r.rows[0] as { ok?: boolean } | undefined)?.ok;
+  } catch {
+    readyCache = false;
+  }
+  return readyCache;
+}
+
+/**
+ * The revision waiting on the subscriber's approval, for the Billing page.
+ * Both null before migration 0052 or when nothing is waiting.
+ */
+export async function readPaypalRevision(companyId: string): Promise<{ pendingQuantity: number | null; revisionApproveUrl: string | null }> {
+  const none = { pendingQuantity: null, revisionApproveUrl: null };
+  if (!(await paypalSeatSyncReady())) return none;
+  const r = await db.execute(sql`
+    SELECT paypal_pending_quantity, paypal_revision_approve_url FROM companies WHERE id = ${companyId}
+  `);
+  const row = r.rows[0] as { paypal_pending_quantity?: number | null; paypal_revision_approve_url?: string | null } | undefined;
+  if (!row) return none;
+  return {
+    pendingQuantity: row.paypal_pending_quantity ?? null,
+    revisionApproveUrl: isPaypalHostedUrl(row.paypal_revision_approve_url) ? row.paypal_revision_approve_url! : null,
+  };
+}
 
 /** Statuses in which PayPal is actively billing the company. */
 export const SEAT_SYNC_STATUSES = ["active_paid", "past_due", "grace_period"] as const;
@@ -140,12 +185,17 @@ export async function syncPaypalSeatsForCompany(companyId: string, deps: PaypalD
 
 /** Sweep every company with a live PayPal subscription. Safe to run repeatedly. */
 export async function runPaypalSeatSync(deps: PaypalDeps = {}): Promise<Record<SeatSyncResult["outcome"], number>> {
+  const totals: Record<SeatSyncResult["outcome"], number> = { skipped: 0, revised: 0, approval_required: 0, failed: 0 };
+  if (!(await paypalSeatSyncReady())) {
+    if (!notReadyLogged) console.warn("[PaypalSeatSync] migration 0052 not applied yet; seat sync is off.");
+    notReadyLogged = true;
+    return totals;
+  }
   const res = await db.execute(sql`
     SELECT id FROM companies
     WHERE paypal_subscription_id IS NOT NULL
       AND subscription_status IN ('active_paid', 'past_due', 'grace_period')
   `);
-  const totals: Record<SeatSyncResult["outcome"], number> = { skipped: 0, revised: 0, approval_required: 0, failed: 0 };
   for (const row of res.rows as Array<{ id: string }>) {
     const result = await syncPaypalSeatsForCompany(String(row.id), deps);
     totals[result.outcome]++;
@@ -163,6 +213,7 @@ export async function runPaypalSeatSync(deps: PaypalDeps = {}): Promise<Record<S
 export async function recordPaypalQuantityFromWebhook(companyId: string, quantity: string | number | null | undefined): Promise<void> {
   const value = Number(quantity);
   if (!Number.isFinite(value) || value <= 0) return;
+  if (!(await paypalSeatSyncReady())) return;
   await db.execute(sql`
     UPDATE companies
     SET paypal_quantity = ${Math.floor(value)},

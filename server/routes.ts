@@ -13,6 +13,7 @@ import { getTrialLengthDays, parseTrialLengthDays, setTrialLengthDays, trialLeng
 import { readPaypalConfig, paypalRequest } from "./paypal-client";
 import { ensurePaypalCatalog } from "./paypal-catalog";
 import { processPaypalWebhook } from "./paypal-webhooks";
+import { readPaypalRevision } from "./paypal-seat-sync";
 import { mapPaypalEvent, monthlyTotalCents, paypalQuantity, PAYPAL_BASE_CENTS, PAYPAL_SEAT_CENTS } from "./paypal-pricing";
 import { completeChat, readAiEndpoint } from "./ai-client";
 import { resolveAiAvailability, setCompanyAiEnabled, setPlatformAiEnabled } from "./ai-controls";
@@ -30359,11 +30360,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       const companyResult = await db.execute(sql`
         SELECT subscription_status, plan_name, trial_start, trial_end, billing_active, payment_method_on_file,
-               paypal_subscription_id, paypal_quantity, paypal_next_billing_at,
-               paypal_pending_quantity, paypal_revision_approve_url
+               paypal_subscription_id, paypal_quantity, paypal_next_billing_at
         FROM companies WHERE id = ${user.companyId}
       `);
       const company = companyResult.rows[0] as any;
+      // Null until migration 0052 is applied by the migration workflow.
+      const revision = await readPaypalRevision(user.companyId);
 
       const basePrice = PAYPAL_BASE_CENTS / 100;
       const perEmployeePrice = PAYPAL_SEAT_CENTS / 100;
@@ -30382,8 +30384,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           quantity: paypal?.paypal_quantity || null,
           nextBillingAt: paypal?.paypal_next_billing_at || null,
           monthlyTotal: projectedMonthly,
-          pendingQuantity: paypal?.paypal_pending_quantity ?? null,
-          revisionApproveUrl: paypal?.paypal_revision_approve_url || null,
+          pendingQuantity: revision.pendingQuantity,
+          revisionApproveUrl: revision.revisionApproveUrl,
         },
         subscriptionStatus: company?.subscription_status || "active_paid",
         planName: company?.plan_name || "starter",

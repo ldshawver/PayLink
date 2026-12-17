@@ -3,6 +3,7 @@
  * Run: npx tsx server/__tests__/paypal-seat-sync.test.ts
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { isPaypalHostedUrl, planSeatRevision, revisePaypalQuantity } from "../paypal-seat-sync.js";
 import type { PaypalConfig } from "../paypal-client.js";
 
@@ -105,6 +106,37 @@ async function run() {
       config,
       fetchImpl: fakePaypal({ links: [{ rel: "approve", href: "https://evil.example/approve" }] }, []),
     }), /outside paypal\.com/);
+  });
+
+  await test("0052 is applied only by the migration workflow, never at app startup", () => {
+    const index = fs.readFileSync("server/index.ts", "utf8");
+    for (const col of ["paypal_pending_quantity", "paypal_revision_approve_url", "paypal_seat_synced_at"]) {
+      assert.equal(index.includes(col), false, `server/index.ts must not create ${col}`);
+    }
+    const migration = fs.readFileSync("migrations/0052_paypal_seat_sync.sql", "utf8");
+    assert.match(migration, /^BEGIN;$/m);
+    assert.match(migration, /run as the app table owner/);
+    assert.match(migration, /INSERT INTO paylink_migrations\.applied \(version, name\)\s+VALUES \('0052'/);
+    const statements = migration.replace(/--.*$/gm, "");
+    assert.doesNotMatch(statements, /\b(DROP|TRUNCATE|DELETE)\b/i);
+  });
+
+  await test("the drizzle companies table does not map the 0052 columns (unmigrated databases keep working)", () => {
+    const schema = fs.readFileSync("shared/schema.ts", "utf8");
+    assert.doesNotMatch(schema, /integer\("paypal_pending_quantity"\)|text\("paypal_revision_approve_url"\)|timestamp\("paypal_seat_synced_at"\)/);
+  });
+
+  await test("billing route and webhook read the 0052 columns only behind the readiness check", () => {
+    const routes = fs.readFileSync("server/routes.ts", "utf8");
+    assert.equal(routes.includes("paypal_pending_quantity"), false);
+    assert.equal(routes.includes("paypal_revision_approve_url"), false);
+    const src = fs.readFileSync("server/paypal-seat-sync.ts", "utf8");
+    for (const fn of ["runPaypalSeatSync", "recordPaypalQuantityFromWebhook", "readPaypalRevision"]) {
+      const body = src.slice(src.indexOf(`export async function ${fn}`));
+      const firstQuery = body.indexOf("db.execute");
+      const guard = body.indexOf("paypalSeatSyncReady()");
+      assert.ok(guard > 0 && guard < firstQuery, `${fn} must check paypalSeatSyncReady() before querying`);
+    }
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
