@@ -33,7 +33,7 @@ import { EmployeeNumberExhaustedError } from "../employee-numbers";
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-export const REOPENABLE = ["government_id", "emergency_contact", "contractor_agreement", "w9", "profile_details"] as const;
+export const REOPENABLE = ["government_id", "emergency_contact", "contractor_agreement", "w9"] as const;
 type Reopenable = typeof REOPENABLE[number];
 /** The reviewer must type exactly this (case-sensitive, no extra text) to approve. */
 export const APPROVAL_PHRASE = "APPROVE ONBOARDING";
@@ -121,7 +121,7 @@ export async function reviewOnboarding(args: { companyId: string; onboardingId: 
          WHERE onboarding_id = ${onboardingId} AND company_id = ${companyId} AND step_key IN ('government_id','w9','admin_review')`);
       await tx.execute(sql`
         UPDATE onboarding_steps SET reviewed_at = NOW(), reviewed_by = ${actorUserId}, updated_at = NOW()
-         WHERE onboarding_id = ${onboardingId} AND company_id = ${companyId} AND step_key IN ('contractor_agreement','emergency_contact','profile_details')`);
+         WHERE onboarding_id = ${onboardingId} AND company_id = ${companyId} AND step_key IN ('contractor_agreement','emergency_contact')`);
       await tx.execute(sql`
         UPDATE onboarding_steps SET review_notes = ${input.note}
          WHERE onboarding_id = ${onboardingId} AND company_id = ${companyId} AND step_key = 'admin_review'`);

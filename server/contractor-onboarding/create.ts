@@ -38,9 +38,8 @@ export const CONTRACTOR_ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
   { key: "government_id", type: "private_upload", title: "Government-issued ID", sequence: 3, assignedToRole: "worker", dependsOn: ["account_setup"] },
   { key: "emergency_contact", type: "form", title: "Emergency contact", sequence: 4, assignedToRole: "worker", dependsOn: ["account_setup"] },
   { key: "w9", type: "documenso_signature", title: "Form W-9", sequence: 5, assignedToRole: "worker", dependsOn: ["account_setup"] },
-  { key: "profile_details", type: "form", title: "Your details", sequence: 6, assignedToRole: "worker", dependsOn: ["account_setup"] },
-  { key: "admin_review", type: "review", title: "Administrator review", sequence: 7, assignedToRole: "admin",
-    dependsOn: ["contractor_agreement", "government_id", "emergency_contact", "w9", "profile_details"] },
+  { key: "admin_review", type: "review", title: "Administrator review", sequence: 6, assignedToRole: "admin",
+    dependsOn: ["contractor_agreement", "government_id", "emergency_contact", "w9"] },
 ] as const;
 
 export interface CreateContractorInput { firstName: string; lastName: string; email: string; phone?: string | null }

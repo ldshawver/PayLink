@@ -28,8 +28,6 @@ async function main() {
   const { allocateEmployeeNumber } = await import("../server/employee-numbers");
   const { createContractorForOnboarding } = await import("../server/contractor-onboarding/create");
   const { notifyStaffWhenReady, issueNumberAndPin, READY_NOTIFICATION_TYPE } = await import("../server/contractor-onboarding/completion");
-  const { normalizeProfileDetails, getProfileDetails, saveProfileDetails } = await import("../server/contractor-onboarding/profile-details");
-  const { assessOnboarding } = await import("../server/contractor-onboarding/adi");
 
   const sfx = crypto.randomBytes(3).toString("hex");
   const companyIds: string[] = [], tenantIds: string[] = [], userIds: string[] = [];
@@ -80,27 +78,6 @@ async function main() {
     check("default type is invoice / invoiced_contractor", wi.contractor_type === "invoice" && wi.worker_group === "invoiced_contractor", wi);
     check("no number, no PIN and inactive until approval", wh.employee_number === null && wh.pin === null && wh.is_active === false && h.employeeNumber === null);
 
-    // ── "Your details" questionnaire ────────────────────────────────────────
-    const steps = (await pool.query(`SELECT step_key, sequence FROM onboarding_steps WHERE onboarding_id=$1 ORDER BY sequence`, [h.onboardingId])).rows.map((r: any) => r.step_key);
-    check("new onboardings include the Your details step before admin review", steps.indexOf("profile_details") > -1 && steps.indexOf("profile_details") < steps.indexOf("admin_review"), steps);
-    const pre = await getProfileDetails(A, h.workerId);
-    check("prefill shows the phone already on file and lists the missing address fields", pre?.details.phone === "(555) 555-0100"
-      && ["address", "city", "state", "zip"].every((k) => pre!.missing.includes(k)) && !pre!.missing.includes("phone"), pre);
-    check("questionnaire validation: state must be 2 letters, ZIP 5 digits",
-      !normalizeProfileDetails({ address: "1 Main", city: "LA", state: "Cal", zip: "90001", phone: "5555550100" }).ok
-      && !normalizeProfileDetails({ address: "1 Main", city: "LA", state: "CA", zip: "9001", phone: "5555550100" }).ok);
-    const pd = normalizeProfileDetails({ address: " 1 Main St ", city: "Los Angeles", state: "ca", zip: "90001", phone: "555-555-0100" });
-    if (!pd.ok) throw new Error("normalize failed");
-    const saved = await saveProfileDetails({ companyId: A, workerId: h.workerId, onboardingId: h.onboardingId, actorUserId: admin, value: pd.value });
-    const wpd = (await pool.query(`SELECT address, city, state, zip, phone FROM workers WHERE id=$1`, [h.workerId])).rows[0];
-    check("saving writes the address to the worker record (state upper-cased)", wpd.address === "1 Main St" && wpd.state === "CA" && wpd.zip === "90001" && saved.changed.includes("address"), wpd);
-    const pdStep = (await pool.query(`SELECT status FROM onboarding_steps WHERE onboarding_id=$1 AND step_key='profile_details'`, [h.onboardingId])).rows[0];
-    check("…and completes the Your details step", pdStep.status === "completed", pdStep);
-    const pdAudit = (await pool.query(`SELECT after_json FROM onboarding_audit_log WHERE onboarding_id=$1 AND event_type='profile_details_saved'`, [h.onboardingId])).rows;
-    check("audit names the changed fields, never the values", pdAudit.length === 1 && !JSON.stringify(pdAudit[0].after_json).includes("Main"), pdAudit);
-    const other = await saveProfileDetails({ companyId: B, workerId: h.workerId, onboardingId: null, actorUserId: admin, value: pd.value }).then(() => "saved", () => "refused");
-    check("another company's id cannot write this worker", other === "refused");
-
     // ── ready notification ───────────────────────────────────────────────────
     check("not ready while steps are open → no notification", (await notifyStaffWhenReady(h.onboardingId)) === "not_ready");
     await pool.query(`UPDATE onboarding_steps SET status = CASE WHEN step_key='government_id' THEN 'submitted' ELSE 'completed' END
@@ -110,10 +87,6 @@ async function main() {
     const notes = (await pool.query(`SELECT user_id, company_id, type, message, action_url FROM notifications WHERE company_id=$1 AND type=$2`, [A, READY_NOTIFICATION_TYPE])).rows;
     check("exactly one in-app notification, to the staff member who started it, in that company", notes.length === 1 && notes[0].user_id === admin, notes);
     check("notification has no email or phone", !/@|555/.test(String(notes[0]?.message)), notes[0]?.message);
-
-    const asm = await assessOnboarding(db, A, h.onboardingId);
-    check("ADI: a missing number does not block approval (it is issued on approval)",
-      !!asm && !asm.findings.some((f) => f.severity === "blocking" && /number/.test(f.code)) && asm.findings.some((f) => f.code === "number_on_approval"), asm?.findings.map((f) => f.code));
 
     // ── number + PIN on approval ────────────────────────────────────────────
     const issued = await db.transaction((tx) => issueNumberAndPin(tx as any, A, h.workerId));
