@@ -3,6 +3,7 @@
  * Run: npx tsx server/__tests__/trial-reminders.test.ts
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { escapeHtml, trialReminderCopy, trialReminderStage } from "../trial-reminders.js";
 
 let passed = 0;
@@ -44,6 +45,23 @@ test("copy names the date, the price and escapes the company name", () => {
 });
 test("escapeHtml covers quotes", () => {
   assert.equal(escapeHtml(`"x' `), "&quot;x&#39; ");
+});
+
+test("0053 is applied only by the migration workflow, never at app startup", () => {
+  const index = fs.readFileSync("server/index.ts", "utf8");
+  assert.equal(index.includes("trial_reminder_log"), false, "server/index.ts must not create trial_reminder_log");
+  const migration = fs.readFileSync("migrations/0053_trial_reminder_log.sql", "utf8");
+  assert.match(migration, /^BEGIN;$/m);
+  assert.match(migration, /run as the app table owner/);
+  assert.match(migration, /INSERT INTO paylink_migrations\.applied \(version, name\)\s+VALUES \('0053'/);
+  assert.doesNotMatch(migration.replace(/--.*$/gm, ""), /\b(DROP|TRUNCATE|DELETE)\b/i);
+});
+test("the reminder run checks the 0053 ledger row before touching any table", () => {
+  const src = fs.readFileSync("server/trial-reminders.ts", "utf8");
+  const body = src.slice(src.indexOf("export async function runTrialReminders"));
+  const guard = body.indexOf("trialRemindersReady()");
+  assert.ok(guard > 0 && guard < body.indexOf("db.execute"), "runTrialReminders must check trialRemindersReady() first");
+  assert.match(src, /version = '0053'/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -5,6 +5,10 @@
  *
  * Scheduled only when TRIAL_REMINDER_EMAILS_ENABLED=true, so no environment
  * sends real email by accident. Needs SMTP and APP_BASE_URL.
+ *
+ * Needs migration 0053, which the app never applies itself: the migration
+ * workflow applies it after a verified backup. Until 0053 is recorded in the
+ * ledger, runTrialReminders sends nothing (see trialRemindersReady).
  */
 import { sql } from "drizzle-orm";
 import { db } from "./db";
@@ -14,6 +18,27 @@ export const TRIAL_REMINDER_STAGES = [7, 3, 1] as const;
 export type TrialReminderStage = (typeof TRIAL_REMINDER_STAGES)[number];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+let readyCache = false;
+let notReadyLogged = false;
+/**
+ * True once migration 0053 is applied and recorded. Only a positive answer is
+ * cached, so reminders start without a restart after the workflow runs.
+ */
+export async function trialRemindersReady(): Promise<boolean> {
+  if (readyCache) return true;
+  try {
+    const r = await db.execute(sql`
+      SELECT (to_regclass('public.trial_reminder_log') IS NOT NULL
+              AND to_regclass('paylink_migrations.applied') IS NOT NULL
+              AND EXISTS (SELECT 1 FROM paylink_migrations.applied WHERE version = '0053')) AS ok
+    `);
+    readyCache = !!(r.rows[0] as { ok?: boolean } | undefined)?.ok;
+  } catch {
+    readyCache = false;
+  }
+  return readyCache;
+}
 
 /**
  * Which reminder is due now, if any. Days left are rounded up, so a trial
@@ -70,6 +95,11 @@ export async function runTrialReminders(deps: TrialReminderDeps = {}): Promise<{
   const now = deps.now ?? new Date();
   const baseUrl = (deps.baseUrl ?? process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
   const totals = { sent: 0, skipped: 0, failed: 0 };
+  if (!(await trialRemindersReady())) {
+    if (!notReadyLogged) console.warn("[TrialReminders] migration 0053 not applied yet; no reminders are sent.");
+    notReadyLogged = true;
+    return totals;
+  }
 
   const due = await db.execute(sql`
     SELECT id, name, trial_end FROM companies
