@@ -69,17 +69,19 @@ export function buildWelcomeEmail(a: { to: string; firstName: string; companyNam
   const text = [
     `Hi ${a.firstName},`, "",
     `${a.companyName} has verified your contractor onboarding on MyPayLink.`, "",
-    `Your employee number: ${a.employeeNumber}`, "",
+    `Your contractor number: ${a.employeeNumber}`, "",
     "Use this link to set your password:", "",
     a.link, "",
+    "After you set it, sign in and open My Profile to see your time clock PIN. You can sign in with your username and password, or with your contractor number and PIN.", "",
     `The link works once and expires in ${hours} hours. If you weren't expecting this, contact ${a.companyName}.`, "",
     "MyPayLink",
   ].join("\n");
   const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827">`
     + `<p>Hi ${escapeHtml(a.firstName)},</p>`
     + `<p>${escapeHtml(a.companyName)} has verified your contractor onboarding on MyPayLink.</p>`
-    + `<p>Your employee number: <strong>${escapeHtml(a.employeeNumber)}</strong></p>`
+    + `<p>Your contractor number: <strong>${escapeHtml(a.employeeNumber)}</strong></p>`
     + `<p><a href="${escapeHtml(a.link)}" style="display:inline-block;background:#0d9488;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Set my password</a></p>`
+    + `<p>After you set it, sign in and open My Profile to see your time clock PIN. You can sign in with your username and password, or with your contractor number and PIN.</p>`
     + `<p style="color:#6b7280;font-size:13px">The link works once and expires in ${hours} hours. If you weren't expecting this, contact ${escapeHtml(a.companyName)}.</p></div>`;
   return { to: a.to, subject, text, html };
 }

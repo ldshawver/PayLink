@@ -19,6 +19,7 @@
  * A rejected document frees the step for a new send. Anything unverifiable
  * leaves the step open and is reported with a reason code — never completed.
  */
+import { notifyStaffWhenReadySafe } from "./completion";
 import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -197,6 +198,7 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
       console.warn(`[contractor-onboarding] field capture failed (kind=${kind})`);
     }
   }
+  if (done) await notifyStaffWhenReadySafe(step.onboarding_id);
   return { outcome: done ? "completed" : "already_completed" };
 }
 

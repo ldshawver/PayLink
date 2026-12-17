@@ -77,7 +77,10 @@ check("phone: international kept as +digits", normalizePhone("+44 20 7946 0958")
 check("phone: letters / too short refused", normalizePhone("555-CALL-NOW") === null && normalizePhone("12345") === null);
 const ok = normalizeFullInput({ firstName: " Ana ", lastName: "Lopez", email: "ANA@Example.Test", phone: "5555550100", companyId: "co_1", role: "admin" });
 check("full input: trimmed, email lower-cased, extra keys dropped",
-  ok.ok && JSON.stringify(ok.value) === JSON.stringify({ firstName: "Ana", lastName: "Lopez", email: "ana@example.test", phone: "(555) 555-0100", companyId: "co_1" }), ok);
+  ok.ok && JSON.stringify(ok.value) === JSON.stringify({ firstName: "Ana", lastName: "Lopez", email: "ana@example.test", phone: "(555) 555-0100", companyId: "co_1", contractorKind: "invoice" }), ok);
+check("full input: contractor type hourly accepted, unknown type refused",
+  (normalizeFullInput({ firstName: "A", lastName: "B", email: "a@b.co", phone: "5555550100", companyId: "c", contractorKind: "hourly" }) as any).value?.contractorKind === "hourly"
+  && !normalizeFullInput({ firstName: "A", lastName: "B", email: "a@b.co", phone: "5555550100", companyId: "c", contractorKind: "salary" }).ok);
 check("full input: phone required", !normalizeFullInput({ firstName: "A", lastName: "B", email: "a@b.co", companyId: "c" }).ok);
 check("full input: company required and id-shaped", !normalizeFullInput({ firstName: "A", lastName: "B", email: "a@b.co", phone: "5555550100", companyId: "x' OR 1=1" }).ok);
 
@@ -112,9 +115,9 @@ for (const p of ["client/src/pages/onboarding-admin.tsx", "client/src/pages/sett
                  "client/src/components/contractor-onboarding/esign-templates-card.tsx"])
   check(`no empty-value SelectItem in ${p}`, !/<SelectItem[^>]*value=""/.test(read(p)));
 const hub = read("client/src/pages/contractor-hub.tsx");
-check("hub: Contractor + Full shows name, email, phone and company inputs",
-  ["input-full-first-name", "input-full-last-name", "input-full-email", "input-full-phone", "select-full-company"].every((t) => hub.includes(t))
-  && /isFullContractor = newType === "contractor" && newPackageKey === "contractor_full"/.test(hub));
+check("hub: New Onboarding shows name, email, phone, company and contractor type, and no existing-worker picker",
+  ["input-full-first-name", "input-full-last-name", "input-full-email", "input-full-phone", "select-full-company", "select-full-contractor-type"].every((t) => hub.includes(t))
+  && !hub.includes("select-new-onboarding-worker") && !hub.includes("select-new-onboarding-package"));
 check("hub: Full posts to the new endpoint", /"\/api\/contractor-onboarding\/full"/.test(hub));
 
 console.log(`\ncontractor full onboarding static: ${passed} passed${failed ? `, ${failed} failed` : ""}`);

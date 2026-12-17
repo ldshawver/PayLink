@@ -7,8 +7,10 @@
  * onboarding, ADI re-assesses (fresh, inside the transaction); any blocking
  * finding refuses approval, and the reviewer must explicitly confirm the two
  * human-only checks (government ID, W-9). Then, atomically: ID + W-9 steps
- * reviewed, admin_review completed (with the note), onboarding 'verified' with
- * approver + time, audit, and the single welcome email queued (welcome-queue.ts).
+ * reviewed, admin_review completed (with the note), the contractor number and
+ * PIN issued and the worker activated (completion.ts), onboarding 'verified'
+ * with approver + time, audit, and the single welcome email queued
+ * (welcome-queue.ts).
  * Repeat → already_verified (nothing queued again).
  * Request changes: reopens one submitted/completed item for the contractor with
  * a short note. Repeat of the same request → already_changes_requested.
@@ -25,6 +27,8 @@ import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
 import { assessOnboarding, type Assessment, type Finding } from "./adi";
 import { queueWelcomeEmail } from "./welcome-queue";
+import { issueNumberAndPin } from "./completion";
+import { EmployeeNumberExhaustedError } from "../employee-numbers";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
@@ -104,6 +108,14 @@ export async function reviewOnboarding(args: { companyId: string; onboardingId: 
       if (!a.ready) return { ok: false as const, status: 409, code: "not_ready", message: "This onboarding is not complete. Resolve the items ADI lists first.", findings: a.findings.filter((x) => x.severity === "blocking") };
       if (!input.confirmIdVerified || !input.confirmW9Reviewed) return { ok: false as const, status: 400, code: "confirmation_required", message: "Confirm that you checked the government ID and reviewed the W-9." };
       if (input.confirmationPhrase !== APPROVAL_PHRASE) return { ok: false as const, status: 400, code: "confirmation_phrase", message: `Type ${APPROVAL_PHRASE} exactly to approve.` };
+      // Number (organization-wide sequence) + PIN, and the contractor becomes active.
+      let issued: { employeeNumber: string; pinIssued: boolean };
+      try {
+        issued = await issueNumberAndPin(tx, companyId, locked.worker_id);
+      } catch (e) {
+        if (e instanceof EmployeeNumberExhaustedError) return { ok: false as const, status: 409, code: "numbers_exhausted", message: e.message };
+        throw e;
+      }
       await tx.execute(sql`
         UPDATE onboarding_steps SET status = 'completed', completed_at = COALESCE(completed_at, NOW()), reviewed_at = NOW(), reviewed_by = ${actorUserId}, updated_at = NOW()
          WHERE onboarding_id = ${onboardingId} AND company_id = ${companyId} AND step_key IN ('government_id','w9','admin_review')`);
@@ -117,7 +129,8 @@ export async function reviewOnboarding(args: { companyId: string; onboardingId: 
         UPDATE worker_onboarding SET status = 'verified', approved_at = NOW(), approved_by = ${actorUserId}, completion_percent = 100,
                current_step_key = NULL, updated_at = NOW()
          WHERE id = ${onboardingId} AND company_id = ${companyId}`);
-      await audit("onboarding_verified", { acknowledged: a.findings.filter((x) => x.severity === "review").map((x) => x.code) });
+      await audit("onboarding_verified", { acknowledged: a.findings.filter((x) => x.severity === "review").map((x) => x.code),
+        employeeNumber: issued.employeeNumber, pinIssued: issued.pinIssued });
       // Same transaction: the one welcome message is queued exactly when 'verified' commits.
       await queueWelcomeEmail(tx, { companyId, workerId: locked.worker_id, onboardingId, actorUserId });
       return { ok: true as const, outcome: "verified" as const };
