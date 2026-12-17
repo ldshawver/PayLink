@@ -144,7 +144,7 @@ async function main() {
     const onb = (await pool.query(`SELECT * FROM worker_onboarding WHERE id=$1`, [created.onboardingId])).rows[0];
     check("onboarding row: same company + worker, package contractor_hub_v2, invite_pending", onb?.company_id === co.A && onb?.worker_id === created.workerId && onb?.package_key === "contractor_hub_v2" && onb?.status === "invite_pending");
     const steps = (await pool.query(`SELECT step_key, status, required, company_id FROM onboarding_steps WHERE onboarding_id=$1 ORDER BY sequence`, [created.onboardingId])).rows;
-    check("checklist: 6 required steps, all not_started, all company A", steps.map((s: any) => s.step_key).join(",") === "account_setup,contractor_agreement,government_id,emergency_contact,w9,admin_review" && steps.every((s: any) => s.status === "not_started" && s.required && s.company_id === co.A), steps);
+    check("checklist: 7 required steps, all not_started, all company A", steps.map((s: any) => s.step_key).join(",") === "account_setup,contractor_agreement,government_id,emergency_contact,w9,profile_details,admin_review" && steps.every((s: any) => s.status === "not_started" && s.required && s.company_id === co.A), steps);
     const audit = (await pool.query(`SELECT * FROM onboarding_audit_log WHERE onboarding_id=$1`, [created.onboardingId])).rows;
     const auditText = JSON.stringify(audit);
     check("one audit event 'contractor_created'", audit.length === 1 && audit[0].event_type === "contractor_created");
@@ -181,7 +181,7 @@ async function main() {
     console.log("\n— listing is company-scoped —");
     r = await adminA.req("GET", "/api/contractor-onboarding");
     check("admin A lists 12 rows (1 + 10 + 1), all company A", r.status === 200 && r.body.length === 12 && !r.text.includes(co.B), r.body?.length);
-    check("…each row carries its 6-step checklist", r.body.every((x: any) => x.steps.length === 6));
+    check("…each row carries its 7-step checklist", r.body.every((x: any) => x.steps.length === 7));
     r = await adminB.req("GET", "/api/contractor-onboarding");
     check("admin B lists only B's single row", r.status === 200 && r.body.length === 1 && r.body[0].employeeNumber === "2601", r.body?.length);
     r = await mgrA.req("GET", "/api/contractor-onboarding");

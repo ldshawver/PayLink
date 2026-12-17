@@ -58,11 +58,14 @@ export async function assessOnboarding(exec: { execute: (q: any) => Promise<any>
 
   // Completeness (contractor's side)
   if (!o.email) add("missing_email", "blocking", null, "No email address on file.", "Add the contractor's email before continuing.");
-  if (!o.employee_number) add("missing_employee_number", "blocking", null, "No employee number assigned.", "Contact support: every contractor should receive a number when added.");
+  // The contractor number (and PIN) are issued by the approval itself (completion.ts).
+  if (!o.employee_number) add("number_on_approval", "info", null, "No contractor number yet.", "Approving issues the next number in your organization's sequence and a PIN.");
   if (!done("account_setup") || !account) add("account_not_set_up", "blocking", "account_setup", "The contractor has not set up their account.", "Send (or resend) the setup invitation.");
   if (!done("contractor_agreement")) add("agreement_not_signed", "blocking", "contractor_agreement", "The contractor agreement is not signed yet.", "Send the agreement, or use “Check status” if they have already signed.");
   if (!done("w9")) add("w9_not_signed", "blocking", "w9", "The W-9 is not signed yet.", "Send the W-9, or use “Check status” if they have already signed.");
   if (!done("emergency_contact")) add("emergency_contact_missing", "blocking", "emergency_contact", "No emergency contact has been provided.", "Ask the contractor to add one on their My Onboarding page.");
+  // Onboardings started before the questionnaire existed have no profile_details step: nothing to check.
+  if (steps.has("profile_details") && !done("profile_details")) add("profile_details_missing", "blocking", "profile_details", "The contractor has not confirmed their mailing address and phone.", "Ask the contractor to complete “Your details” on their My Onboarding page.");
   const idStep = steps.get("government_id");
   if (idStep !== "submitted" && idStep !== "completed") add("government_id_missing", "blocking", "government_id", "No government ID has been uploaded.", "Ask the contractor to upload the front of their ID.");
 

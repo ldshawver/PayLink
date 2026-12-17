@@ -31,9 +31,9 @@ check("service sends no email/SMS", !/sendEmail|sendMail|sendGenericNotification
 const v = normalizeCreateInput({ firstName: " A ", lastName: "B", email: " X@Y.Test ", companyId: "c", employeeNumber: "1" });
 check("normalizer keeps exactly firstName/lastName/email (trimmed, email lower-cased)", v.ok && JSON.stringify(v.value) === JSON.stringify({ firstName: "A", lastName: "B", email: "x@y.test" }));
 check("normalizer rejects a non-object body", !normalizeCreateInput(null).ok && !normalizeCreateInput("x").ok);
-check("checklist: 6 steps ending with admin_review that depends on every document step",
-  CONTRACTOR_ONBOARDING_STEPS.length === 6 && CONTRACTOR_ONBOARDING_STEPS[5].key === "admin_review"
-  && ["contractor_agreement", "government_id", "emergency_contact", "w9"].every((k) => CONTRACTOR_ONBOARDING_STEPS[5].dependsOn?.includes(k)));
+check("checklist: 7 steps ending with admin_review that depends on every document step and Your details",
+  CONTRACTOR_ONBOARDING_STEPS.length === 7 && CONTRACTOR_ONBOARDING_STEPS[6].key === "admin_review"
+  && ["contractor_agreement", "government_id", "emergency_contact", "w9", "profile_details"].every((k) => CONTRACTOR_ONBOARDING_STEPS[6].dependsOn?.includes(k)));
 
 console.log(`\ncontractor onboarding create static: ${passed} passed${failed ? `, ${failed} failed` : ""}`);
 if (failed) process.exit(1);

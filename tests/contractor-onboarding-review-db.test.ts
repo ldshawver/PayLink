@@ -154,6 +154,8 @@ async function main() {
       if (up.status !== 201) throw new Error("upload " + up.text);
       const ec = await con.req("PUT", "/api/my-onboarding/emergency-contact", { name: "Lee Contact", relationship: "Friend", phone: "555 010 4444" });
       if (ec.status !== 200) throw new Error("ec " + ec.text);
+      const pd = await con.req("PUT", "/api/my-onboarding/profile-details", { address: "1 Test Way", city: "Fresno", state: "CA", zip: "93701", phone: "555 010 2222" });
+      if (pd.status !== 200) throw new Error("pd " + pd.text);
     }
     await pool.query(`UPDATE workers SET mobile_phone='(555) 010-4444' WHERE id=$1`, [c1.workerId]);
     r = await adminA.req("GET", `/api/contractor-onboarding/${c1.onboardingId}/assessment`);
