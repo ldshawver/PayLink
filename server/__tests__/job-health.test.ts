@@ -90,5 +90,25 @@ test("job health is platform-admin only", () => {
   assert.match(routes, /app\.get\("\/api\/platform\/job-health", requireAuth, requirePlatformAdminRole\(\)/);
 });
 
+test("0054 is applied only by the migration workflow, never at app startup", () => {
+  const index = fs.readFileSync(path.resolve(process.cwd(), "server/index.ts"), "utf8");
+  assert.equal(index.includes("background_job_health"), false, "server/index.ts must not create background_job_health");
+  const migration = fs.readFileSync(path.resolve(process.cwd(), "migrations/0054_background_job_health.sql"), "utf8");
+  assert.match(migration, /^BEGIN;$/m);
+  assert.match(migration, /run as the app table owner/);
+  assert.match(migration, /INSERT INTO paylink_migrations\.applied \(version, name\)\s+VALUES \('0054'/);
+  assert.doesNotMatch(migration.replace(/--.*$/gm, ""), /\b(DROP|TRUNCATE|DELETE)\b/i);
+});
+test("recording and the platform read check the 0054 ledger row before touching the table", () => {
+  const src = fs.readFileSync(path.resolve(process.cwd(), "server/workers/job-health.ts"), "utf8");
+  assert.match(src, /version = '0054'/);
+  for (const fn of ["recordJobRun", "listJobHealth"]) {
+    const body = src.slice(src.indexOf(`export async function ${fn}`));
+    const guard = body.indexOf("jobHealthReady()");
+    const firstUse = Math.min(...["db.execute", "loadState("].map((t) => body.indexOf(t)).filter((i) => i >= 0));
+    assert.ok(guard > 0 && guard < firstUse, `${fn} must check jobHealthReady() first`);
+  }
+});
+
 console.log(`\n  ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

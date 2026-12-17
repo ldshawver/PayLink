@@ -4322,21 +4322,6 @@ Thank you,
       resource_id TEXT,
       received_at TIMESTAMP NOT NULL DEFAULT NOW()
     )`);
-    // Background job health (migration 0054). One row per scheduled job.
-    await runInv("background_job_health table", sqlInv`CREATE TABLE IF NOT EXISTS background_job_health (
-      job_name TEXT PRIMARY KEY,
-      interval_ms BIGINT,
-      last_started_at TIMESTAMP,
-      last_finished_at TIMESTAMP,
-      last_success_at TIMESTAMP,
-      last_error TEXT,
-      last_error_at TIMESTAMP,
-      last_duration_ms INTEGER,
-      consecutive_failures INTEGER NOT NULL DEFAULT 0,
-      total_runs INTEGER NOT NULL DEFAULT 0,
-      total_failures INTEGER NOT NULL DEFAULT 0,
-      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-    )`);
     // Self-hosted AI switches (migration 0040). Missing platform row means off.
     await runInv("ai_controls table", sqlInv`CREATE TABLE IF NOT EXISTS ai_controls (
       subject_id VARCHAR PRIMARY KEY,

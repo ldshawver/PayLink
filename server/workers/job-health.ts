@@ -11,6 +11,10 @@
  *     PR workflow;
  *   - platform admins can read the table through GET /api/platform/job-health.
  *
+ * Needs migration 0054, which the app never applies itself: the migration
+ * workflow applies it after a verified backup. Until 0054 is recorded in the
+ * ledger, runs are not recorded and the platform read reports migrationApplied=false.
+ *
  * Recording never throws: a broken health table must not stop the job itself.
  * `nextJobHealth` and `jobHealthView` are pure so they can be tested directly.
  */
@@ -99,6 +103,26 @@ export function jobHealthView(row: JobHealthRow, now: Date): JobHealthRow & { st
 
 // ── Persistence (best effort) ────────────────────────────────────────────────
 
+let readyCache = false;
+/**
+ * True once migration 0054 is applied and recorded. Only a positive answer is
+ * cached, so recording starts without a restart after the workflow runs.
+ */
+export async function jobHealthReady(): Promise<boolean> {
+  if (readyCache) return true;
+  try {
+    const r = await db.execute(sql`
+      SELECT (to_regclass('public.background_job_health') IS NOT NULL
+              AND to_regclass('paylink_migrations.applied') IS NOT NULL
+              AND EXISTS (SELECT 1 FROM paylink_migrations.applied WHERE version = '0054')) AS ok
+    `);
+    readyCache = !!(r.rows[0] as { ok?: boolean } | undefined)?.ok;
+  } catch {
+    readyCache = false;
+  }
+  return readyCache;
+}
+
 function toDate(v: unknown): Date | null {
   if (v == null) return null;
   const d = v instanceof Date ? v : new Date(String(v));
@@ -157,6 +181,7 @@ export async function recordJobRun(
   finishedAt: Date = new Date(),
 ): Promise<void> {
   try {
+    if (!(await jobHealthReady())) return;
     const prev = await loadState(jobName);
     const { state, openIncident, recovered } = nextJobHealth(prev, outcome, finishedAt);
     const duration = Math.max(0, finishedAt.getTime() - startedAt.getTime());
@@ -194,6 +219,7 @@ export async function recordJobRun(
 
 /** Platform-wide read for GET /api/platform/job-health. */
 export async function listJobHealth(now: Date = new Date()): Promise<Array<JobHealthRow & { status: JobStatus }>> {
+  if (!(await jobHealthReady())) return [];
   const r = await db.execute(sql`
     SELECT job_name, interval_ms, last_started_at, last_finished_at, last_success_at, last_error, last_error_at,
            last_duration_ms, consecutive_failures, total_runs, total_failures

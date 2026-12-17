@@ -145,7 +145,7 @@ const JOB_STATUS_LABEL: Record<JobHealth["status"], string> = {
 };
 
 function BackgroundJobsCard() {
-  const { data, isLoading, isError } = useQuery<{ jobs: JobHealth[] }>({ queryKey: ["/api/platform/job-health"] });
+  const { data, isLoading, isError } = useQuery<{ jobs: JobHealth[]; migrationApplied?: boolean }>({ queryKey: ["/api/platform/job-health"] });
   const jobs = data?.jobs ?? [];
   const problems = jobs.filter((j) => j.status === "failing" || j.status === "overdue").length;
   return (
@@ -160,7 +160,8 @@ function BackgroundJobsCard() {
       <CardContent>
         {isLoading && <p className="text-xs text-muted-foreground">Loading…</p>}
         {isError && <p className="text-xs text-destructive" data-testid="text-jobs-error">Job health could not be loaded.</p>}
-        {data && jobs.length === 0 && <p className="text-xs text-muted-foreground" data-testid="text-jobs-empty">No job has run since this was turned on.</p>}
+        {data && data.migrationApplied === false && <p className="text-xs text-muted-foreground" data-testid="text-jobs-migration-pending">Job runs are recorded once database migration 0054 is applied.</p>}
+        {data && data.migrationApplied !== false && jobs.length === 0 && <p className="text-xs text-muted-foreground" data-testid="text-jobs-empty">No job has run since this was turned on.</p>}
         {jobs.length > 0 && (
           <ul className="divide-y">
             {jobs.map((j) => (
