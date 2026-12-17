@@ -1,3 +1,4 @@
+import { assertNotDemo } from "./demo-guard";
 import Stripe from 'stripe';
 
 let connectionSettings: any;
@@ -51,6 +52,7 @@ async function getCredentials() {
 }
 
 export async function getUncachableStripeClient() {
+  assertNotDemo("Stripe payments");
   const { secretKey } = await getCredentials();
   return new Stripe(secretKey, {
     apiVersion: '2025-08-27.basil' as any,

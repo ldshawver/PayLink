@@ -2,6 +2,8 @@
  * PayPal REST client. Sandbox unless PAYPAL_ENV=live. Credentials come from
  * the environment only and are never logged.
  */
+import { assertNotDemo } from "./demo-guard";
+
 export interface PaypalConfig {
   clientId: string;
   clientSecret: string;
@@ -51,6 +53,7 @@ export async function paypalRequest<T>(
   init: { method?: string; body?: unknown } = {},
   deps: PaypalDeps = {},
 ): Promise<T> {
+  assertNotDemo("PayPal billing");
   const config = deps.config ?? readPaypalConfig();
   if (!config) throw new Error("PayPal is not configured");
   const fetchImpl = deps.fetchImpl ?? fetch;
