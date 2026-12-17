@@ -4310,6 +4310,15 @@ Thank you,
       updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
       updated_by VARCHAR
     )`);
+    // Trial-ending reminder log (migration 0053).
+    await runInv("trial_reminder_log table", sqlInv`CREATE TABLE IF NOT EXISTS trial_reminder_log (
+      company_id VARCHAR NOT NULL,
+      stage INTEGER NOT NULL,
+      claimed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      sent_at TIMESTAMP,
+      recipients INTEGER,
+      PRIMARY KEY (company_id, stage)
+    )`);
     // PayPal tenant billing (migration 0046). Nullable. Stripe columns are untouched.
     await runInv("companies.paypal_subscription_id", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_subscription_id TEXT`);
     await runInv("companies.paypal_plan_id", sqlInv`ALTER TABLE companies ADD COLUMN IF NOT EXISTS paypal_plan_id TEXT`);
