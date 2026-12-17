@@ -196,6 +196,17 @@ async function jobTrialGraceSweep(): Promise<void> {
 }
 
 /**
+ * PayPal seat sync: revise each live PayPal subscription's quantity to match
+ * the active employee count. Charges nothing itself; PayPal bills on its own
+ * cycle. Scheduled only when PAYPAL_SEAT_SYNC_ENABLED=true.
+ */
+async function jobPaypalSeatSync(): Promise<void> {
+  const { runPaypalSeatSync } = await import("../paypal-seat-sync.js");
+  const t = await runPaypalSeatSync();
+  console.log(`[Orchestrator][PaypalSeatSync] revised=${t.revised} approvalRequired=${t.approval_required} failed=${t.failed} skipped=${t.skipped}`);
+}
+
+/**
  * Contractor job board maintenance (migration 0029). Idempotent and row-scoped:
  * closes fixed-term recurring postings past their end date, links awarded bids
  * to the contract their proposal became, and sends one deadline reminder per
@@ -342,6 +353,9 @@ export function startWorkerOrchestrator(): void {
   scheduleJob("ContractorJobBoard",          jobContractorJobBoardMaintenance, 15 * MIN_MS, 30_000);
   if (process.env.TRIAL_GRACE_SWEEP_ENABLED === "true") {
     scheduleJob("TrialGraceSweep", jobTrialGraceSweep, HOUR_MS, 40_000);
+  }
+  if (process.env.PAYPAL_SEAT_SYNC_ENABLED === "true") {
+    scheduleJob("PaypalSeatSync", jobPaypalSeatSync, 6 * HOUR_MS, 45_000);
   }
   // Contractor welcome email outbox (migration 0045). Off unless explicitly enabled,
   // so no environment sends real email by accident.

@@ -13,6 +13,7 @@
         "server/__tests__/ai-client.test.ts",
         "server/__tests__/password-reset.test.ts",
         "server/__tests__/paypal-billing.test.ts",
+        "server/__tests__/paypal-seat-sync.test.ts",
         "server/__tests__/session-security.test.ts",
         "server/__tests__/trial-lifecycle.test.ts",
         "server/__tests__/expand-role-for-guard.test.ts",

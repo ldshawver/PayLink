@@ -70,6 +70,10 @@ export const companies = pgTable("companies", {
   paypalPlanId: text("paypal_plan_id"),
   paypalQuantity: integer("paypal_quantity"),
   paypalNextBillingAt: timestamp("paypal_next_billing_at"),
+  /** PayPal seat sync (migration 0052). Set while a quantity revision waits on subscriber approval. */
+  paypalPendingQuantity: integer("paypal_pending_quantity"),
+  paypalRevisionApproveUrl: text("paypal_revision_approve_url"),
+  paypalSeatSyncedAt: timestamp("paypal_seat_synced_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
