@@ -57,11 +57,12 @@ const builder = svc.slice(svc.indexOf("export function buildWelcomeEmail"), svc.
 check("the email builder takes only name, company, employee number, link, expiry and address",
   /a: \{ to: string; firstName: string; companyName: string; employeeNumber: string; link: string; expiresAt: Date \}/.test(builder));
 check("the builder never references password, PIN, tax, ID, document or note fields",
-  !/\b(password|pin|ssn|tin|tax_?id|government|document|review_notes|note)\b/i.test(builder.replace(/Set my password|set your password/gi, "")));
+  !/\b(password|pin|ssn|tin|tax_?id|government|document|review_notes|note)\b/i.test(builder.replace(/Set my password|set your password|your username and password|time clock PIN|contractor number and PIN/gi, "")));
 check("the message is rendered from: first name, email, employee number, company name only",
   /SELECT w\.first_name, w\.email, w\.employee_number, c\.name AS company_name/.test(svc) && !/ssn|pin_hash|tax|private_personnel_documents\.(id|storage)/i.test(svc.slice(svc.indexOf("// 2. the ONE login account"), svc.indexOf("// 3. one live link"))));
 const b = (await import("../server/contractor-onboarding/welcome")).buildWelcomeEmail({ to: "a@example.test", firstName: "Ann", companyName: "Co", employeeNumber: "2613", link: "https://x.invalid/contractor-password-setup?token=t", expiresAt: new Date(Date.now() + 72 * 3600e3) });
-check("built message: employee number + link, nothing else sensitive", b.text.includes("2613") && b.text.includes("token=t") && !/\bpin\b|ssn|w-9|government|password:[ \t]*\S|password is/i.test(b.text));
+check("built message: employee number + link, nothing else sensitive", b.text.includes("2613") && b.text.includes("token=t") && !/\bpin\s*(is|:)|ssn|w-9|government|password:[ \t]*\S|password is/i.test(b.text)
+  && (b.text.match(/\b\d{4,}\b/g) ?? []).every((n) => n === "2613"));
 
 // ─── audit ───────────────────────────────────────────────────────────────────
 const auditCalls = [...(svc + queue).matchAll(/audit\(tx, [^,]+, "([a-z_]+)", (\{[^}]*\})/g)].map((m) => m[2]);

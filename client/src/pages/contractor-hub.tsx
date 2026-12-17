@@ -8293,12 +8293,10 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [newType, setNewType] = useState("contractor");
-  const [newPackageKey, setNewPackageKey] = useState("contractor_standard");
-  const [newWorkerId, setNewWorkerId] = useState("");
-  // Contractor + Full (new relationship + docs): a NEW contractor, W-9 and agreement sent through Documenso.
-  const isFullContractor = newType === "contractor" && newPackageKey === "contractor_full";
-  const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "" };
+  // New Onboarding always starts a NEW contractor: name, email, phone, company and
+  // contractor type. The agreement and W-9 go out through Documenso; the number and
+  // PIN are issued when the onboarding is approved.
+  const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "", contractorKind: "" };
   const [fullForm, setFullForm] = useState(emptyFull);
   const [fullError, setFullError] = useState<string | null>(null);
 
@@ -8309,15 +8307,9 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     refetchInterval: 30000,
   });
 
-  const { data: workers = [] } = useQuery<any[]>({
-    queryKey: ["/api/workers"],
-    enabled: isAdmin && createOpen,
-    select: (d: any) => Array.isArray(d) ? d : [],
-  });
-
   const { data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
     queryKey: ["/api/contractor-onboarding/companies"],
-    enabled: isAdmin && createOpen && isFullContractor,
+    enabled: isAdmin && createOpen,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
   });
   const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
@@ -8332,7 +8324,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message || "Could not create the onboarding.");
       return json as {
-        employeeNumber: string;
+        employeeNumber: string | null;
         documents: Record<"w9" | "contractor_agreement", { outcome: string; message?: string }>;
         invite: { outcome: string; message?: string } | null;
       };
@@ -8347,10 +8339,10 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
         r.invite && !sent(r.invite) && `Account invitation: ${r.invite.message ?? "not sent"}`,
       ].filter(Boolean) as string[];
       toast({
-        title: problems.length ? `Contractor added (#${r.employeeNumber}) — some items were not sent` : `Contractor added (#${r.employeeNumber})`,
+        title: problems.length ? "Contractor added — some items were not sent" : "Contractor added",
         description: problems.length
           ? `${problems.join(" ")} You can send them again from Contractor Onboarding.`
-          : "The W-9 went to the contractor, and the agreement went to the company representative to sign first.",
+          : "The W-9 went to the contractor, and the agreement went to you to sign first. You'll get a notification when they finish; approving issues their contractor number and PIN.",
         variant: problems.length ? "destructive" : undefined,
       });
       setFullForm(emptyFull);
@@ -8360,16 +8352,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     onError: (e: Error) => setFullError(e.message),
   });
 
-  const createMutation = useMutation({
-    mutationFn: (body: any) => apiRequest("POST", "/api/worker-onboarding", body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/worker-onboarding"] });
-      toast({ title: "Onboarding record created" });
-      setCreateOpen(false);
-      setNewWorkerId("");
-    },
-    onError: (e: any) => toast({ title: e?.message || "Failed to create", variant: "destructive" }),
-  });
+
 
   const filtered = onboardings
     .filter(o => {
@@ -8509,42 +8492,10 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New Onboarding Record</DialogTitle>
+            <DialogTitle>New Contractor Onboarding</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div>
-              <Label className="text-xs mb-1.5 block">Worker Type</Label>
-              <Select value={newType} onValueChange={v => { setNewType(v); setNewPackageKey(v === "contractor" ? "contractor_standard" : "employee_standard"); }}>
-                <SelectTrigger data-testid="select-new-onboarding-type"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="contractor">Contractor</SelectItem>
-                  <SelectItem value="employee">Employee / New Hire</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">Onboarding Package</Label>
-              <Select value={newPackageKey} onValueChange={setNewPackageKey}>
-                <SelectTrigger data-testid="select-new-onboarding-package"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {newType === "contractor" ? (
-                    <>
-                      <SelectItem value="contractor_standard">Standard Contractor</SelectItem>
-                      <SelectItem value="contractor_minimal">Minimal (existing relationship)</SelectItem>
-                      <SelectItem value="contractor_full">Full (new relationship + docs)</SelectItem>
-                    </>
-                  ) : (
-                    <>
-                      <SelectItem value="employee_standard">Standard Employee</SelectItem>
-                      <SelectItem value="employee_full">Full New Hire Packet</SelectItem>
-                      <SelectItem value="employee_minimal">Minimal (transfer/rehire)</SelectItem>
-                    </>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-            {isFullContractor ? (
-              <div className="space-y-3" data-testid="form-full-contractor">
+            <div className="space-y-3" data-testid="form-full-contractor">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label htmlFor="full-first-name" className="text-xs mb-1.5 block">First name</Label>
@@ -8588,42 +8539,34 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                     </p>
                   )}
                 </div>
+                <div>
+                  <Label className="text-xs mb-1.5 block">Contractor type</Label>
+                  <Select value={fullForm.contractorKind || undefined} onValueChange={(v) => setFullForm((f) => ({ ...f, contractorKind: v }))}>
+                    <SelectTrigger data-testid="select-full-contractor-type"><SelectValue placeholder="Select a type..." /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly" data-testid="option-contractor-type-hourly">Hourly contractor (paid from approved hours)</SelectItem>
+                      <SelectItem value="invoice" data-testid="option-contractor-type-invoice">Invoice contractor (paid by invoice)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  Creating this sends the W-9 to the contractor with the company name and address filled in, and sends the
-                  independent contractor agreement to the company representative to sign first, then to the contractor.
-                  The contractor also gets an account invitation to upload a government-issued ID.
+                  Creating this sends the independent contractor agreement to you to sign first, then to the contractor, and
+                  sends the W-9 to the contractor with the company name and address filled in. The contractor also gets an
+                  account invitation to upload a government-issued ID. When they finish you get a notification; approving
+                  issues their contractor number and PIN and emails their sign-in details.
                 </p>
                 {fullError && <p className="text-xs text-destructive" role="alert" data-testid="text-full-error">{fullError}</p>}
-              </div>
-            ) : (
-            <div>
-              <Label className="text-xs mb-1.5 block">Worker</Label>
-              <Select value={newWorkerId} onValueChange={setNewWorkerId}>
-                <SelectTrigger data-testid="select-new-onboarding-worker"><SelectValue placeholder="Select a worker..." /></SelectTrigger>
-                <SelectContent>
-                  {(workers as any[]).filter((w: any) => typeof w?.id === "string" && w.id.length > 0).map((w: any) => (
-                    <SelectItem key={w.id} value={w.id}>
-                      {w.firstName || w.first_name} {w.lastName || w.last_name}
-                      {w.workerType || w.worker_type ? ` (${w.workerType || w.worker_type})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
-              disabled={isFullContractor
-                ? fullMutation.isPending || !fullForm.firstName.trim() || !fullForm.lastName.trim() || !fullForm.email.trim() || !fullForm.phone.trim() || !fullForm.companyId
-                : !newWorkerId || createMutation.isPending}
-              onClick={() => isFullContractor
-                ? fullMutation.mutate(fullForm)
-                : createMutation.mutate({ workerId: newWorkerId, workerType: newType, packageKey: newPackageKey, status: "draft" })}
+              disabled={fullMutation.isPending || !fullForm.firstName.trim() || !fullForm.lastName.trim() || !fullForm.email.trim()
+                || !fullForm.phone.trim() || !fullForm.companyId || !fullForm.contractorKind}
+              onClick={() => fullMutation.mutate(fullForm)}
               data-testid="btn-confirm-create-onboarding"
             >
-              {(createMutation.isPending || fullMutation.isPending) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {fullMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Onboarding
             </Button>
           </DialogFooter>

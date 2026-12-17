@@ -204,12 +204,12 @@ async function main() {
 
     // ── 9. content ────────────────────────────────────────────────────────────
     console.log("\n— email content —");
-    const emp1 = (await pool.query(`SELECT employee_number FROM workers WHERE id=$1`, [c1.workerId])).rows[0].employee_number;
+    const { employee_number: emp1, pin: pin1 } = (await pool.query(`SELECT employee_number, pin FROM workers WHERE id=$1`, [c1.workerId])).rows[0];
     const docIds = (await pool.query(`SELECT id FROM private_personnel_documents WHERE worker_id=$1`, [c1.workerId])).rows.map((x: any) => x.id);
     check("includes the employee number and the setup link", !!emp1 && t1.includes(String(emp1)) && t1.includes(`${BASE}/contractor-password-setup?token=`));
     const banned = [pw, SSN, "123456789", NOTE, "Rae Contact", "555 010 7777", "/uploads", "private", "front.jpg", "env_", "ciphertext", ...docIds, ...s1.docs];
     const leaks = banned.filter((s) => t1.toLowerCase().includes(String(s).toLowerCase()));
-    check("no password, PIN, tax value, ID data, document address or reviewer note in the email", leaks.length === 0 && !/\bpin\b/i.test(t1) && !/password:[ \t]*\S|password is/i.test(t1), leaks);
+    check("no password, PIN, tax value, ID data, document address or reviewer note in the email", leaks.length === 0 && !/\bpin\s*(is|:)/i.test(t1) && !(pin1 && t1.includes(pin1)) && !/password:[ \t]*\S|password is/i.test(t1), leaks);
     const built = W.buildWelcomeEmail({ to: "x@example.test", firstName: "<b>Eve</b>", companyName: "A&B", employeeNumber: "2613", link: "https://x.invalid/contractor-password-setup?token=abc", expiresAt: new Date(Date.now() + 72 * 3600e3) });
     check("builder escapes HTML and states a 72-hour expiry", built.html.includes("&lt;b&gt;Eve&lt;/b&gt;") && built.html.includes("A&amp;B") && built.text.includes("72 hours"));
 

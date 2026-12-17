@@ -1227,6 +1227,14 @@ function SecurityTab({ worker }: { worker: Worker | null }) {
     onError: (e: any) => toast({ title: "Failed to update PIN", description: parseApiError(e), variant: "destructive" }),
   });
 
+  const [revealPassword, setRevealPassword] = useState("");
+  const [revealed, setRevealed] = useState<{ pin: string; employeeNumber: string | null } | null>(null);
+  const revealMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/my/reveal-pin", { password: revealPassword }).then((r) => r.json()),
+    onSuccess: (r: { pin: string; employeeNumber: string | null }) => { setRevealed(r); setRevealPassword(""); },
+    onError: (e: any) => toast({ title: "Could not show your PIN", description: parseApiError(e), variant: "destructive" }),
+  });
+
   const passMutation = useMutation({
     mutationFn: () => apiRequest("POST", "/api/my/change-password", passForm).then((r) => r.json()),
     onSuccess: () => {
@@ -1257,6 +1265,23 @@ function SecurityTab({ worker }: { worker: Worker | null }) {
             </p>
           ) : (
             <>
+              <div className="rounded-md border p-3 space-y-2" data-testid="section-show-pin">
+                {revealed ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm" data-testid="text-revealed-pin">
+                      {revealed.employeeNumber ? <>Number <strong>{revealed.employeeNumber}</strong> · </> : null}PIN <strong>{revealed.pin}</strong>
+                    </p>
+                    <Button size="sm" variant="outline" onClick={() => setRevealed(null)} data-testid="button-hide-pin">Hide</Button>
+                  </div>
+                ) : (
+                  <>
+                    <PasswordField label="Forgot your PIN? Enter your login password to see it" id="revealPassword" value={revealPassword} onChange={setRevealPassword} testId="input-reveal-pin-password" />
+                    <Button size="sm" variant="outline" onClick={() => revealMutation.mutate()} disabled={revealMutation.isPending || !revealPassword} data-testid="button-reveal-pin">
+                      {revealMutation.isPending ? "Checking…" : "Show my PIN"}
+                    </Button>
+                  </>
+                )}
+              </div>
               <PasswordField label="Current PIN" id="currentPin" value={pinForm.currentPin} onChange={(v) => setPinForm((f) => ({ ...f, currentPin: v }))} testId="input-current-pin" />
               <PasswordField label="New PIN (4–8 digits)" id="newPin" value={pinForm.newPin} onChange={(v) => setPinForm((f) => ({ ...f, newPin: v }))} testId="input-new-pin" />
               <PasswordField label="Confirm New PIN" id="confirmPin" value={pinForm.confirmPin} onChange={(v) => setPinForm((f) => ({ ...f, confirmPin: v }))} testId="input-confirm-pin" />

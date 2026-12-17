@@ -2,10 +2,12 @@
  * Contractor onboarding — "Full (new relationship + docs)".
  *
  * One administrator action, from Contractor Hub → Onboarding → New Onboarding:
- *   1. creates the contractor (first/last name, email, phone) in the CHOSEN
- *      company — which must be one the administrator administers (home company
- *      with role admin, or an active company_user_access grant as admin/owner);
- *      employee number allocated atomically (create.ts);
+ *   1. creates the contractor (first/last name, email, phone, hourly or
+ *      invoice type) in the CHOSEN company — which must be one the
+ *      administrator administers (home company with role admin, or an active
+ *      company_user_access grant as admin/owner). No number yet: the
+ *      contractor number and PIN are issued when the onboarding is approved
+ *      (review.ts);
  *   2. sends the W-9 through Documenso to the contractor's email, with the
  *      company's name and address prefilled in the requester box;
  *   3. sends the independent contractor agreement: the company representative
@@ -19,14 +21,14 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { createContractorForOnboarding, normalizeCreateInput, type CreateContractorInput, type CreateOutcome } from "./create";
+import { createContractorForOnboarding, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
 import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, roleList } from "./roles";
 import { startOnboardingSignature, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type FullInput = CreateContractorInput & { companyId: string };
+export type FullInput = CreateContractorInput & { companyId: string; contractorKind: ContractorKind };
 export function normalizeFullInput(body: unknown): { ok: true; value: FullInput } | { ok: false; message: string } {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const base = normalizeCreateInput(b);
@@ -34,7 +36,10 @@ export function normalizeFullInput(body: unknown): { ok: true; value: FullInput 
   if (!base.value.phone) return { ok: false, message: "Enter the contractor's phone number." };
   const companyId = typeof b.companyId === "string" ? b.companyId.trim() : "";
   if (!ID_RE.test(companyId)) return { ok: false, message: "Choose the company the contractor will work for." };
-  return { ok: true, value: { ...base.value, companyId } };
+  // Older clients send no type: they always created invoice contractors.
+  const contractorKind = b.contractorKind === undefined || b.contractorKind === null || b.contractorKind === "" ? "invoice" : b.contractorKind;
+  if (!(CONTRACTOR_KINDS as readonly unknown[]).includes(contractorKind)) return { ok: false, message: "Choose the contractor type (hourly or invoice)." };
+  return { ok: true, value: { ...base.value, companyId, contractorKind: contractorKind as ContractorKind } };
 }
 
 export interface CompanyOption { id: string; name: string; hasAddress: boolean }
@@ -64,7 +69,7 @@ export async function listOnboardingCompanies(user: OnboardingActor): Promise<Co
 export type InviteResult = { outcome: "sent" | "already_sent" | "in_progress" } | { outcome: "not_sent"; code: string; message: string };
 export type DocResult = { outcome: "sent" | "already_sent" | "in_progress" } | { outcome: "not_sent"; code: string; message: string };
 export type FullOutcome =
-  | { ok: true; workerId: string; onboardingId: string; employeeNumber: string; companyId: string; documents: Record<EsignKind, DocResult>; invite: InviteResult | null }
+  | { ok: true; workerId: string; onboardingId: string; employeeNumber: string | null; companyId: string; documents: Record<EsignKind, DocResult>; invite: InviteResult | null }
   | Exclude<CreateOutcome, { ok: true }>
   | { ok: false; status: 404; code: "company_not_allowed"; message: string };
 
@@ -83,6 +88,7 @@ export async function createFullContractorOnboarding(args: {
 
   const created = await createContractorForOnboarding({
     companyId: input.companyId, actorUserId: user.id, flow: FULL_FLOW,
+    contractorKind: input.contractorKind, deferNumber: true,
     input: { firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone },
   });
   if (!created.ok) return created;

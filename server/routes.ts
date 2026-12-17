@@ -136,6 +136,7 @@ import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCaptur
 import { assessOnboarding } from "./contractor-onboarding/adi";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
 import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
+import { notifyStaffWhenReadySafe } from "./contractor-onboarding/completion";
 import { isContractorOnboarding, listReviewQueue, normalizeReviewInput, reauthenticateReviewer, reviewOnboarding } from "./contractor-onboarding/review";
 import { provisionDemoTenant } from "./demo-seed";
 import { copyPublishedScheduleWeek } from "./schedule-copy-week";
@@ -4227,6 +4228,7 @@ function hashSigningToken(token: string): string {
         file: (req as any).file?.buffer, onboardingId: summary.onboardingId,
       });
       if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
+      await notifyStaffWhenReadySafe(summary.onboardingId);
       res.status(201).json(result.document);
     } catch (e) {
       console.error("POST /api/my-onboarding/government-id/:side failed:", (e as Error)?.message);
@@ -4259,6 +4261,7 @@ function hashSigningToken(token: string): string {
         companyId: me.companyId, workerId: me.workerId, onboardingId: summary?.onboardingId ?? null,
         actorUserId: me.userId, actorType: "worker", value: parsed.value,
       });
+      await notifyStaffWhenReadySafe(summary?.onboardingId);
       res.setHeader("Cache-Control", "no-store");
       res.json({ contact: parsed.value, changed: result.changed });
     } catch (e) {
@@ -28519,6 +28522,27 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       res.json({ message: "PIN updated successfully" });
     } catch (e) {
       res.status(500).json({ message: "Failed to update PIN" });
+    }
+  });
+
+  // ── Security: Show my PIN ───────────────────────────────────────────────────
+  // Onboarding issues a PIN on approval; the welcome email never carries it.
+  // The signed-in worker sees their own PIN after re-entering their password
+  // (per-user lockout after repeated failures). Own linked worker record only.
+  app.post("/api/my/reveal-pin", requireAuth, requireCsrfToken, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user?.workerId) return res.status(403).json({ message: "No linked worker record — PIN not available" });
+      const auth = await reauthenticateReviewer(user.id, req.body?.password);
+      if (auth === "locked") return res.status(429).json({ message: "Too many attempts. Try again in 15 minutes." });
+      if (auth !== "ok") return res.status(401).json({ message: "Password is incorrect" });
+      const worker = await storage.getWorker(user.workerId);
+      if (!worker) return res.status(404).json({ message: "Worker record not found" });
+      if (!worker.pin) return res.status(404).json({ message: "No PIN has been set yet. Ask your administrator." });
+      res.set("Cache-Control", "no-store");
+      res.json({ pin: worker.pin, employeeNumber: worker.employeeNumber ?? null });
+    } catch (e) {
+      res.status(500).json({ message: "Failed to show PIN" });
     }
   });
 

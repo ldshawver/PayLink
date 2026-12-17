@@ -223,7 +223,7 @@ async function main() {
     const c1 = r.body as { workerId: string; onboardingId: string; employeeNumber: string; invite: any };
     check("account invitation attempted (SMTP absent here → reported, not thrown)", c1.invite && typeof c1.invite.outcome === "string", c1.invite);
     const w = (await pool.query(`SELECT company_id, phone, email, status, is_active, employee_number FROM workers WHERE id=$1`, [c1.workerId])).rows[0];
-    check("worker in company A, phone formatted, inactive until verified, numbered", w.company_id === co.A && w.phone === "(555) 555-0100" && w.is_active === false && w.status === "inactive_temporary" && w.employee_number === c1.employeeNumber, w);
+    check("worker in company A, phone formatted, inactive until verified, no number until approval", w.company_id === co.A && w.phone === "(555) 555-0100" && w.is_active === false && w.status === "inactive_temporary" && w.employee_number === null && c1.employeeNumber === null, w);
     const steps = (await pool.query(`SELECT step_key, status FROM onboarding_steps WHERE onboarding_id=$1`, [c1.onboardingId])).rows;
     check("checklist includes government ID upload; W-9 + agreement in progress before account setup",
       steps.some((s: any) => s.step_key === "government_id") && steps.find((s: any) => s.step_key === "w9").status === "in_progress"

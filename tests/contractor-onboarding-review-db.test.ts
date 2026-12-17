@@ -232,7 +232,13 @@ async function main() {
     r = await con1.req("GET", "/api/my-onboarding");
     check("…and not shown to the contractor", r.status === 200 && !r.text.includes(APPROVE_NOTE));
     check("one onboarding_verified audit (acknowledged review codes only)", (await pool.query(`SELECT after_json FROM onboarding_audit_log WHERE onboarding_id=$1 AND event_type='onboarding_verified'`, [c1.onboardingId])).rows.length === 1);
-    check("worker is NOT activated here (welcome + activation is PR 9)", (await pool.query(`SELECT is_active FROM workers WHERE id=$1`, [c1.workerId])).rows[0].is_active === false);
+    {
+      const w1 = (await pool.query(`SELECT is_active, status::text AS status, employee_number, pin FROM workers WHERE id=$1`, [c1.workerId])).rows[0];
+      check("approval activates the contractor and issues a YYNN number and a 4-digit PIN", w1.is_active === true && w1.status === "active"
+        && /^\d{4,5}$/.test(String(w1.employee_number)) && /^\d{4}$/.test(String(w1.pin)), { ...w1, pin: w1.pin ? "set" : null });
+      const audit = (await pool.query(`SELECT after_json FROM onboarding_audit_log WHERE onboarding_id=$1 AND event_type='onboarding_verified'`, [c1.onboardingId])).rows[0];
+      check("…audit records the number, never the PIN", JSON.stringify(audit.after_json).includes(String(w1.employee_number)) && !JSON.stringify(audit.after_json).includes(`"${w1.pin}"`));
+    }
     r = await adminA.req("POST", P1, { decision: "request_changes", step: "w9", note: "x" });
     check("request changes after verification → 409", r.status === 409, r.status);
     r = await adminA.req("POST", P1, OK);

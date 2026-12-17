@@ -43,6 +43,15 @@ export const CONTRACTOR_ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
 ] as const;
 
 export interface CreateContractorInput { firstName: string; lastName: string; email: string; phone?: string | null }
+
+/** How the contractor is paid: by the hour from approved time, or by invoice. */
+export type ContractorKind = "hourly" | "invoice";
+export const CONTRACTOR_KINDS: readonly ContractorKind[] = ["hourly", "invoice"] as const;
+/** workers.contractor_type and workers.worker_group for each kind (the Employees page groups). */
+export const CONTRACTOR_KIND_COLUMNS: Record<ContractorKind, { contractorType: string; workerGroup: string }> = {
+  hourly: { contractorType: "hourly", workerGroup: "hourly_contractor" },
+  invoice: { contractorType: "invoice", workerGroup: "invoiced_contractor" },
+};
 export type CreateValidation = { ok: true; value: CreateContractorInput } | { ok: false; message: string };
 
 const NAME_MAX = 100;
@@ -81,7 +90,7 @@ export function normalizePhone(v: unknown): string | null {
 }
 
 export type CreateOutcome =
-  | { ok: true; workerId: string; onboardingId: string; employeeNumber: string; status: string }
+  | { ok: true; workerId: string; onboardingId: string; employeeNumber: string | null; status: string }
   | { ok: false; status: 409; code: "duplicate_email"; message: string; workerId: string; onboardingId: string | null }
   | { ok: false; status: 409; code: "numbers_exhausted"; message: string };
 
@@ -93,8 +102,16 @@ export async function createContractorForOnboarding(args: {
   companyId: string; actorUserId: string; input: CreateContractorInput; ip?: string | null; userAgent?: string | null;
   /** "full" = Full (new relationship + docs): W-9 and agreement go out on create, before account setup. */
   flow?: "full";
+  /** Hourly or invoice contractor. Default invoice. */
+  contractorKind?: ContractorKind;
+  /**
+   * Leave the employee number empty; it is issued when the onboarding is
+   * approved (review.ts), so a cancelled onboarding never uses up a number.
+   */
+  deferNumber?: boolean;
 }): Promise<CreateOutcome> {
   const { companyId, actorUserId, input } = args;
+  const kind = CONTRACTOR_KIND_COLUMNS[args.contractorKind ?? "invoice"] ?? CONTRACTOR_KIND_COLUMNS.invoice;
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`contractor-onboarding:${companyId}:${input.email}`}))`);
@@ -108,11 +125,11 @@ export async function createContractorForOnboarding(args: {
       if (dup) {
         return { ok: false as const, status: 409 as const, code: "duplicate_email" as const, message: DUPLICATE_EMAIL_MESSAGE, workerId: dup.id, onboardingId: dup.onboarding_id };
       }
-      const employeeNumber = await allocateEmployeeNumber(tx as any, companyId);
+      const employeeNumber = args.deferNumber ? null : await allocateEmployeeNumber(tx as any, companyId);
       const worker = firstRow<{ id: string }>(await tx.execute(sql`
         INSERT INTO workers (company_id, first_name, last_name, email, phone, worker_type, contractor_type, worker_group,
                              pay_rate, status, is_active, employee_number)
-        VALUES (${companyId}, ${input.firstName}, ${input.lastName}, ${input.email}, ${input.phone ?? null}, 'contractor', 'invoice', 'invoiced_contractor',
+        VALUES (${companyId}, ${input.firstName}, ${input.lastName}, ${input.email}, ${input.phone ?? null}, 'contractor', ${kind.contractorType}, ${kind.workerGroup},
                 '0', 'inactive_temporary', false, ${employeeNumber})
         RETURNING id`))!;
       const onboarding = firstRow<{ id: string }>(await tx.execute(sql`
@@ -129,7 +146,7 @@ export async function createContractorForOnboarding(args: {
       await tx.execute(sql`
         INSERT INTO onboarding_audit_log (company_id, worker_id, onboarding_id, actor_user_id, actor_type, event_type, after_json)
         VALUES (${companyId}, ${worker.id}, ${onboarding.id}, ${actorUserId}, 'admin', 'contractor_created',
-                ${JSON.stringify({ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE, ...(args.flow ? { flow: args.flow } : {}) })})`);
+                ${JSON.stringify({ employeeNumber, package: CONTRACTOR_ONBOARDING_PACKAGE, contractorKind: args.contractorKind ?? "invoice", ...(args.flow ? { flow: args.flow } : {}) })})`);
       return { ok: true as const, workerId: worker.id, onboardingId: onboarding.id, employeeNumber, status: "invite_pending" };
     });
   } catch (e) {
