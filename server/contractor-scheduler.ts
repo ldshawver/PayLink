@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { createContractorNotification } from "./contractor-notification-helper";
+import { runWithDemoContext } from "./demo-guard";
 
 /** Send email to contractor and all admins for a scheduler-driven reminder event. */
 async function sendSchedulerReminderEmails(
@@ -86,7 +87,13 @@ export async function runContractorReminderScheduler(companyIds?: string[]): Pro
       allCompanies = (companiesRes.rows as Array<{ company_id: string }>).map(r => r.company_id);
     }
 
+    // Demo companies run inside the demo context, so their in-app reminders
+    // are still created but no email reaches a real address.
+    const demoRes = await db.execute(sql`SELECT id FROM companies WHERE is_demo = TRUE`);
+    const demoCompanyIds = new Set((demoRes.rows as Array<{ id: string }>).map((r) => String(r.id)));
+
     for (const cid of allCompanies) {
+      await runWithDemoContext(demoCompanyIds.has(cid), async () => {
       try {
         const settingsRes = await db.execute(sql`SELECT * FROM contractor_workflow_settings WHERE company_id = ${cid}`);
         const settings = (settingsRes.rows[0] || {}) as Record<string, unknown>;
@@ -440,6 +447,7 @@ export async function runContractorReminderScheduler(companyIds?: string[]): Pro
         const msg = companyErr instanceof Error ? companyErr.message : String(companyErr);
         errors.push(`Company ${cid}: ${msg}`);
       }
+      });
     }
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
