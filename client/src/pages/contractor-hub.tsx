@@ -1349,9 +1349,9 @@ function ProposalDetailPanel({
               </div>
             </div>
           </div>
-          {/* Row 2: action buttons — horizontally scrollable so nothing gets clipped */}
+          {/* Row 2: action buttons — wrap onto more lines on a phone so every action (Submit included) stays visible */}
           {(isLocked || canEdit || canSubmit || canMarkSent || canAdminAction || canMarkNegotiated || canConvertToContract || canRepairMissingContract || (proposal.status === "approved" && isAdmin) || canCreateRevision || canAcceptCounteroffer) && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-3 pt-1 scrollbar-none" style={{ scrollbarWidth: "none" }}>
+            <div className="flex flex-wrap items-center gap-2 pb-3 pt-1" data-testid="proposal-detail-actions">
               {isLocked && (
                 <span className="shrink-0 flex items-center gap-1 text-xs text-muted-foreground border rounded px-2 py-1" data-testid="label-locked-proposal">
                   <Lock className="h-3 w-3" /> {proposal.status === "superseded" ? "Superseded — view only" : "Locked — view only"}
@@ -2857,15 +2857,17 @@ function ProposalBuilder({
     <Sheet open={open} onOpenChange={() => onClose()}>
       <SheetContent side="right" className="!w-screen !max-w-none h-screen p-0 flex flex-col" data-testid="sheet-proposal-editor">
       <ProposalErrorBoundary>
-        <SheetHeader className="px-6 py-3 border-b shrink-0">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <SheetHeader className="px-3 sm:px-6 py-3 border-b shrink-0">
+          {/* On a phone the title and the actions can't share one row: the actions
+              wrap below the title so Submit for Review is never pushed off-screen. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <SheetTitle className="text-base truncate">
                 {isNew ? "New Proposal" : proposal?.proposalNumber || "Proposal"}
               </SheetTitle>
               {proposal && <><ProposalBadge status={proposal.status} />{proposal.status === "sent" && <EmailStatusBadge notes={proposal.lastSentEventNotes} />}</>}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
               {canEdit && (() => {
                 const isDraftOrNew = isNew || !proposal?.status || proposal.status === "draft";
                 // A new admin-created proposal cannot be saved without an
