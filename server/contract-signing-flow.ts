@@ -110,6 +110,8 @@ export interface ProposalForInvoice {
   job_id?: string | null;
   cost_center_id?: string | null;
   branding_id?: string | null;
+  /** migration 0049: fixed | hourly | recurring | custom (NULL = legacy, priced by amount). */
+  pricing_type?: string | null;
 }
 
 export interface ContractForInvoice {
@@ -148,6 +150,9 @@ export async function autoCreateProposalBackedInvoice<TInvoice extends { id?: st
 ): Promise<TInvoice | null> {
   if (!contract.proposal_id || !proposal || proposal.id !== contract.proposal_id) return null;
   if (proposal.converted_to_invoice_id) return null;
+  // Hourly and recurring agreements are invoiced per approved period
+  // (server/contractor-marketplace/agreement-invoice.ts), never as one lump sum on signing.
+  if (proposal.pricing_type === "hourly" || proposal.pricing_type === "recurring") return null;
   const existingInvoice = await deps.findExistingInvoice?.(contract, proposal);
   if (existingInvoice?.id) {
     await deps.markProposalConverted(proposal.id, existingInvoice.id);

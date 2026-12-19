@@ -1,0 +1,90 @@
+<div data-paylink-careers data-board-code="YOUR-COMPANY-BOARD-CODE" style="--paylink-accent:#174c43">
+  <p role="status">Loading open jobs…</p>
+  <noscript><a href="https://mypaylink.app/jobs">Browse jobs on PayLink</a></noscript>
+</div>
+<style>
+  [data-paylink-careers] { font-family: inherit; color: inherit; }
+  [data-paylink-careers] .paylink-jobs-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem;
+  }
+  [data-paylink-careers] article {
+    display: flex; flex-direction: column; align-items: flex-start; padding: 1.2rem;
+    border: 1px solid #d8e2de; border-radius: .75rem; background: #fff; color: #182722;
+  }
+  [data-paylink-careers] h3 { margin: 0 0 .35rem; font-size: 1.25rem; }
+  [data-paylink-careers] p { margin: 0 0 .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  [data-paylink-careers] .paylink-job-meta { color: #475a52; font-size: .875rem; }
+  [data-paylink-careers] a.paylink-job-action {
+    display: inline-block; margin-top: auto; padding: .55rem .85rem;
+    background: var(--paylink-accent, #174c43); color: #fff; border-radius: .4rem; text-decoration: none;
+  }
+  [data-paylink-careers] a:focus-visible { outline: 2px solid #174c43; outline-offset: 3px; }
+</style>
+<script>
+(() => {
+  const paylink = "https://mypaylink.app";
+  const schedule = { one_time: "One-time", recurring: "Recurring", part_time: "Part-time", full_time: "Full-time" };
+  const location = { onsite: "On-site", remote: "Remote", hybrid: "Hybrid" };
+  const element = (tag, value) => {
+    const node = document.createElement(tag);
+    if (typeof value === "string") node.textContent = value;
+    return node;
+  };
+
+  async function fill(root) {
+    const code = root.dataset.boardCode.trim();
+    const status = root.querySelector('[role="status"]');
+    if (!code || code === "YOUR-COMPANY-BOARD-CODE") {
+      status.textContent = "Job listings are not configured yet.";
+      return;
+    }
+
+    const boardUrl = new URL("/jobs", paylink);
+    boardUrl.hash = new URLSearchParams({ board: code }).toString();
+    try {
+      const response = await fetch(paylink + "/api/public/job-board/board", {
+        method: "POST",
+        credentials: "omit",
+        body: new URLSearchParams({ code }),
+      });
+      if (!response.ok) throw new Error("Board is unavailable");
+      const { postings } = await response.json();
+      if (!Array.isArray(postings)) throw new Error("Invalid listings");
+      const grid = element("div");
+      grid.className = "paylink-jobs-grid";
+      for (const post of postings) {
+        if (typeof post?.title !== "string" || typeof post.ref !== "string") continue;
+        const item = element("article");
+        const kind = post.workerClassification === "employee" ? "Employee position" : "Contractor opportunity";
+        const meta = element("p", [kind, schedule[post.scheduleType], location[post.workLocationType]].filter(Boolean).join(" · "));
+        meta.className = "paylink-job-meta";
+        item.append(element("h3", post.title), meta);
+        if (post.description) item.append(element("p", post.description));
+        const link = element("a", post.workerClassification === "employee" ? "Apply" : "Submit a proposal");
+        const url = new URL(boardUrl);
+        url.hash = new URLSearchParams({ board: code, job: post.ref }).toString();
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "paylink-job-action";
+        item.append(link);
+        grid.append(item);
+      }
+      if (grid.childElementCount) root.replaceChildren(grid);
+      else status.textContent = "There are no open positions right now.";
+    } catch {
+      status.textContent = "Job listings are temporarily unavailable. ";
+      const link = element("a", "Browse jobs on PayLink");
+      link.href = boardUrl.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      status.append(link);
+    }
+  }
+
+  for (const root of document.querySelectorAll("[data-paylink-careers]:not([data-paylink-loaded])")) {
+    root.dataset.paylinkLoaded = "true";
+    void fill(root);
+  }
+})();
+</script>

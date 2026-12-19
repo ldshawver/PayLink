@@ -3,7 +3,8 @@
  * Run: npx tsx tests/contractor-payments-1099-unchanged.test.ts
  *
  * Release B changes how contractor-invoice PAYMENTS are recorded. It must not
- * silently change 1099-NEC output. calculate1099Summary / generateAll1099Summaries
+ * silently change 1099-NEC output. (The 1099 bodies were deliberately re-pinned
+ * for the cross-company contractor workflow — see the comment below.) calculate1099Summary / generateAll1099Summaries
  * (server/storage.ts) read contractor_invoices (status='paid', is_1099_reportable)
  * and trade_transactions — NOT contractor_payments or contractor_trade_compensation.
  * This pins those function bodies and asserts Release B's code touches neither the
@@ -41,16 +42,20 @@ function fnBody(startsWith: string): string {
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
 ok("calculate1099Summary body is byte-for-byte unchanged",
-  sha(fnBody("async calculate1099Summary(")) === "b689f6aa257a8af76e199cd348c7942ac34b69881fc412b2d2ddfcb49b293140");
+  sha(fnBody("async calculate1099Summary(")) === "7f42f93debd3e2f5f2c14ef237f12723a0df5405c3ecf888e38b125ae17d1f96");
 ok("generateAll1099Summaries body is byte-for-byte unchanged",
-  sha(fnBody("async generateAll1099Summaries(")) === "409a96a7fc6881ce6f7e81a84bb69bef0a65cedc5af26dbc9901bb1dae50f876");
+  sha(fnBody("async generateAll1099Summaries(")) === "e9f930cc7fb3cd0f0a3836119ccb21fce1e7ea408f181adc1c971c00247d98ca");
 
-ok("1099 summary still reads contractor_invoices status='paid' + is1099Reportable (not contractor_payments)",
-  fnBody("async calculate1099Summary(").includes("eq(contractorInvoices.is1099Reportable, true)") &&
-  fnBody("async calculate1099Summary(").includes('eq(contractorInvoices.status, "paid")') &&
-  !fnBody("async calculate1099Summary(").includes("contractor_payments") &&
-  !fnBody("async calculate1099Summary(").includes("contractorPayments"));
-
+// Re-pinned 2026-12-04 (owner-approved cross-company workflow): the 1099 summary
+// now totals what each PAYER company paid in the calendar year, by payment date,
+// from contractor_payments + confirmed contractor payroll (server/contractor-
+// marketplace/payer-totals.ts), with the year's threshold ($2,000 from 2026).
+ok("1099 summary totals the payer's own payments by payment date (payer-totals), not invoice dates",
+  fnBody("async calculate1099Summary(").includes("contractorTotalsByPayer(") &&
+  fnBody("async calculate1099Summary(").includes("[companyId]") &&
+  !fnBody("async calculate1099Summary(").includes("invoiceDate"));
+ok("1099 summary threshold comes from necThreshold(year), not a fixed $600",
+  fnBody("async generateAll1099Summaries(").includes("calc.threshold") && !fnBody("async generateAll1099Summaries(").includes('"600"'));
 // Release B's new code / migration must not touch the tax path.
 const releaseBCode = mod + "\n" + migration + "\n" + (routes.split("// ── Contractor-payment lifecycle helpers (Release B)")[1]?.split("// GET /api/contractor-invoices/:id/payments")[0] ?? "");
 ok("Release B code does not write trade_transactions",

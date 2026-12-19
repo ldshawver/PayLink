@@ -79,7 +79,7 @@ ok("a page-level renderCutCheckEntryPoint(...) exists — disabled Cut Check + r
 ok("the entry point is role-gated the same way as the row action (canCutCheck)",
   /function renderCutCheckEntryPoint\([\s\S]{0,80}if \(!canCutCheck\) return null;/.test(client));
 ok("the entry point count mirrors the per-row eligibility gate",
-  /eligibleCutCheckExpenses\s*=\s*canCutCheck[\s\S]{0,180}cutCheckEligibility\(e, fundedCompanyIds, remittanceSourcesLoaded\)\.ok/.test(client));
+  /eligibleCutCheckExpenses\s*=\s*canCutCheck[\s\S]{0,180}cutCheckEligibility\(e, fundedCompanyIds, remittanceSourcesLoaded, payableCompanies\.length > 1\)\.ok/.test(client));
 
 // ── it renders on BOTH tabs, INCLUDING their empty states ────────────────
 ok('the entry point renders on the My Expenses tab, above its empty state',

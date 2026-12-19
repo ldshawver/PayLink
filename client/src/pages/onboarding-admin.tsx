@@ -60,6 +60,9 @@ type Worker = {
   workerGroup: string;
 };
 
+/** Radix Select forbids value="" (it throws and unmounts the page), so "Use default" uses a sentinel. */
+const DEFAULT_TEMPLATE = "__default__";
+
 function statusBadge(status: string) {
   const map: Record<string, { label: string; color: string }> = {
     pending: { label: "Pending", color: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300" },
@@ -366,11 +369,11 @@ export default function OnboardingAdminPage() {
             </div>
             <div className="space-y-2">
               <Label>Agreement Template (optional)</Label>
-              <Select value={createForm.agreementTemplateId} onValueChange={v => setCreateForm(f => ({ ...f, agreementTemplateId: v }))}>
+              <Select value={createForm.agreementTemplateId || DEFAULT_TEMPLATE} onValueChange={v => setCreateForm(f => ({ ...f, agreementTemplateId: v === DEFAULT_TEMPLATE ? "" : v }))}>
                 <SelectTrigger data-testid="select-agreement-template"><SelectValue placeholder="Use default template…" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">Use default</SelectItem>
-                  {templates.map(t => (
+                  <SelectItem value={DEFAULT_TEMPLATE}>Use default</SelectItem>
+                  {templates.filter(t => typeof t?.id === "string" && t.id.length > 0).map(t => (
                     <SelectItem key={t.id} value={t.id}>{t.templateName}</SelectItem>
                   ))}
                 </SelectContent>

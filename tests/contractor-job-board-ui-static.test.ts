@@ -33,6 +33,17 @@ ok("both ?section= allow-lists include jobs", (hub.match(/\["dashboard","jobs","
 ok("hub renders JobBoardSection for the jobs section", hub.includes('{section === "jobs" && (') && hub.includes("<JobBoardSection user={user} initialJobId={deepLinkJobId}"));
 ok("notification deep links pass the posting id to the Jobs section", hub.includes('setDeepLinkJobId(s === "jobs" ? entityId : null);'));
 ok("award → proposal deep link waits for the refetched proposal", hub.includes("setPendingProposalId(entityId)") && hub.includes("proposals.find(p => p.id === pendingProposalId)"));
+ok("opening public settings from All Companies prompts for a company and preserves the list filter",
+  ui.includes("else setChoosePublicBoardCompany(true)") && ui.includes("Choose a company’s public board") &&
+  ui.includes('<PublicBoardSheet companyId={publicBoardCompanyId}') &&
+  ui.includes("post.companyId === publicBoardCompanyId"));
+ok("admin starts across all managed companies and statuses", ui.includes("All managed companies") && ui.includes("tab-jobs-all") && ui.includes('useState<PostStatus | "all">("all")'));
+ok("the contractor editor restricts audience with the 'Only contractors onboarded with this company' checkbox (unchecked = tenant)",
+  ui.includes("Only contractors onboarded with this company") && ui.includes("checkbox-job-contractor-company-only") &&
+  ui.includes('v === true ? "company" : "tenant"'));
+ok("worker Available list shows only postings the server accepts submissions for", ui.includes("(available.data ?? []).filter((p) => p.acceptingSubmissions)"));
+ok("admin can switch companies even when the default company loads successfully", ui.includes("const companyPicker = manageableCompanies.length > 0"));
+ok("job company options exclude scheduling-only access", ui.includes("company.schedulingOnly !== true"));
 ok("Overview shows the job board summary for admins and any worker", hub.includes("(jobViews.canManage || jobViews.canBrowse)") && hub.includes('<JobBoardSummaryCard mode={jobViews.canManage ? "admin" : "worker"}'));
 ok("hub is routed at /app/contractor-hub", app.includes('<Route path="/app/contractor-hub">'));
 ok("job-board notification links use the routed /app/contractor-hub path", !/["`]\/contractor-hub\?/.test(service) && (service.match(/"\/app\/contractor-hub\?section=/g) ?? []).length >= 3);
@@ -123,6 +134,14 @@ ok("worker view only lists its own applications (/mine)", !/jobGet[^(]*\(`[^`]*\
 ok("worker view never renders another candidate's name", !workerUi.includes("contractorName") && !workerUi.includes("applicantName"));
 ok("worker view never calls events/invitations endpoints", !workerUi.includes("/events") && !workerUi.includes("/invitations"));
 ok("feature-off 503 has a friendly state", ui.includes("status === 503") && ui.includes("The job board isn't enabled yet"));
+
+// ── Same-tenant postings from other companies (cross-company workflow) ─────
+{
+  const worker = between("function WorkerJobBoard(", "function MyBidList(");
+  ok("other-company postings are labelled with the paying company", worker.includes("text-job-other-company-") && worker.includes("Posted and paid by"));
+  ok("the proposal button follows the server's acceptingSubmissions", worker.includes("showCta={p.acceptingSubmissions &&"));
+  ok("server decides submissions per posting (tenant-wide postings of sibling companies accept proposals)", service.includes("acceptingSubmissions: open, invited") && service.includes("crossCompanyContractorAllowed(c, post, who)"));
+}
 
 // ── Pure logic lives outside React so tests can import it ───────────────────
 ok("lib/job-board.ts has no React import", !/from "react"/.test(lib));

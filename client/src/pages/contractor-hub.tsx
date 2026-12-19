@@ -1,8 +1,9 @@
 import { useState, useCallback, useEffect, useRef, Component } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { queryClient, apiRequest, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useTrial } from "@/hooks/use-trial";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1349,9 +1350,9 @@ function ProposalDetailPanel({
               </div>
             </div>
           </div>
-          {/* Row 2: action buttons — horizontally scrollable so nothing gets clipped */}
+          {/* Row 2: action buttons — wrap onto more lines on a phone so every action (Submit included) stays visible */}
           {(isLocked || canEdit || canSubmit || canMarkSent || canAdminAction || canMarkNegotiated || canConvertToContract || canRepairMissingContract || (proposal.status === "approved" && isAdmin) || canCreateRevision || canAcceptCounteroffer) && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-3 pt-1 scrollbar-none" style={{ scrollbarWidth: "none" }}>
+            <div className="flex flex-wrap items-center gap-2 pb-3 pt-1" data-testid="proposal-detail-actions">
               {isLocked && (
                 <span className="shrink-0 flex items-center gap-1 text-xs text-muted-foreground border rounded px-2 py-1" data-testid="label-locked-proposal">
                   <Lock className="h-3 w-3" /> {proposal.status === "superseded" ? "Superseded — view only" : "Locked — view only"}
@@ -2475,6 +2476,7 @@ function ProposalBuilder({
   open: boolean; onClose: () => void; proposal?: Proposal | null; isAdmin: boolean;
 }) {
   const { toast } = useToast();
+  const { data: aiStatus } = useQuery<{ available: boolean; message: string }>({ queryKey: ["/api/ai/status"], staleTime: 30_000, retry: false });
   const [tab, setTab] = useState(() => {
     if (!proposal) return "intake";
     const VALID_BUILDER_TABS = ["intake", "template", "details", "work", "scope", "pricing", "terms", "attachments", "ai", "history", "preview"];
@@ -2856,15 +2858,17 @@ function ProposalBuilder({
     <Sheet open={open} onOpenChange={() => onClose()}>
       <SheetContent side="right" className="!w-screen !max-w-none h-screen p-0 flex flex-col" data-testid="sheet-proposal-editor">
       <ProposalErrorBoundary>
-        <SheetHeader className="px-6 py-3 border-b shrink-0">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <SheetHeader className="px-3 sm:px-6 py-3 border-b shrink-0">
+          {/* On a phone the title and the actions can't share one row: the actions
+              wrap below the title so Submit for Review is never pushed off-screen. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <SheetTitle className="text-base truncate">
                 {isNew ? "New Proposal" : proposal?.proposalNumber || "Proposal"}
               </SheetTitle>
               {proposal && <><ProposalBadge status={proposal.status} />{proposal.status === "sent" && <EmailStatusBadge notes={proposal.lastSentEventNotes} />}</>}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
               {canEdit && (() => {
                 const isDraftOrNew = isNew || !proposal?.status || proposal.status === "draft";
                 // A new admin-created proposal cannot be saved without an
@@ -3492,11 +3496,14 @@ function ProposalBuilder({
                   <h3 className="font-medium text-sm">AI Proposal Assistant</h3>
                 </div>
                 <p className="text-xs text-muted-foreground mb-4">AI helps you draft professional, accurate proposals. It will never invent facts — it flags missing information instead.</p>
+                {aiStatus && !aiStatus.available && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 mb-3" data-testid="text-ai-unavailable">{aiStatus.message}</p>
+                )}
 
                 <Button
                   size="lg"
                   onClick={handleAiFillAll}
-                  disabled={aiLoading || !proposalId}
+                  disabled={aiLoading || !proposalId || aiStatus?.available === false}
                   className="w-full mb-4 bg-primary hover:bg-primary/90 text-primary-foreground"
                   data-testid="btn-ai-fill-all"
                 >
@@ -3519,7 +3526,7 @@ function ProposalBuilder({
                     { action: "flag_missing", label: "Flag Missing Info", icon: AlertTriangle },
                   ].map(({ action, label, icon: Icon }) => (
                     <Button key={action} size="sm" variant="outline" onClick={() => handleAi(action)}
-                      disabled={aiLoading || !proposalId} className="justify-start text-xs h-9" data-testid={`btn-ai-${action}`}>
+                      disabled={aiLoading || !proposalId || aiStatus?.available === false} className="justify-start text-xs h-9" data-testid={`btn-ai-${action}`}>
                       {aiLoading && aiAction === action ? <Loader2 className="h-3 w-3 mr-2 animate-spin" /> : <Icon className="h-3 w-3 mr-2" />}
                       {label}
                     </Button>
@@ -8289,9 +8296,12 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [newType, setNewType] = useState("contractor");
-  const [newPackageKey, setNewPackageKey] = useState("contractor_standard");
-  const [newWorkerId, setNewWorkerId] = useState("");
+  // New Onboarding always starts a NEW contractor: name, email, phone, company and
+  // contractor type. The agreement and W-9 go out through Documenso; the number and
+  // PIN are issued when the onboarding is approved.
+  const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "", contractorKind: "" };
+  const [fullForm, setFullForm] = useState(emptyFull);
+  const [fullError, setFullError] = useState<string | null>(null);
 
   const { data: onboardings = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/worker-onboarding"],
@@ -8300,22 +8310,66 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     refetchInterval: 30000,
   });
 
-  const { data: workers = [] } = useQuery<any[]>({
-    queryKey: ["/api/workers"],
+  const { isDemo } = useTrial();
+  const {
+    data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded, isError: onboardingCompaniesFailed,
+  } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
+    queryKey: ["/api/contractor-onboarding/companies"],
     enabled: isAdmin && createOpen,
-    select: (d: any) => Array.isArray(d) ? d : [],
+    retry: false,
+    select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
+  });
+  const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
+  // One eligible company: choose it. Several: the administrator picks. The server
+  // re-checks the choice on create either way.
+  useEffect(() => {
+    if (!createOpen || !onboardingCompaniesLoaded) return;
+    if (onboardingCompanies.length === 1 && fullForm.companyId !== onboardingCompanies[0].id) {
+      setFullForm((f) => ({ ...f, companyId: onboardingCompanies[0].id }));
+    } else if (fullForm.companyId && !onboardingCompanies.some((c) => c.id === fullForm.companyId)) {
+      setFullForm((f) => ({ ...f, companyId: "" }));
+    }
+  }, [createOpen, onboardingCompaniesLoaded, onboardingCompanies, fullForm.companyId]);
+
+  const fullMutation = useMutation({
+    mutationFn: async (body: typeof emptyFull) => {
+      const res = await fetch("/api/contractor-onboarding/full", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || "Could not create the onboarding.");
+      return json as {
+        employeeNumber: string | null;
+        documents: Record<"w9" | "contractor_agreement", { outcome: string; message?: string }>;
+        invite: { outcome: string; message?: string } | null;
+      };
+    },
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/worker-onboarding"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
+      const sent = (d?: { outcome: string }) => d && d.outcome !== "not_sent";
+      const problems = [
+        !sent(r.documents.w9) && `W-9: ${r.documents.w9?.message ?? "not sent"}`,
+        !sent(r.documents.contractor_agreement) && `Agreement: ${r.documents.contractor_agreement?.message ?? "not sent"}`,
+        r.invite && !sent(r.invite) && `Account invitation: ${r.invite.message ?? "not sent"}`,
+      ].filter(Boolean) as string[];
+      toast({
+        title: problems.length ? "Contractor added — some items were not sent" : "Contractor added",
+        description: problems.length
+          ? `${problems.join(" ")} You can send them again from Contractor Onboarding.`
+          : "The W-9 went to the contractor, and the agreement went to you to sign first. You'll get a notification when they finish; approving issues their contractor number and PIN.",
+        variant: problems.length ? "destructive" : undefined,
+      });
+      setFullForm(emptyFull);
+      setFullError(null);
+      setCreateOpen(false);
+    },
+    onError: (e: Error) => setFullError(e.message),
   });
 
-  const createMutation = useMutation({
-    mutationFn: (body: any) => apiRequest("POST", "/api/worker-onboarding", body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/worker-onboarding"] });
-      toast({ title: "Onboarding record created" });
-      setCreateOpen(false);
-      setNewWorkerId("");
-    },
-    onError: (e: any) => toast({ title: e?.message || "Failed to create", variant: "destructive" }),
-  });
+
 
   const filtered = onboardings
     .filter(o => {
@@ -8455,63 +8509,91 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New Onboarding Record</DialogTitle>
+            <DialogTitle>New Contractor Onboarding</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div>
-              <Label className="text-xs mb-1.5 block">Worker Type</Label>
-              <Select value={newType} onValueChange={v => { setNewType(v); setNewPackageKey(v === "contractor" ? "contractor_standard" : "employee_standard"); }}>
-                <SelectTrigger data-testid="select-new-onboarding-type"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="contractor">Contractor</SelectItem>
-                  <SelectItem value="employee">Employee / New Hire</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">Onboarding Package</Label>
-              <Select value={newPackageKey} onValueChange={setNewPackageKey}>
-                <SelectTrigger data-testid="select-new-onboarding-package"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {newType === "contractor" ? (
-                    <>
-                      <SelectItem value="contractor_standard">Standard Contractor</SelectItem>
-                      <SelectItem value="contractor_minimal">Minimal (existing relationship)</SelectItem>
-                      <SelectItem value="contractor_full">Full (new relationship + docs)</SelectItem>
-                    </>
-                  ) : (
-                    <>
-                      <SelectItem value="employee_standard">Standard Employee</SelectItem>
-                      <SelectItem value="employee_full">Full New Hire Packet</SelectItem>
-                      <SelectItem value="employee_minimal">Minimal (transfer/rehire)</SelectItem>
-                    </>
+            <div className="space-y-3" data-testid="form-full-contractor">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label htmlFor="full-first-name" className="text-xs mb-1.5 block">First name</Label>
+                    <Input id="full-first-name" autoComplete="off" value={fullForm.firstName} maxLength={100}
+                      onChange={(e) => setFullForm((f) => ({ ...f, firstName: e.target.value }))} data-testid="input-full-first-name" />
+                  </div>
+                  <div>
+                    <Label htmlFor="full-last-name" className="text-xs mb-1.5 block">Last name</Label>
+                    <Input id="full-last-name" autoComplete="off" value={fullForm.lastName} maxLength={100}
+                      onChange={(e) => setFullForm((f) => ({ ...f, lastName: e.target.value }))} data-testid="input-full-last-name" />
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="full-email" className="text-xs mb-1.5 block">Email</Label>
+                  <Input id="full-email" type="email" autoComplete="off" value={fullForm.email} maxLength={254}
+                    onChange={(e) => setFullForm((f) => ({ ...f, email: e.target.value }))} data-testid="input-full-email" />
+                </div>
+                <div>
+                  <Label htmlFor="full-phone" className="text-xs mb-1.5 block">Phone</Label>
+                  <Input id="full-phone" type="tel" autoComplete="off" value={fullForm.phone} maxLength={32} placeholder="(555) 555-0100"
+                    onChange={(e) => setFullForm((f) => ({ ...f, phone: e.target.value }))} data-testid="input-full-phone" />
+                </div>
+                <div>
+                  <Label className="text-xs mb-1.5 block">Company</Label>
+                  <Select value={fullForm.companyId || undefined} onValueChange={(v) => setFullForm((f) => ({ ...f, companyId: v }))}>
+                    <SelectTrigger data-testid="select-full-company"><SelectValue placeholder="Select a company..." /></SelectTrigger>
+                    <SelectContent>
+                      {onboardingCompanies.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {onboardingCompaniesFailed && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-onboarding-companies-forbidden">
+                      Only a company administrator, owner or HR administrator can start a contractor onboarding. Ask one of them to add the contractor.
+                    </p>
                   )}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">Worker</Label>
-              <Select value={newWorkerId} onValueChange={setNewWorkerId}>
-                <SelectTrigger data-testid="select-new-onboarding-worker"><SelectValue placeholder="Select a worker..." /></SelectTrigger>
-                <SelectContent>
-                  {(workers as any[]).map((w: any) => (
-                    <SelectItem key={w.id} value={w.id}>
-                      {w.firstName || w.first_name} {w.lastName || w.last_name}
-                      {w.workerType || w.worker_type ? ` (${w.workerType || w.worker_type})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && isDemo && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-demo-onboarding-disabled">
+                      Demo companies can't start a contractor onboarding: it would email a real W-9, agreement and account invitation.
+                    </p>
+                  )}
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && !isDemo && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-no-onboarding-companies">
+                      Your account doesn't administer any company yet, so there is nothing to choose. Ask a company owner or a platform administrator to give you admin access to the company.
+                    </p>
+                  )}
+                  {selectedCompany && !selectedCompany.hasAddress && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-company-address-missing">
+                      This company has no address on file, so the W-9 requester box will show the name only.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <Label className="text-xs mb-1.5 block">Contractor type</Label>
+                  <Select value={fullForm.contractorKind || undefined} onValueChange={(v) => setFullForm((f) => ({ ...f, contractorKind: v }))}>
+                    <SelectTrigger data-testid="select-full-contractor-type"><SelectValue placeholder="Select a type..." /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly" data-testid="option-contractor-type-hourly">Hourly contractor (paid from approved hours)</SelectItem>
+                      <SelectItem value="invoice" data-testid="option-contractor-type-invoice">Invoice contractor (paid by invoice)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Creating this sends the independent contractor agreement to you to sign first, then to the contractor, and
+                  sends the W-9 to the contractor with the company name and address filled in. The contractor also gets an
+                  account invitation to upload a government-issued ID. When they finish you get a notification; approving
+                  issues their contractor number and PIN and emails their sign-in details.
+                </p>
+                {fullError && <p className="text-xs text-destructive" role="alert" data-testid="text-full-error">{fullError}</p>}
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
-              disabled={!newWorkerId || createMutation.isPending}
-              onClick={() => createMutation.mutate({ workerId: newWorkerId, workerType: newType, packageKey: newPackageKey, status: "draft" })}
+              disabled={fullMutation.isPending || !fullForm.firstName.trim() || !fullForm.lastName.trim() || !fullForm.email.trim()
+                || !fullForm.phone.trim() || !fullForm.companyId || !fullForm.contractorKind}
+              onClick={() => fullMutation.mutate(fullForm)}
               data-testid="btn-confirm-create-onboarding"
             >
-              {createMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {fullMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Onboarding
             </Button>
           </DialogFooter>

@@ -12,6 +12,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { EmployeeNumberExhaustedError, isEmployeeNumberConflict, EMPLOYEE_NUMBER_CONFLICT_MESSAGE } from "../employee-numbers";
 import { createWorkerAllocatingNumber } from "../employee-signin";
 import {
   createOrRefreshInvite,
@@ -286,7 +287,7 @@ export async function approveAccessRequest(
       LIMIT 1
     `));
     if (!worker?.id) {
-      // Employee number: allocated atomically per company (YYNN) in the same
+      // Employee number: uses the existing organization-scoped YYNN allocator in the same
       // real transaction as the worker insert (server/employee-signin.ts).
       const created = await createWorkerAllocatingNumber({
         companyId, firstName: row.first_name, lastName: row.last_name, email, phone: row.phone ?? null,
@@ -344,6 +345,8 @@ export async function approveAccessRequest(
     return { ok: true, outcome, workerId, email, reviewNote, invite: inviteResult };
   } catch (e) {
     await db.execute(sql`ROLLBACK`).catch(() => {});
+    if (e instanceof EmployeeNumberExhaustedError) return { ok: false, status: 409, message: e.message };
+    if (isEmployeeNumberConflict(e)) return { ok: false, status: 409, message: EMPLOYEE_NUMBER_CONFLICT_MESSAGE };
     throw e;
   }
 }

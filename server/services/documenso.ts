@@ -435,3 +435,84 @@ export function logDocumensoConfig(): void {
   console.log(`  Webhook Secret: ${config.webhookSecretConfigured ? "configured" : "MISSING — webhooks rejected"}`);
   console.log(`  Base URL:       ${getBaseUrl()}`);
 }
+
+// ── Template-based documents (contractor onboarding) ─────────────────────────
+// Creates a document from a Documenso TEMPLATE configured per company (never a
+// hard-coded id) and, when `distribute` is true, lets Documenso email the
+// signer. Only the template id, the template's recipient slot and the signer's
+// name + email are sent — no field values, no tax data.
+export interface TemplateDocumentRequest {
+  templateId: string;
+  /** signingOrder is honoured when the template has sequential signing turned on. */
+  recipients: Array<{ templateRecipientId: string | null; name: string; email: string; signingOrder?: number }>;
+  distribute: boolean;
+  /**
+   * Values for template fields, by template field id. Only non-tax company or
+   * contact values (e.g. the W-9 requester's name and address) — never a TIN.
+   */
+  /** `label` is ours (for matching); it is NOT sent, so the signer still sees the template's own label. */
+  prefillFields?: Array<{ id: string; type: string; value: string; label?: string }>;
+}
+export interface TemplateDocumentResult {
+  documentId: string;
+  recipients: Array<{ id: string | null; email: string; signingUrl?: string }>;
+}
+const asApiId = (v: string) => (/^\d+$/.test(v) ? Number(v) : v);
+export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentRequest): Promise<TemplateDocumentResult> {
+  if (!req.recipients.length) throw new Error("At least one Documenso recipient is required");
+  const doc = await apiJson<any>("POST", "/template/use", {
+    templateId: asApiId(req.templateId),
+    recipients: req.recipients.map((r) => ({
+      ...(r.templateRecipientId ? { id: asApiId(r.templateRecipientId) } : {}),
+      email: r.email,
+      name: r.name,
+      ...(r.signingOrder ? { signingOrder: r.signingOrder } : {}),
+    })),
+    ...(req.prefillFields?.length
+      ? { prefillFields: req.prefillFields.map((f) => ({ id: asApiId(f.id), type: f.type, value: f.value })) }
+      : {}),
+    distributeDocument: req.distribute,
+  });
+  const documentId = String(doc?.id ?? doc?.envelopeId ?? doc?.documentId ?? "");
+  if (!documentId) throw new DocumensoApiError("POST", "/template/use", 502, "no document id in response", null);
+  const publicBase = getDocumensoBaseUrlInfo().publicBaseUrl;
+  return {
+    documentId,
+    recipients: (doc?.recipients || []).map((r: any) => ({
+      id: r?.id != null ? String(r.id) : null,
+      email: String(r?.email || ""),
+      signingUrl: r?.signingUrl ?? (r?.token ? `${publicBase}/sign/${r.token}` : undefined),
+    })),
+  };
+}
+
+/**
+ * A Documenso field reduced to what PayLink needs to match it by LABEL. The
+ * value (`customText`) is only present on documents, never on templates, and
+ * callers must never log it.
+ */
+export interface DocumensoLabelledField {
+  id: string; type: string; label: string; recipientId: string | null; value: string | null; inserted: boolean;
+}
+function toLabelledField(f: any): DocumensoLabelledField | null {
+  const label = String(f?.fieldMeta?.label ?? f?.label ?? "").trim();
+  if (f?.id == null || !label) return null;
+  return {
+    id: String(f.id), type: String(f.type ?? "").toLowerCase(), label,
+    recipientId: f.recipientId != null ? String(f.recipientId) : null,
+    value: typeof f.customText === "string" && f.customText.length ? f.customText : null,
+    inserted: !!f.inserted,
+  };
+}
+
+/** Labelled fields of a TEMPLATE (to resolve `paylink.*` prefill labels to field ids at send time). */
+export async function getDocumensoTemplateFields(templateId: string): Promise<DocumensoLabelledField[]> {
+  const t = await apiJson<any>("GET", `/template/${encodeURIComponent(templateId)}`);
+  return (t?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[];
+}
+
+/** Labelled fields of a DOCUMENT, with the values signers entered. */
+export async function getDocumensoDocumentFields(documentId: string): Promise<DocumensoLabelledField[]> {
+  const d = await apiJson<any>("GET", `/envelope/${encodeURIComponent(documentId)}`);
+  return (d?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[];
+}

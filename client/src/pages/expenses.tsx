@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AiUnavailableNotice, useAiStatus } from "@/components/ai-status-banner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +19,7 @@ import {
   Receipt as ReceiptIcon, Plus, Trash2, Upload, FileText, DollarSign, Download,
   Camera, Loader2, CheckCircle2, XCircle, Clock, AlertTriangle, Send,
   CreditCard, BarChart3, RefreshCw, Eye, Building2, Printer, BanknoteIcon,
-  ArrowLeftRight, ExternalLink,
+  ArrowLeftRight, ExternalLink, Ban,
 } from "lucide-react";
 
 const EXPENSE_POLICY = "All expenses must be approved by a supervisor or manager before they are incurred, or they will not be reimbursed.";
@@ -68,10 +70,14 @@ function cutCheckEligibility(
   e: any,
   fundedCompanyIds: Set<string>,
   fundingKnown: boolean,
+  canChooseCompany: boolean,
 ): { ok: boolean; reason: string | null } {
   const base = baseExpensePayEligibility(e);
   if (!base.ok) return base;
-  if (fundingKnown && e?.companyId && !fundedCompanyIds.has(String(e.companyId))) {
+  // The paying company + bank account are chosen in the Cut Check dialog, and the
+  // funding list only covers the session company — so it can rule an expense out
+  // only for a user who has no other company to pay from.
+  if (fundingKnown && !canChooseCompany && fundedCompanyIds.size === 0) {
     return { ok: false, reason: "Funding account required" };
   }
   return { ok: true, reason: null };
@@ -113,6 +119,7 @@ function normalizeExpensePaymentMethod(value: any): string {
 }
 
 function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }: any) {
+  const { data: aiStatus } = useAiStatus();
   const { toast } = useToast();
   const [form, setForm] = useState({
     companyId: "", categoryId: "", expenseDate: new Date().toISOString().split("T")[0],
@@ -152,7 +159,10 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/expenses/ai-scan", { method: "POST", credentials: "include", body: fd });
-      if (!res.ok) throw new Error("AI scan failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "AI scan failed");
+      }
       const data = await res.json();
       setAiResult(data.extracted);
       if (data.extracted) {
@@ -176,7 +186,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
         if (matchCat) setForm(f => ({ ...f, categoryId: matchCat.id }));
       }
       toast({ title: "AI extraction complete" });
-    } catch { toast({ title: "AI scan failed", variant: "destructive" }); }
+    } catch (error) { toast({ title: "AI scan failed", description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
     setAiLoading(false);
   };
 
@@ -191,6 +201,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
         </div>
       </div>
 
+      <AiUnavailableNotice vision />
       <div className="border border-dashed rounded-lg p-4 text-center space-y-2">
         <div className="flex items-center justify-center gap-3">
           <label className="cursor-pointer">
@@ -210,7 +221,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
           <div className="flex items-center justify-center gap-2">
             <FileText className="h-4 w-4 text-muted-foreground" />
             <span className="text-sm">{file.name}</span>
-            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading} data-testid="button-ai-scan">
+            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading || aiStatus?.visionAvailable === false} data-testid="button-ai-scan">
               {aiLoading ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <BarChart3 className="h-3 w-3 mr-1" />}
               {aiLoading ? "Scanning..." : "AI Extract"}
             </Button>
@@ -328,6 +339,7 @@ function ExpenseSubmitForm({ categories, companies, jobs, costCenters, onClose }
 }
 
 function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
+  const { data: aiStatus } = useAiStatus();
   const { toast } = useToast();
   const [form, setForm] = useState({
     companyId: "", invoiceNumber: "", invoiceDate: new Date().toISOString().split("T")[0],
@@ -366,7 +378,10 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/expenses/ai-scan", { method: "POST", credentials: "include", body: fd });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "AI scan failed");
+      }
       const data = await res.json();
       if (data.extracted) {
         const extracted = data.extracted;
@@ -381,12 +396,13 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
         }));
       }
       toast({ title: "AI extraction complete" });
-    } catch { toast({ title: "AI scan failed", variant: "destructive" }); }
+    } catch (error) { toast({ title: "AI scan failed", description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
     setAiLoading(false);
   };
 
   return (
     <div className="space-y-4">
+      <AiUnavailableNotice vision />
       <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded p-3">
         <div className="flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
@@ -412,7 +428,7 @@ function InvoiceSubmitForm({ companies, jobs, costCenters, onClose }: any) {
         {file && (
           <div className="flex items-center justify-center gap-2">
             <FileText className="h-4 w-4" /><span className="text-sm">{file.name}</span>
-            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading} data-testid="button-invoice-ai-scan">
+            <Button size="sm" variant="outline" onClick={handleAiScan} disabled={aiLoading || aiStatus?.visionAvailable === false} data-testid="button-invoice-ai-scan">
               {aiLoading ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <BarChart3 className="h-3 w-3 mr-1" />}
               AI Extract
             </Button>
@@ -602,10 +618,43 @@ export default function ExpensesPage() {
   const [rejectTarget, setRejectTarget] = useState<{ type: string; id: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [printCheckTarget, setPrintCheckTarget] = useState<any | null>(null);
-  const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "" });
+  const [, navigate] = useLocation();
+  const [printCheckForm, setPrintCheckForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "", idempotencyKey: "", companyId: "", remittanceSourceId: "" });
   const [invoicePrintTarget, setInvoicePrintTarget] = useState<any | null>(null);
   const [invoicePrintForm, setInvoicePrintForm] = useState({ payeeName: "", payeeAddress: "", payeeCityStateZip: "", checkNumber: "", memo: "", amount: "" });
   const [markPaidExpenseId, setMarkPaidExpenseId] = useState<string | null>(null);
+  // Void a payment that was recorded by mistake (keeps the record as void, expense goes back to unpaid).
+  const [voidTarget, setVoidTarget] = useState<any | null>(null);
+  const [voidPayments, setVoidPayments] = useState<any[] | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidBusy, setVoidBusy] = useState(false);
+  async function openVoidPayment(e: any) {
+    setVoidTarget(e); setVoidReason(""); setVoidPayments(null);
+    const r = await fetch(`/api/expenses/${e.id}/payments`, { credentials: "include" });
+    const rows = r.ok ? await r.json() : [];
+    setVoidPayments((Array.isArray(rows) ? rows : []).filter((p: any) => p.status !== "void"));
+  }
+  async function submitVoid(paymentId: string | null) {
+    if (!voidTarget || !voidReason.trim() || voidBusy) return;
+    setVoidBusy(true);
+    try {
+      const url = paymentId ? `/api/expense-payments/${paymentId}/void` : `/api/expenses/${voidTarget.id}/reverse-paid`;
+      const res = await fetch(url, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || "Could not void the payment.");
+      toast({ title: "Payment voided", description: "The expense is unpaid again, so you can cut a new check." });
+      queryClient.invalidateQueries({ queryKey: ["/api/expenses"] });
+      setVoidTarget(null);
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message, variant: "destructive" });
+    } finally {
+      setVoidBusy(false);
+    }
+  }
   const [recordPayTarget, setRecordPayTarget] = useState<any | null>(null);
   const [recordPayForm, setRecordPayForm] = useState({ method: "cash", amount: "", referenceNumber: "", description: "", tradeCompensationId: "", idempotencyKey: "" });
 
@@ -653,9 +702,38 @@ export default function ExpensesPage() {
       .map(s => String(s.companyId)),
   );
 
+  // Companies the user can pay from (scheduling-only siblings are not payable).
+  const payableCompanies = (companies as any[]).filter(c => !c.schedulingOnly);
+
+  // Bank accounts of the paying company chosen in the Cut Check dialog. Only
+  // enabled accounts with both routing + account numbers can print a check.
+  const { data: dialogSources = [], isFetching: dialogSourcesLoading } = useQuery<any[]>({
+    queryKey: ["/api/remittance-sources", { companyId: printCheckForm.companyId }],
+    queryFn: async () => {
+      const r = await fetch(`/api/remittance-sources?companyId=${encodeURIComponent(printCheckForm.companyId)}`, { credentials: "include" });
+      return r.ok ? r.json() : [];
+    },
+    enabled: canCutCheck && !!printCheckTarget && !!printCheckForm.companyId,
+  });
+  const usableDialogSources = (dialogSources as any[]).filter(
+    s => String(s?.companyId) === printCheckForm.companyId &&
+      String(s?.status ?? "").toLowerCase() === "enabled" && s?.routingNumber && s?.accountNumber,
+  );
+  useEffect(() => {
+    if (!printCheckTarget || dialogSourcesLoading) return;
+    if (usableDialogSources.some(s => s.id === printCheckForm.remittanceSourceId)) return;
+    const first = usableDialogSources[0]?.id ?? "";
+    if (first !== printCheckForm.remittanceSourceId) setPrintCheckForm(f => ({ ...f, remittanceSourceId: first }));
+  }, [printCheckTarget, dialogSourcesLoading, usableDialogSources.map(s => s.id).join(","), printCheckForm.remittanceSourceId]);
+  const printCheckCompanyLocked = !!printCheckTarget?.companyId &&
+    String(printCheckTarget?.paymentStatus ?? "").toLowerCase() === "partially_paid";
+  const printCheckReady = !!printCheckForm.companyId && !!printCheckForm.remittanceSourceId && !!printCheckForm.payeeName;
+  // The chosen paying company has no bank account a check can be drawn on.
+  const printCheckNeedsFunding = !!printCheckTarget && !!printCheckForm.companyId && !dialogSourcesLoading && usableDialogSources.length === 0;
+
   function renderCutCheckAction(e: any) {
     if (!canCutCheck) return null;
-    const { ok, reason } = cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded);
+    const { ok, reason } = cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded, payableCompanies.length > 1);
     const rp = recordPaymentEligibility(e);
     const isPaid = String(e?.paymentStatus ?? "").toLowerCase() === "paid";
     const isPartial = String(e?.paymentStatus ?? "").toLowerCase() === "partially_paid";
@@ -699,6 +777,11 @@ export default function ExpensesPage() {
             <FileText className="h-3 w-3" /> View Payment Statement / Receipt
           </a>
         )}
+        {(isPaid || isPartial) && (
+          <Button size="sm" variant="ghost" onClick={() => openVoidPayment(e)} data-testid={`button-void-expense-payment-${e.id}`}>
+            <Ban className="h-3 w-3 mr-1" /> Void Payment
+          </Button>
+        )}
         {!isPaid && String(e?.status ?? "").toLowerCase() === "approved" && (
           <Button size="sm" variant="ghost" onClick={() => setMarkPaidExpenseId(e.id)} data-testid={`button-mark-paid-expense-${e.id}`}>
             <BanknoteIcon className="h-3 w-3 mr-1" /> Mark Paid
@@ -720,7 +803,7 @@ export default function ExpensesPage() {
 
   // Expenses this user could cut a check for right now (mirrors the per-row gate).
   const eligibleCutCheckExpenses = canCutCheck
-    ? allExpenses.filter((e: any) => cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded).ok)
+    ? allExpenses.filter((e: any) => cutCheckEligibility(e, fundedCompanyIds, remittanceSourcesLoaded, payableCompanies.length > 1).ok)
     : [];
 
   /**
@@ -858,6 +941,8 @@ export default function ExpensesPage() {
           payeeCityStateZip: form.payeeCityStateZip,
           memo: form.memo,
           amount: parseFloat(form.amount),
+          companyId: form.companyId,
+          remittanceSourceId: form.remittanceSourceId,
         }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.message || e.error || "Failed to issue check"); }
@@ -879,6 +964,7 @@ export default function ExpensesPage() {
       preview: "1",
       payeeName: form.payeeName, payeeAddress: form.payeeAddress,
       payeeCityStateZip: form.payeeCityStateZip, memo: form.memo,
+      companyId: form.companyId, remittanceSourceId: form.remittanceSourceId,
       ...(form.amount ? { amount: String(parseFloat(form.amount)) } : {}),
     });
     window.open(`/api/expenses/${id}/print-check?${q.toString()}`, "_blank");
@@ -893,6 +979,8 @@ export default function ExpensesPage() {
       memo: expense.memo || expense.description || "",
       amount: expense.amount || "",
       idempotencyKey: crypto.randomUUID(),
+      companyId: expense.companyId ? String(expense.companyId) : payableCompanies.length === 1 ? String(payableCompanies[0].id) : "",
+      remittanceSourceId: "",
     });
     setPrintCheckTarget(expense);
   }
@@ -1510,6 +1598,53 @@ export default function ExpensesPage() {
         </DialogContent>
       </Dialog>
 
+      {/* ── Void a payment recorded by mistake ─────────────────────────────── */}
+      <Dialog open={!!voidTarget} onOpenChange={(v) => { if (!v) setVoidTarget(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Void Payment</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Use this when the payment was recorded but the check was not actually issued, or was issued wrong. The payment stays on
+            record as <strong>void</strong> and the expense goes back to unpaid, so you can cut a new check. If a printed check already
+            went out, stop payment on it with the bank.
+          </p>
+          <div>
+            <Label htmlFor="void-payment-reason" className="text-xs mb-1.5 block">Reason (required)</Label>
+            <Textarea id="void-payment-reason" value={voidReason} maxLength={500} onChange={(ev) => setVoidReason(ev.target.value)}
+              placeholder="e.g. Check not cut, payee details were wrong" data-testid="input-void-payment-reason" />
+          </div>
+          {voidPayments === null ? (
+            <p className="text-sm text-muted-foreground"><Loader2 className="h-4 w-4 mr-1 inline animate-spin" />Loading payments…</p>
+          ) : voidPayments.length > 0 ? (
+            <ul className="space-y-2" data-testid="list-void-payments">
+              {voidPayments.map((p: any) => (
+                <li key={p.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
+                  <span>
+                    {p.payment_method === "check" ? "Check" : String(p.payment_method || "Payment")}
+                    {p.reference_number ? ` #${p.reference_number}` : ""} · ${Number(p.amount ?? 0).toFixed(2)}
+                    {p.payment_date || p.issued_at ? ` · ${new Date(p.payment_date || p.issued_at).toLocaleDateString()}` : ""}
+                  </span>
+                  <Button size="sm" variant="destructive" disabled={!voidReason.trim() || voidBusy}
+                    onClick={() => submitVoid(p.id)} data-testid={`button-confirm-void-payment-${p.id}`}>
+                    {voidBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Void"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded border p-2 text-sm" data-testid="void-mark-paid-only">
+              <span>Marked paid{voidTarget?.checkNumber ? ` (check #${voidTarget.checkNumber})` : ""}, no payment record.</span>
+              <Button size="sm" variant="destructive" disabled={!voidReason.trim() || voidBusy}
+                onClick={() => submitVoid(null)} data-testid="button-confirm-reverse-paid">
+                {voidBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Undo Paid"}
+              </Button>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoidTarget(null)} data-testid="button-cancel-void-payment">Cancel</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* ── Mark Expense Paid (quick confirm) ─────────────────────────────── */}
       <Dialog open={!!markPaidExpenseId} onOpenChange={(v) => { if (!v) setMarkPaidExpenseId(null); }}>
         <DialogContent>
@@ -1541,6 +1676,60 @@ export default function ExpensesPage() {
               <strong>Preview</strong> renders the check PDF only — no financial writes. <strong>Cut Check</strong> records the payment, allocates a check number from the funding account and reduces the expense balance. Payee details are printed on the check — ensure they match the pre-printed check stock.
             </p>
             <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2 space-y-1">
+                <Label>Paying Company <span className="text-destructive">*</span></Label>
+                <Select
+                  value={printCheckForm.companyId}
+                  onValueChange={v => setPrintCheckForm(f => ({ ...f, companyId: v, remittanceSourceId: "", idempotencyKey: crypto.randomUUID() }))}
+                  disabled={printCheckCompanyLocked}
+                >
+                  <SelectTrigger data-testid="select-check-company"><SelectValue placeholder="Select the company this expense is for" /></SelectTrigger>
+                  <SelectContent>{payableCompanies.map((c: any) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}</SelectContent>
+                </Select>
+                {printCheckCompanyLocked ? (
+                  <p className="text-xs text-muted-foreground">This expense is partially paid, so its company can't be changed.</p>
+                ) : printCheckForm.companyId && printCheckForm.companyId !== String(printCheckTarget?.companyId ?? "") ? (
+                  <p className="text-xs text-amber-600" data-testid="text-check-company-reassign">
+                    {printCheckTarget?.companyId ? "The expense will be moved to this company when the check is cut." : "The expense will be assigned to this company when the check is cut."}
+                  </p>
+                ) : null}
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Pay From (bank account) <span className="text-destructive">*</span></Label>
+                <Select
+                  value={printCheckForm.remittanceSourceId}
+                  onValueChange={v => setPrintCheckForm(f => ({ ...f, remittanceSourceId: v, idempotencyKey: crypto.randomUUID() }))}
+                  disabled={!printCheckForm.companyId || usableDialogSources.length === 0}
+                >
+                  <SelectTrigger data-testid="select-check-funding-account">
+                    <SelectValue placeholder={!printCheckForm.companyId ? "Select a company first" : dialogSourcesLoading ? "Loading bank accounts…" : "No bank account available"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {usableDialogSources.map((s: any) => (
+                      <SelectItem key={s.id} value={String(s.id)}>
+                        {s.name}{s.institution ? ` · ${s.institution}` : ""} · ••••{String(s.accountNumber).slice(-4)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {printCheckNeedsFunding && (
+                  <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="notice-cut-check-no-funding">
+                    This company has no enabled bank account (remittance source) with routing and account numbers.{" "}
+                    <a
+                      href="/app/payroll?tab=remittance-sources"
+                      className="underline font-medium"
+                      onClick={(ev) => { ev.preventDefault(); setPrintCheckTarget(null); navigate("/app/payroll?tab=remittance-sources"); }}
+                      data-testid="link-cut-check-remittance-sources"
+                    >
+                      Add one under Payroll → Remittance Sources
+                    </a>
+                    , or pick another company.
+                  </div>
+                )}
+                {printCheckForm.remittanceSourceId && (
+                  <p className="text-xs text-muted-foreground">The routing and account numbers of this account print on the check, and the check number comes from it.</p>
+                )}
+              </div>
               <div className="col-span-2 space-y-1">
                 <Label>Payee Name <span className="text-destructive">*</span></Label>
                 <Input
@@ -1598,14 +1787,14 @@ export default function ExpensesPage() {
             <Button
               variant="outline"
               onClick={() => { if (printCheckTarget) previewExpenseCheck(String(printCheckTarget.id), printCheckForm); }}
-              disabled={!printCheckForm.payeeName}
+              disabled={!printCheckReady}
               data-testid="button-preview-print-check"
             >
               <Printer className="h-4 w-4 mr-1" />Preview
             </Button>
             <Button
               onClick={() => { if (printCheckTarget) printCheckMutation.mutate({ id: String(printCheckTarget.id), form: printCheckForm }); }}
-              disabled={printCheckMutation.isPending || !printCheckForm.payeeName || !printCheckForm.amount}
+              disabled={printCheckMutation.isPending || printCheckNeedsFunding || !printCheckForm.payeeName || !printCheckReady || !printCheckForm.amount}
               data-testid="button-confirm-print-check"
             >
               {printCheckMutation.isPending

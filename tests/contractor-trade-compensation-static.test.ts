@@ -36,7 +36,8 @@ assert(!routes.includes("SELF-EMPLOYMENT TAX REFERENCE") && !routes.includes("Pa
 assert(routes.includes("trade_credit_print_blocked"), "unapproved/invalid trade credits are audit logged when printing is blocked");
 assert(routes.includes('app.get("/api/my/paystubs/:id/pdf"'), "contractor can download own statement PDF endpoint");
 assert(routes.includes("itemRow.workerId !== user.workerId"), "self-service download requires the worker to own the statement");
-assert(routes.includes("user.companyId && runRow.company_id && user.companyId !== runRow.company_id"), "self-service download enforces company isolation");
+assert(routes.includes("linkedWorker.companyId !== run.companyId") &&
+  routes.includes("user.companyId && user.companyId !== run.companyId"), "self-service download verifies both worker and account company scope");
 assert(routes.includes("canAccessCompany(user!, companyId)"), "trade credit APIs use canAccessCompany for tenant/company isolation");
 assert(routes.includes('isContractor ? "NET PAY"') === false, "contractor label changes are conditional and do not replace employee NET PAY label globally");
 

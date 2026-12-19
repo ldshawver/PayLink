@@ -16,6 +16,9 @@ export interface ReportCompany {
   zip?: string | null;
   phone?: string | null;
   ein?: string | null;
+  /** Company logo (falls back to the icon); shown above the company block. */
+  logoUrl?: string | null;
+  iconUrl?: string | null;
 }
 
 // ── Utility: CSV export ────────────────────────────────────────────────────
@@ -139,6 +142,14 @@ export function ReportHeader({ title, subtitle, company, metadata }: ReportHeade
         </div>
         {company && (
           <div className="text-right text-xs text-slate-600 space-y-0.5">
+            {(company.logoUrl || company.iconUrl) && (
+              <img
+                src={(company.logoUrl || company.iconUrl)!}
+                alt=""
+                data-testid="img-report-company-logo"
+                className="ml-auto mb-1 h-10 max-w-[140px] object-contain"
+              />
+            )}
             <div className="font-semibold text-sm text-slate-800">{company.legalName || company.name}</div>
             {company.address && <div>{company.address}</div>}
             {cityStateZip && <div>{cityStateZip}</div>}

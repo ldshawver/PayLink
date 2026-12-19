@@ -85,6 +85,7 @@ export interface JobPost {
   updatedAt?: string | null;
   submissionCounts?: { kind: "proposals" | "applications"; total: number; awaitingReview: number; shortlisted: number; filled: number };
   // public board (migration 0030; administrator projection)
+  contractorAudience?: "company" | "tenant";
   publicVisibility?: PublicVisibility | null;
   publicDescription?: string | null;
   publicShowCompensation?: boolean;
@@ -362,6 +363,7 @@ export interface PostForm {
   startDate: string; endDate: string; applicationDeadline: string;
   compensationType: string; compensationMin: string; compensationMax: string; currency: string; paymentTerms: string;
   numberOfOpenings: string; visibility: string; eligibleGroups: string;
+  contractorAudience: "company" | "tenant";
   publicVisibility: PublicVisibility; publicDescription: string; publicShowCompensation: boolean;
 }
 
@@ -414,6 +416,7 @@ export function formFromPost(p: JobPost | null): PostForm {
     currency: p?.currency ?? "USD", paymentTerms: p?.paymentTerms ?? "",
     numberOfOpenings: p ? (p.numberOfOpeningsSetting != null ? String(p.numberOfOpeningsSetting) : "") : "1",
     visibility: p?.visibility ?? "all_eligible", eligibleGroups: (p?.eligibleGroups ?? []).join(", "),
+    contractorAudience: p?.contractorAudience ?? "tenant",
     publicVisibility: (p?.publicVisibility as PublicVisibility | null | undefined) ?? "access_required",
     publicDescription: p?.publicDescription ?? "",
     publicShowCompensation: p?.publicShowCompensation === true,
@@ -449,6 +452,7 @@ export function postPayload(form: PostForm, initial: PostForm | null, opts: { st
     numberOfOpenings: f.numberOfOpenings ? Number(f.numberOfOpenings) : null,
     visibility: f.visibility,
     eligibleGroups: f.visibility === "selected_groups" ? splitList(f.eligibleGroups) : [],
+    ...(f.workerClassification === "contractor" ? { contractorAudience: f.contractorAudience } : {}),
     publicVisibility: f.publicVisibility || "access_required",
     publicDescription: f.publicDescription,
     publicShowCompensation: f.publicShowCompensation === true,
@@ -508,13 +512,23 @@ export interface BidForm {
 }
 export function bidFormFrom(b: JobBid | null | undefined, post: JobPost): BidForm {
   return {
-    coverMessage: b?.coverMessage ?? "", scopeAndDeliverables: b?.scopeAndDeliverables ?? "",
+    // A new proposal starts from the posting's own terms; the contractor edits from there.
+    coverMessage: b?.coverMessage ?? "", scopeAndDeliverables: b?.scopeAndDeliverables ?? postScopeText(post),
     rateType: b?.rateType ?? (post.compensationType === "hourly" ? "hourly" : post.opportunityType === "recurring_work" ? "recurring" : "fixed"),
     proposedAmount: b?.proposedAmount ?? "", hourlyRate: b?.hourlyRate ?? "", estimatedHours: b?.estimatedHours ?? "",
-    proposedSchedule: b?.proposedSchedule ?? "", availability: b?.availability ?? "",
+    proposedSchedule: b?.proposedSchedule ?? postScheduleText(post), availability: b?.availability ?? "",
     estimatedStartDate: b?.estimatedStartDate ?? "", estimatedCompletionDate: b?.estimatedCompletionDate ?? "",
-    recurrenceTerms: b?.recurrenceTerms ?? "", assumptions: b?.assumptions ?? "", exclusions: b?.exclusions ?? "",
+    recurrenceTerms: b?.recurrenceTerms ?? "", assumptions: b?.assumptions ?? (post.paymentTerms ? `Payment terms: ${post.paymentTerms}` : ""), exclusions: b?.exclusions ?? "",
   };
+}
+/** Scope + deliverables text a new proposal starts from (posting's own words). */
+export function postScopeText(post: JobPost): string {
+  return [post.scopeOfWork?.trim(), post.deliverables?.trim() ? `Deliverables:\n${post.deliverables.trim()}` : null].filter(Boolean).join("\n\n");
+}
+/** Schedule text a new proposal starts from. */
+export function postScheduleText(post: JobPost): string {
+  const freq = post.recurrenceFrequency ? FREQUENCY_LABEL[post.recurrenceFrequency] ?? post.recurrenceFrequency : null;
+  return [post.startDate ? `Start ${post.startDate}` : null, post.endDate ? `End ${post.endDate}` : null, freq].filter(Boolean).join(" · ");
 }
 export function bidPayload(f: BidForm): Record<string, unknown> {
   const hourly = f.rateType === "hourly";

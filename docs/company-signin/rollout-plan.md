@@ -1,3 +1,5 @@
+> **Merge refresh — December 18, 2026:** This branch remains draft. Current main's migration 0041 employee-number allocator and session-hardening controls are retained. Earlier test and rollback evidence below predates this integration; rerun the full migration, authentication, organization-wide numbering, session, and rollback rehearsal against the current staging baseline before approving any deployment. Do not apply 0032 during this rehearsal on production.
+
 # Company-scoped employee sign-in — rollout and rollback plan
 
 Status: **PR only. Not merged, not deployed.** Production changes require review of this plan.
@@ -13,7 +15,7 @@ Status: **PR only. Not merged, not deployed.** Production changes require review
 | Audit | None for PIN sign-in | `employee_signin_events`: outcome, reason, company, number, hashed IP. Never a PIN or code. Code rotation and kiosk bind/revoke go to `authorization_audit_log`. |
 | `POST /api/time-clock/punch` with a session | Accepted **any** `workerId` | Own worker, or an admin/manager with access to the worker's company |
 | Kiosk username/password fallback (`/api/time-clock/sign-in`) | Skipped the main login's rate limit, MFA, email verification and platform-account guard | Login rate limit; platform, MFA and unverified accounts refused; on a bound kiosk, the account's company must match |
-| Employee numbers | App-side "highest + 1" (race-prone), default 1001, no constraint | Per-company `YYNN` allocated inside the worker insert's transaction (`employee_number_counters`, row lock). `UNIQUE (company_id, employee_number)`. Existing numbers untouched. |
+| Employee numbers | App-side "highest + 1" (race-prone), default 1001, no constraint | Organization-scoped `YYNN` using main's existing allocator inside the worker insert's transaction (`employee_number_counters`, tenant advisory lock and row lock). `UNIQUE (company_id, employee_number)`. Existing numbers untouched. |
 | `/api/import/workers` | Each record's `companyId` was not authorized | Each row's company must be one the actor administers |
 
 Next numbers, from verified production data (read-only, 2026-11-19): Adiken Properties **2613**, Adiken Inc. **2612**, Lucifer Cruz **2605**. Companies with no `26xx` numbers start at `2601`. In 2027 each company starts at `2701`. After `YY99` the allocator stops with an actionable error and never reuses or reformats a number.
@@ -56,7 +58,7 @@ Both are fixed and covered by `tests/company-signin-db.test.ts` ("rollback windo
 ## Proposed rollout (needs approval at each step)
 
 1. Production backup with restore rehearsal, same procedure as v2.2.20.
-2. Rehearse 0031 on the restored copy. Check: ledger ×1, every plaintext PIN hashed, one code per company, counters (Adiken Properties 12, Adiken Inc. 11, Lucifer Cruz 4), unique index present, pre-existing tables identical apart from `workers.pin_hash`.
+2. Rehearse 0031 on the restored copy after checking the already-applied 0041 counter schema and ledger. Check: ledger ×1, every plaintext PIN hashed, one code per company, counters (Adiken Properties 12, Adiken Inc. 11, Lucifer Cruz 4), unique index present, pre-existing tables identical apart from `workers.pin_hash`.
 3. **Communicate first.** Admins get their company's code from Settings → Employee sign-in (available right after step 5), or from a read-only query run by the platform team before deploy. Admins bind shared time-clock devices.
 4. Release PR (version bump) → annotated tag.
 5. Apply 0031 through a gated workflow (new, modelled on `apply-job-board-production.yml`: pinned checksum, refuses unless the ledger matches), then deploy.

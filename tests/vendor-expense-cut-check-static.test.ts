@@ -94,8 +94,23 @@ ok("check context resolves the company server-side (session + canAccessCompany),
   b2.includes("const sessionCompanyId = await getSessionCompanyId(req)") &&
   b2.includes("await canAccessCompany(user!, expense.company_id)") &&
   b2.includes('ExpenseRuleError(403, "ACCESS_DENIED"'));
-ok("no route reads a company id from req.body / req.query",
-  !/req\.(body|query)[^;\n]*company/i.test(b2));
+// The Cut Check dialog lets the user choose the paying company. A requested
+// company is only a *choice* — it is authorized with canAccessCompany before
+// use, and the only body read is the cut-check call into the resolver.
+ok("the only req.body company read is the cut-check paying-company choice",
+  (b2.match(/req\.(body|query)[^;\n]*company/gi) || []).length === 1 &&
+  b2.includes("companyId: (req.body as any)?.companyId, remittanceSourceId: (req.body as any)?.remittanceSourceId"));
+ok("a chosen paying company is authorized with canAccessCompany before use",
+  b2.includes('if (!(await canAccessCompany(user!, companyId))) throw new ExpenseRuleError(403, "ACCESS_DENIED"'));
+ok("an expense is never moved across tenants, and an unassigned one is only reachable via its submitter's company",
+  b2.includes('"EXPENSE_CROSS_TENANT"') && b2.includes("canAccessStoredCompany(user, ownerCompanyId)"));
+ok("a chosen funding account must belong to the resolved company",
+  b2.includes("SELECT * FROM remittance_sources WHERE id = ${requestedSourceId} AND company_id = ${companyId} LIMIT 1"));
+ok("the company can't be changed once a live payment exists (re-checked under the row lock)",
+  b2.includes("await assignExpenseCompanyInTx(tx, e, ctx.companyId, ctx.expense.company_id ?? null, req.session.userId)") &&
+  (b2.match(/EXPENSE_COMPANY_LOCKED/g) || []).length >= 2);
+ok("reprint renders from the account the check was drawn on",
+  b2.includes("companyId: pay.company_id, remittanceSourceId: pay.remittance_source_id, allowDisabledSource: true"));
 
 // ── preview + reprint: ZERO financial writes ────────────────────
 const stripComments = (s: string) => s.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");

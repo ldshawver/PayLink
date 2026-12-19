@@ -1,5 +1,5 @@
 /**
- * Company-scoped employee / time-clock sign-in, per-company employee numbers,
+ * Company-scoped employee / time-clock sign-in, organization-scoped employee numbers,
  * and hashed PINs (migration 0031).
  *
  * Sign-in = company sign-in code + employee number + PIN.
@@ -28,6 +28,7 @@ import bcrypt from "bcrypt";
 import { sql } from "drizzle-orm";
 import type { Request, Response } from "express";
 import { db } from "./db";
+import { allocateEmployeeNumber } from "./employee-numbers";
 
 type Exec = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
 
@@ -463,64 +464,8 @@ export function pinAccountUsername(employeeNumber: string): string {
   return `emp${employeeNumber}-${crypto.randomBytes(4).toString("hex")}`;
 }
 
-// ── Employee numbers ───────────────────────────────────────────────────────
-export class EmployeeNumberExhaustedError extends Error {
-  status = 409;
-  constructor(yy: string) {
-    super(`All employee numbers for 20${yy} are in use (${yy}01–${yy}99) for this company. Enter an employee number manually or contact support.`);
-  }
-}
-
-/**
- * Allocate the next YYNN employee number for a company INSIDE the caller's
- * transaction (the worker insert must use the same `tx`). The counter row is
- * locked (SELECT … FOR UPDATE), and the value never goes below the company's
- * highest existing YYNN for that year. Numbers already taken (e.g. entered
- * manually) are skipped. Exhaustion (YY99) raises — the format is never
- * silently changed and numbers are never reused.
- */
-export async function allocateEmployeeNumber(tx: Exec, companyId: string, now: Date = new Date()): Promise<string> {
-  const yy = String(now.getUTCFullYear() % 100).padStart(2, "0");
-  const pattern = `^${yy}\\d{2}$`;
-  const hasCounters = first<{ ok: boolean }>(await tx.execute(sql`SELECT to_regclass('public.employee_number_counters') IS NOT NULL AS ok`))?.ok;
-  if (!hasCounters) {
-    // Pre-0031: serialize per company with a transaction-scoped advisory lock.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"employee-number:" + companyId}))`);
-  } else {
-    await tx.execute(sql`
-      INSERT INTO employee_number_counters (company_id, year_prefix, last_value)
-      VALUES (${companyId}, ${yy}, 0) ON CONFLICT (company_id, year_prefix) DO NOTHING`);
-  }
-  const counter = hasCounters
-    ? first<{ last_value: number }>(await tx.execute(sql`
-        SELECT last_value FROM employee_number_counters WHERE company_id = ${companyId} AND year_prefix = ${yy} FOR UPDATE`))
-    : { last_value: 0 };
-  const maxExisting = first<{ m: number | null }>(await tx.execute(sql`
-    SELECT max(substr(employee_number, 3, 2)::int) AS m FROM workers
-     WHERE company_id = ${companyId} AND employee_number ~ ${pattern}`))?.m ?? 0;
-  let next = Math.max(counter?.last_value ?? 0, maxExisting ?? 0) + 1;
-  while (next <= 99) {
-    const candidate = `${yy}${String(next).padStart(2, "0")}`;
-    const taken = first(await tx.execute(sql`SELECT 1 FROM workers WHERE company_id = ${companyId} AND employee_number = ${candidate} LIMIT 1`));
-    if (!taken) {
-      if (hasCounters) {
-        await tx.execute(sql`UPDATE employee_number_counters SET last_value = ${next}, updated_at = now() WHERE company_id = ${companyId} AND year_prefix = ${yy}`);
-      }
-      return candidate;
-    }
-    next++;
-  }
-  throw new EmployeeNumberExhaustedError(yy);
-}
-
-/** Postgres unique violation on the per-company employee-number index. */
-export function isEmployeeNumberConflict(e: unknown): boolean {
-  const err = e as { code?: string; constraint?: string; message?: string; cause?: any };
-  const c = err?.code ?? err?.cause?.code;
-  const name = err?.constraint ?? err?.cause?.constraint ?? "";
-  return c === "23505" && (name === "uq_workers_company_employee_number" || /uq_workers_company_employee_number/.test(String(err?.message ?? err?.cause?.message ?? "")));
-}
-export const EMPLOYEE_NUMBER_CONFLICT_MESSAGE = "That employee number is already in use in this company.";
+// Employee numbers: use current main's organization-wide allocation policy.
+export { allocateEmployeeNumber, EmployeeNumberExhaustedError, isEmployeeNumberConflict, EMPLOYEE_NUMBER_CONFLICT_MESSAGE } from "./employee-numbers";
 
 /**
  * Insert a worker, allocating its employee number in the SAME transaction

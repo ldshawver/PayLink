@@ -7,10 +7,10 @@
  *
  * The board code is discovery only. Nothing on this page can submit a
  * proposal or an application: that always requires an approved,
- * authenticated identity. The code is sent only in POST bodies (never in a
- * URL) and kept only in memory (no browser storage).
+ * authenticated identity. The public widget can pass the code in a URL fragment;
+ * requests send it in POST bodies. No code is persisted in browser storage.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -123,6 +123,27 @@ export function PublicJobBoardPage() {
   const [requesting, setRequesting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const boardCode = fragment.get("board");
+    const ref = fragment.get("job");
+    if (!boardCode || !/^[a-z0-9-]{6,48}$/i.test(boardCode)) return;
+    let active = true;
+    setCode(boardCode);
+    setBusy(true);
+    void post<{ branding: Branding; postings: PublicPosting[] }>("/api/public/job-board/board", { code: boardCode })
+      .then(result => {
+        if (!active) return;
+        if (result.ok && result.data) {
+          setBoard(result.data);
+          setOpen(result.data.postings.find(posting => posting.ref === ref) ?? null);
+        } else setErr(result.message ?? "This job board is not available.");
+      })
+      .catch(() => { if (active) setErr("This job board is not available."); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, []);
 
   if (!board) {
     return (

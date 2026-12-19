@@ -421,6 +421,7 @@ export const POST_FIELD_COLUMNS = {
   visibility: "visibility",
   eligibleGroups: "eligible_groups",
   costJobId: "cost_job_id",
+  contractorAudience: "contractor_audience",
   publicVisibility: "public_visibility",
   publicDescription: "public_description",
   publicShowCompensation: "public_show_compensation",
@@ -493,13 +494,14 @@ export function normalizePostInput(body: Fields, opts: { partial: boolean }):
       case "eligibleGroups": v = stringList(raw, 50, 100); break;
       case "requiredSkills": v = stringList(raw, 50, 100); break;
       case "costJobId": v = str(raw, 64); break;
+      case "contractorAudience": v = oneOf(raw, ["company", "tenant"] as const); break;
       case "publicVisibility": v = oneOf(raw, PUBLIC_VISIBILITIES); break;
       case "publicDescription": v = str(raw, 8000); break;
       case "publicShowCompensation": v = raw === null || raw === undefined ? null : typeof raw === "boolean" ? raw : "invalid"; break;
       default: v = str(raw);
     }
     if (v === "invalid") return bad(`Invalid ${key}`);
-    if (v === null && (REQUIRED_ENUM_FIELDS.has(key) || key === "publicVisibility")) return bad(`${key} cannot be empty`);
+    if (v === null && (REQUIRED_ENUM_FIELDS.has(key) || key === "publicVisibility" || key === "contractorAudience")) return bad(`${key} cannot be empty`);
     out[POST_FIELD_COLUMNS[key]] = v;
     fields.push(key);
   }
@@ -796,6 +798,7 @@ export function projectPostForAdmin(p: Record<string, any>) {
     visibility: p.visibility,
     eligibleGroups: Array.isArray(p.eligible_groups) ? p.eligible_groups : [],
     costJobId: p.cost_job_id,
+    contractorAudience: p.contractor_audience ?? "tenant",
     publicVisibility: p.public_visibility ?? null,
     publicDescription: p.public_description ?? null,
     publicShowCompensation: p.public_show_compensation === true,

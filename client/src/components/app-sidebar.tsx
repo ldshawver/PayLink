@@ -98,7 +98,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import paylinkLogo from "@assets/PayLink_Logo_transparent_1771416877301.png";
-import { isManagerOrAbove, expandRoleForLegacyGuards } from "@/lib/roles";
+import { canAccessPlatformConsole, isManagerOrAbove, expandRoleForLegacyGuards } from "@/lib/roles";
 import { useFeatureFlags } from "@/lib/featureFlags";
 
 type NavItem = {
@@ -200,6 +200,8 @@ const MAIN_NAV: NavGroup[] = [
           { title: "Messages",            url: "/app/contractor-hub?section=messages",         icon: MessageSquare },
           { title: "Profile & Branding",  url: "/app/contractor-hub?section=branding",         icon: Palette },
           { title: "Access Requests",     url: "/app/contractor-access-requests",              icon: UserCheck, roles: ["admin", "manager"] },
+          { title: "Onboarding",          url: "/app/contractor-hub/onboarding",               icon: UserCheck, roles: ["admin", "manager"] },
+          { title: "My Onboarding",       url: "/app/my-onboarding",                           icon: UserCheck, roles: ["contractor"] },
           { title: "Settings",            url: "/app/contractor-hub?section=settings",         icon: Settings },
         ],
       },
@@ -473,7 +475,10 @@ export function AppSidebar() {
   function renderSection(section: NavSection) {
     if (!hasAccess(section.roles)) return null;
     if (!hasFeature(section.featureKey)) return null;
-    const visibleItems = section.items.filter(i => hasAccess(i.roles) && hasFeature(i.featureKey));
+    const visibleItems = section.items.filter(item =>
+      hasAccess(item.roles) && hasFeature(item.featureKey) &&
+      (item.url !== "/platform" || canAccessPlatformConsole(user?.role, user?.companyId)),
+    );
 
     if (visibleItems.length === 0) {
       return (

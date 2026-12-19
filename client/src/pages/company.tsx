@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { TenantFeaturesPanel } from "@/components/tenant-features-panel";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Company, Department, Branch, LegalEntity, Enterprise, Division, Position, CostCenter, Job, Role, RolePermission, UserRole, Station, SecondaryWageGroup, Currency } from "@shared/schema";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -74,72 +74,116 @@ const LEGAL_ENTITY_TYPES: Record<string, string> = {
   nonprofit: "Nonprofit",
 };
 
-function FileUploadField({ label, value, onUpload, onClear, testId, companyId, field }: {
+type PendingBranding = { logo?: File | null; icon?: File | null };
+
+const BRANDING_MAX_BYTES = 5 * 1024 * 1024;
+const BRANDING_HELP = "PNG or JPG, under 5 MB. Prints on checks, paystubs and schedules.";
+
+async function brandingErrorMessage(res: Response): Promise<string> {
+  // A proxy in front of the app can reject large bodies with an HTML page.
+  if (res.status === 413) return "That image is too large. Use a PNG or JPG under 5 MB.";
+  const body = await res.json().catch(() => ({} as any));
+  return (body as any)?.message || (body as any)?.error || `Upload failed (${res.status})`;
+}
+
+/**
+ * Company logo / icon picker.
+ * - Editing an existing company: the file is uploaded to that company's own
+ *   branding folder and saved on the company in one request, so the preview
+ *   loads immediately and nothing depends on the Save button.
+ * - Adding a company: the file is held locally (preview from the browser) and
+ *   uploaded right after the company is created.
+ */
+function FileUploadField({ label, value, onUpload, onClear, testId, companyId, kind, pendingFile, onPendingFile }: {
   label: string;
   value: string;
   onUpload: (url: string) => void;
   onClear: () => void;
   testId: string;
   companyId?: string;
-  field?: "logoUrl" | "iconUrl";
+  kind: "logo" | "icon";
+  pendingFile?: File | null;
+  onPendingFile?: (file: File | null) => void;
 }) {
   const { toast } = useToast();
   const [uploading, setUploading] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string>("");
+
+  useEffect(() => {
+    if (!pendingFile) { setPreviewUrl(""); return; }
+    const url = URL.createObjectURL(pendingFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingFile]);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    if (!/^image\/(png|jpeg)$/.test(file.type) || file.size > BRANDING_MAX_BYTES) {
+      toast({ title: "Upload failed", description: "Use a PNG or JPG image under 5 MB.", variant: "destructive" });
+      return;
+    }
+    if (!companyId) {
+      onPendingFile?.(file);
+      return;
+    }
     setUploading(true);
     setSaved(false);
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: formData, credentials: "include" });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error((err as any).message || "Upload failed");
-      }
+      const csrf = getCsrfToken();
+      const res = await fetch(`/api/companies/${companyId}/branding/${kind}`, {
+        method: "POST", body: formData, credentials: "include",
+        headers: csrf ? { "x-csrf-token": csrf } : {},
+      });
+      if (!res.ok) throw new Error(await brandingErrorMessage(res));
       const { url } = await res.json();
       onUpload(url);
-      // Auto-save to company immediately if we have a company ID and field name
-      if (companyId && field) {
-        const saveRes = await fetch(`/api/companies/${companyId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ [field]: url }),
-        });
-        if (saveRes.ok) {
-          queryClient.invalidateQueries({ queryKey: ["/api/companies"] });
-          setSaved(true);
-          setTimeout(() => setSaved(false), 2500);
-        }
-      }
+      queryClient.invalidateQueries({ queryKey: ["/api/companies"] });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
     } catch (err: any) {
       toast({ title: "Upload failed", description: err?.message || "Could not upload image. Please try again.", variant: "destructive" });
     } finally {
       setUploading(false);
-      e.target.value = "";
     }
   };
 
+  const handleClear = async () => {
+    if (!companyId) { onPendingFile?.(null); onClear(); return; }
+    try {
+      const csrf = getCsrfToken();
+      const res = await fetch(`/api/companies/${companyId}/branding/${kind}`, {
+        method: "DELETE", credentials: "include", headers: csrf ? { "x-csrf-token": csrf } : {},
+      });
+      if (!res.ok) throw new Error(await brandingErrorMessage(res));
+      onClear();
+      queryClient.invalidateQueries({ queryKey: ["/api/companies"] });
+    } catch (err: any) {
+      toast({ title: "Could not remove image", description: err?.message, variant: "destructive" });
+    }
+  };
+
+  const shown = previewUrl || value;
   return (
     <div className="grid gap-2">
       <Label>{label}</Label>
-      {value ? (
+      {shown ? (
         <div className="flex items-center gap-3">
           <div className="relative">
-            <img src={value} alt={label} className="h-12 w-12 rounded border object-contain bg-white" />
+            <img src={shown} alt={label} className="h-12 w-12 rounded border object-contain bg-white" data-testid={`${testId}-preview`} />
             {saved && (
               <span className="absolute -top-1 -right-1 bg-green-500 rounded-full p-0.5">
                 <Check className="h-2.5 w-2.5 text-white" />
               </span>
             )}
           </div>
-          <span className="text-sm text-muted-foreground truncate flex-1">{value.split("/").pop()}</span>
+          <span className="text-sm text-muted-foreground truncate flex-1">{pendingFile ? pendingFile.name : (value.split("/").pop() || "").split("?")[0]}</span>
           {saved && <span className="text-xs text-green-600 font-medium">Saved</span>}
-          <Button type="button" size="icon" variant="ghost" onClick={onClear} data-testid={`${testId}-clear`}>
+          <Button type="button" size="icon" variant="ghost" onClick={handleClear} data-testid={`${testId}-clear`}>
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -147,9 +191,10 @@ function FileUploadField({ label, value, onUpload, onClear, testId, companyId, f
         <label className="flex items-center gap-2 cursor-pointer border rounded-md px-3 py-2 hover:bg-accent/50 transition-colors">
           <Upload className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm text-muted-foreground">{uploading ? "Uploading..." : "Choose file"}</span>
-          <input type="file" accept="image/*" className="hidden" onChange={handleFile} disabled={uploading} data-testid={testId} />
+          <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={handleFile} disabled={uploading} data-testid={testId} />
         </label>
       )}
+      <p className="text-xs text-muted-foreground">{BRANDING_HELP}</p>
     </div>
   );
 }
@@ -160,12 +205,16 @@ function CompanyFormFields({
   enterprises,
   legalEntities,
   companyId,
+  pendingBranding,
+  setPendingBranding,
 }: {
   form: Record<string, string>;
   setForm: (f: Record<string, string>) => void;
   enterprises?: Enterprise[];
   legalEntities?: LegalEntity[];
   companyId?: string;
+  pendingBranding?: PendingBranding;
+  setPendingBranding?: (p: PendingBranding) => void;
 }) {
   const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [key]: e.target.value });
@@ -298,7 +347,9 @@ function CompanyFormFields({
           onClear={() => setForm({ ...form, logoUrl: "" })}
           testId="upload-company-logo"
           companyId={companyId}
-          field="logoUrl"
+          kind="logo"
+          pendingFile={pendingBranding?.logo}
+          onPendingFile={(file) => setPendingBranding?.({ ...pendingBranding, logo: file })}
         />
         <FileUploadField
           label="Company Icon"
@@ -307,7 +358,9 @@ function CompanyFormFields({
           onClear={() => setForm({ ...form, iconUrl: "" })}
           testId="upload-company-icon"
           companyId={companyId}
-          field="iconUrl"
+          kind="icon"
+          pendingFile={pendingBranding?.icon}
+          onPendingFile={(file) => setPendingBranding?.({ ...pendingBranding, icon: file })}
         />
       </div>
     </div>
@@ -340,15 +393,35 @@ function CompanyInfoTab() {
     queryKey: ["/api/legal-entities"],
   });
 
+  const [pendingBranding, setPendingBranding] = useState<PendingBranding>({});
   const addMutation = useMutation({
     mutationFn: async (data: Record<string, string>) => {
-      await apiRequest("POST", "/api/companies", data);
+      const { logoUrl: _l, iconUrl: _i, ...rest } = data;
+      const res = await apiRequest("POST", "/api/companies", rest);
+      const created = await res.json().catch(() => null);
+      // Logos chosen in the Add dialog are uploaded once the company exists.
+      const failed: string[] = [];
+      for (const kind of ["logo", "icon"] as const) {
+        const file = pendingBranding[kind];
+        if (!file || !created?.id) continue;
+        const fd = new FormData();
+        fd.append("file", file);
+        const csrf = getCsrfToken();
+        const up = await fetch(`/api/companies/${created.id}/branding/${kind}`, {
+          method: "POST", body: fd, credentials: "include", headers: csrf ? { "x-csrf-token": csrf } : {},
+        }).catch(() => null);
+        if (!up?.ok) failed.push(kind);
+      }
+      return { failed };
     },
-    onSuccess: () => {
+    onSuccess: ({ failed }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/companies"] });
       setAddOpen(false);
       setForm(emptyCompanyForm());
-      toast({ title: "Company added successfully" });
+      setPendingBranding({});
+      toast(failed.length
+        ? { title: "Company added", description: `The ${failed.join(" and ")} did not upload. Edit the company to try again.`, variant: "destructive" }
+        : { title: "Company added successfully" });
     },
     onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
@@ -415,7 +488,7 @@ function CompanyInfoTab() {
           </DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Add Company</DialogTitle></DialogHeader>
-            <CompanyFormFields form={form} setForm={setForm} enterprises={enterprises} legalEntities={legalEntities} />
+            <CompanyFormFields form={form} setForm={setForm} enterprises={enterprises} legalEntities={legalEntities} pendingBranding={pendingBranding} setPendingBranding={setPendingBranding} />
             <Button
               data-testid="button-submit-company"
               className="w-full mt-2"

@@ -528,7 +528,7 @@ function PaymentStatusBadge({ paymentStatus, runStatus, paidAt, failureReason }:
 }
 
 function PaystubsTab({ worker }: { worker: Worker | null }) {
-  const isContractor = worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor";
+  const isContractor = worker?.workerType === "contractor" || worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor";
   const statementLabel = isContractor ? "Contractor Statement" : "Pay Stub";
   const statementPlural = isContractor ? "Contractor Statements" : "Pay Stubs";
   const { data: paystubs, isLoading } = useQuery<MyPaystub[]>({
@@ -583,7 +583,7 @@ function PaystubsTab({ worker }: { worker: Worker | null }) {
                     <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">${parseFloat(stub.netPay || "0").toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                       <Button asChild size="sm" variant="outline" data-testid={`button-download-statement-${stub.id}`}>
-                        <a href={`/api/my/paystubs/${stub.id}/pdf`} target="_blank" rel="noreferrer"><Download className="h-3 w-3 mr-1" />{statementLabel}</a>
+                        <a href={`/api/my/paystubs/${stub.id}/pdf`} download><Download className="h-3 w-3 mr-1" />{statementLabel}</a>
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -593,6 +593,84 @@ function PaystubsTab({ worker }: { worker: Worker | null }) {
           </Table>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+// ─── Tax forms + signed onboarding documents (private, encrypted) ────────────
+
+interface MyTaxForm { id: string; label: string; taxYear: number; payerName: string; postedAt: string }
+interface MyPrivateDoc { id: string; kind: string; label: string; uploadedAt: string }
+
+function TaxFormsAndSignedDocuments() {
+  const { data: taxForms = [] } = useQuery<MyTaxForm[]>({ queryKey: ["/api/my/tax-forms"] });
+  const { data: privateDocs = [] } = useQuery<MyPrivateDoc[]>({ queryKey: ["/api/my/private-documents"] });
+  const signed = privateDocs.filter((d) => d.kind === "signed_contractor_agreement" || d.kind === "signed_w9");
+  if (taxForms.length === 0 && signed.length === 0) return null;
+  return (
+    <div className="space-y-4" data-testid="section-tax-and-signed-documents">
+      {taxForms.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Tax Forms</h3>
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>Form</TableHead><TableHead>Tax year</TableHead><TableHead>Paid by</TableHead><TableHead>Posted</TableHead><TableHead></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
+                  {taxForms.map((f) => (
+                    <TableRow key={f.id} data-testid={`row-tax-form-${f.id}`}>
+                      <TableCell className="font-medium">{f.label}</TableCell>
+                      <TableCell>{f.taxYear}</TableCell>
+                      <TableCell>{f.payerName}</TableCell>
+                      <TableCell>{new Date(f.postedAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-view-tax-form-${f.id}`}>
+                          <a href={`/api/my/tax-forms/${f.id}`} target="_blank" rel="noopener noreferrer">View</a>
+                        </Button>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-tax-form-${f.id}`}>
+                          <a href={`/api/my/tax-forms/${f.id}?download=1`} download><Download className="h-4 w-4" /></a>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </>
+      )}
+      {signed.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Signed Agreement &amp; W-9</h3>
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>Document</TableHead><TableHead>Signed</TableHead><TableHead></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
+                  {signed.map((d) => (
+                    <TableRow key={d.id} data-testid={`row-signed-document-${d.id}`}>
+                      <TableCell className="font-medium">{d.label}</TableCell>
+                      <TableCell>{new Date(d.uploadedAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-view-signed-document-${d.id}`}>
+                          <a href={`/api/private-documents/${d.id}`} target="_blank" rel="noopener noreferrer">View</a>
+                        </Button>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-signed-document-${d.id}`}>
+                          <a href={`/api/private-documents/${d.id}?download=1`} download><Download className="h-4 w-4" /></a>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }
@@ -608,6 +686,7 @@ function DocumentsTab() {
 
   return (
     <div className="space-y-4">
+      <TaxFormsAndSignedDocuments />
       <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">My Documents</h3>
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -1148,6 +1227,14 @@ function SecurityTab({ worker }: { worker: Worker | null }) {
     onError: (e: any) => toast({ title: "Failed to update PIN", description: parseApiError(e), variant: "destructive" }),
   });
 
+  const [revealPassword, setRevealPassword] = useState("");
+  const [revealed, setRevealed] = useState<{ pin: string; employeeNumber: string | null } | null>(null);
+  const revealMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/my/reveal-pin", { password: revealPassword }).then((r) => r.json()),
+    onSuccess: (r: { pin: string; employeeNumber: string | null }) => { setRevealed(r); setRevealPassword(""); },
+    onError: (e: any) => toast({ title: "Could not show your PIN", description: parseApiError(e), variant: "destructive" }),
+  });
+
   const passMutation = useMutation({
     mutationFn: () => apiRequest("POST", "/api/my/change-password", passForm).then((r) => r.json()),
     onSuccess: () => {
@@ -1178,6 +1265,23 @@ function SecurityTab({ worker }: { worker: Worker | null }) {
             </p>
           ) : (
             <>
+              <div className="rounded-md border p-3 space-y-2" data-testid="section-show-pin">
+                {revealed ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm" data-testid="text-revealed-pin">
+                      {revealed.employeeNumber ? <>Number <strong>{revealed.employeeNumber}</strong> · </> : null}PIN <strong>{revealed.pin}</strong>
+                    </p>
+                    <Button size="sm" variant="outline" onClick={() => setRevealed(null)} data-testid="button-hide-pin">Hide</Button>
+                  </div>
+                ) : (
+                  <>
+                    <PasswordField label="Forgot your PIN? Enter your login password to see it" id="revealPassword" value={revealPassword} onChange={setRevealPassword} testId="input-reveal-pin-password" />
+                    <Button size="sm" variant="outline" onClick={() => revealMutation.mutate()} disabled={revealMutation.isPending || !revealPassword} data-testid="button-reveal-pin">
+                      {revealMutation.isPending ? "Checking…" : "Show my PIN"}
+                    </Button>
+                  </>
+                )}
+              </div>
               <PasswordField label="Current PIN" id="currentPin" value={pinForm.currentPin} onChange={(v) => setPinForm((f) => ({ ...f, currentPin: v }))} testId="input-current-pin" />
               <PasswordField label="New PIN (4–8 digits)" id="newPin" value={pinForm.newPin} onChange={(v) => setPinForm((f) => ({ ...f, newPin: v }))} testId="input-new-pin" />
               <PasswordField label="Confirm New PIN" id="confirmPin" value={pinForm.confirmPin} onChange={(v) => setPinForm((f) => ({ ...f, confirmPin: v }))} testId="input-confirm-pin" />
@@ -1265,7 +1369,7 @@ export default function MyProfilePage() {
             <Settings className="h-4 w-4" />Preferences
           </TabsTrigger>
           <TabsTrigger value="paystubs" data-testid="tab-paystubs" className="flex items-center gap-1">
-            <Receipt className="h-4 w-4" />{worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor" ? "Contractor Statements" : "Pay Stubs"}
+            <Receipt className="h-4 w-4" />{worker?.workerType === "contractor" || worker?.workerGroup === "hourly_contractor" || worker?.workerGroup === "invoiced_contractor" || worker?.workerGroup === "independent_contractor" || String(worker?.workerType || "") === "independent_contractor" ? "Contractor Statements" : "Pay Stubs"}
           </TabsTrigger>
           <TabsTrigger value="documents" data-testid="tab-documents" className="flex items-center gap-1">
             <FileText className="h-4 w-4" />Documents

@@ -14,7 +14,7 @@
  * Pure renderer: the caller loads + authorizes the records and passes plain data
  * in; this module has no DB and no Express, so the wording is unit-testable.
  */
-import type { DocStyle, PdfLike } from "./contractor-pdf-style";
+import type { DocStyle, HeaderLogo, PdfLike } from "./contractor-pdf-style";
 import { renderDocHeader } from "./contractor-pdf-style";
 
 export const CONTRACTOR_PAYMENT_STATEMENT_HEADING = "CONTRACTOR PAYMENT STATEMENT — NONEMPLOYEE COMPENSATION";
@@ -44,6 +44,8 @@ export interface PaymentDocInput {
   payeeKind: PayeeKind;
   style: DocStyle;
   company: { name: string; addressLines: string[] };
+  /** Payer company's logo (PNG/JPEG bytes). Omitted/null → text-only header, as before. */
+  companyLogo?: { bytes: Buffer | Uint8Array; type: "png" | "jpg" } | null;
   payee: { name: string; addressLines: string[] };
   reference: {
     /** e.g. "Payment on Invoice #1042" */
@@ -74,6 +76,19 @@ export interface PaymentDocInput {
   };
 }
 
+/** Wrap the company logo for renderDocHeader; null if jsPDF can't read it. */
+function headerLogoFor(doc: any, logo: NonNullable<PaymentDocInput["companyLogo"]>): HeaderLogo | null {
+  try {
+    const data = new Uint8Array(logo.bytes);
+    const format = logo.type === "png" ? "PNG" : "JPEG";
+    const props = doc.getImageProperties(data);
+    if (!props?.width || !props?.height) return null;
+    return { data, format, width: props.width, height: props.height };
+  } catch {
+    return null;
+  }
+}
+
 const money = (v: number) => `$${(Number.isFinite(v) ? v : 0).toFixed(2)}`;
 
 function docHeading(input: PaymentDocInput): string {
@@ -98,7 +113,7 @@ export async function renderPaymentDocumentPdf(input: PaymentDocInput): Promise<
     documentTypeLabel: heading,
     documentNumberLabel: input.reference.documentNumberLabel,
     dateLabel: input.payment.paymentDate,
-  });
+  }, input.companyLogo ? headerLogoFor(doc, input.companyLogo) : null);
 
   // ── Parties ────────────────────────────────────────────────────────────────
   doc.setFontSize(9);

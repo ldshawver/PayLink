@@ -12,6 +12,7 @@ const read = (f: string) => readFileSync(f, "utf8");
 async function main() {
   const routes = read("server/routes.ts");
   const signin = read("server/employee-signin.ts");
+  const allocator = read("server/employee-numbers.ts");
   const storage = read("server/storage.ts");
   const schema = read("shared/schema.ts");
   const boot = read("server/index.ts");
@@ -164,16 +165,20 @@ async function main() {
   await t("POST /api/workers, CSV imports and access-request approval allocate in the insert's transaction", () => {
     assert.doesNotMatch(routes, /highest > 0 \? highest \+ 1 : 1001/);
     assert.doesNotMatch(access, /highest > 0 \? highest \+ 1 : 1001/);
-    assert.ok((routes.match(/createWorkerAllocatingNumber\(/g) ?? []).length >= 3);
+    assert.ok((routes.match(/createWorkerAllocatingNumber\(/g) ?? []).length >= 2);
+    assert.match(routes, /const values: any = await preparePinFields\(req\.body\);[\s\S]*?allocateEmployeeNumber\(tx as any, values\.companyId\)[\s\S]*?tx\.insert\(workers\)/);
     assert.match(access, /createWorkerAllocatingNumber\(\{/);
     const fn = signin.slice(signin.indexOf("export async function createWorkerAllocatingNumber"));
     assert.match(fn, /return db\.transaction\(async \(tx\) => \{[\s\S]*allocateEmployeeNumber\(tx, values\.companyId, now\)[\s\S]*tx\.insert\(workers\)/);
   });
   await t("allocator: counter row FOR UPDATE, never below existing max, skips taken, fails at YY99", () => {
-    const fn = signin.slice(signin.indexOf("export async function allocateEmployeeNumber"), signin.indexOf("/** Postgres unique violation"));
+    const fn = allocator.slice(allocator.indexOf("export async function allocateEmployeeNumber"), allocator.indexOf("/** Postgres unique violation"));
+    assert.match(signin, /import \{ allocateEmployeeNumber \} from "\.\/employee-numbers"/);
     assert.match(fn, /FOR UPDATE/);
-    assert.match(fn, /Math\.max\(counter\?\.last_value \?\? 0, maxExisting \?\? 0\) \+ 1/);
-    assert.match(fn, /while \(next <= 99\)/);
+    assert.match(fn, /Math\.max\(Number\(counterMax\) \|\| 0, Number\(maxExisting\) \|\| 0\) \+ 1/);
+    assert.match(fn, /tenant_companies/);
+    assert.match(fn, /scopeIds/);
+    assert.match(fn, /while \(next <= MAX_SEQUENCE\)/);
     assert.match(fn, /throw new EmployeeNumberExhaustedError\(yy\)/);
     assert.match(fn, /pg_advisory_xact_lock/);
   });

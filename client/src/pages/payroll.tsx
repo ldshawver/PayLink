@@ -1,4 +1,5 @@
 import { useState, Fragment } from "react";
+import { TaxRecipientDownload } from "@/components/tax-recipient-download";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -646,8 +647,8 @@ function PayrollSummaryPanel({ run, items }: { run: PayrollRun; items: PayrollIt
     byMethod[m].net += Number(item.netPay || 0);
   }
 
-  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (
     <div className="rounded-lg border bg-muted/20 p-4 space-y-4 print:bg-white print:border-gray-300" data-testid={`payroll-summary-panel-${run.id}`}>
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -4070,7 +4071,17 @@ function TaxWizardTab() {
   const { data: workers = [] } = useQuery<Worker[]>({ queryKey: ["/api/workers"] });
   const { data: legalEntities = [] } = useQuery<LegalEntity[]>({ queryKey: ["/api/legal-entities"] });
   const { data: taxesDeductions = [] } = useQuery<TaxDeduction[]>({ queryKey: ["/api/taxes-deductions"] });
-  const { data: payrollRuns = [] } = useQuery<PayrollRun[]>({ queryKey: ["/api/payroll-runs"] });
+  const paidPayroll = useQuery<{ runCount: number; contractorGross?: Array<{ workerId: string; grossCents: number }>; workers: Array<{ workerId: string; grossCents: number; deductionCents: number; netCents: number }> }>({
+    queryKey: ["/api/tax-wizard/paid-payroll", selectedCompanyId, taxYear, taxPeriod],
+    enabled: !!selectedCompanyId,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ companyId: selectedCompanyId, year: String(taxYear) });
+      if (taxPeriod) params.set("quarter", taxPeriod);
+      const response = await fetch(`/api/tax-wizard/paid-payroll?${params}`, { signal });
+      if (!response.ok) throw new Error("Could not load recorded payroll.");
+      return response.json();
+    },
+  });
   const { data: taxSnapshots = [], refetch: refetchSnapshots } = useQuery<any[]>({
     queryKey: ["/api/tax-wizard/snapshots", selectedCompanyId],
     queryFn: async () => {
@@ -4123,44 +4134,16 @@ function TaxWizardTab() {
   const contractors = companyWorkers.filter(w => w.workerType === "contractor");
   const companyDeductions = taxesDeductions.filter(td => td.companyId === selectedCompanyId);
 
-  const companyPayrollRuns = payrollRuns.filter(pr => pr.companyId === selectedCompanyId && pr.status === "processed");
-
-  const calcWorkerTax = (worker: Worker) => {
-    const grossPay = Number(worker.payRate || 0) * 2080;
-    const isContractor = worker.workerType === "contractor";
-    const applicableDeductions = companyDeductions.filter(td => {
-      if (!td.isActive) return false;
-      const appliesTo = td.appliesTo || "all";
-      if (appliesTo === "employee" && isContractor) return false;
-      if (appliesTo === "contractor" && !isContractor) return false;
-      return true;
-    });
-    let totalTax = 0;
-    let totalRef = 0;
-    const breakdown: { name: string; amount: number; isRef: boolean }[] = [];
-    for (const td of applicableDeductions) {
-      if (td.isEmployerPaid) continue;
-      let amount = 0;
-      if (td.calculationType === "percentage") {
-        const base = td.maxAmount ? Math.min(grossPay, Number(td.maxAmount)) : grossPay;
-        amount = base * (Number(td.rate || 0) / 100);
-      } else {
-        amount = Number(td.rate || 0) * 26;
-      }
-      const isRef = td.isReferenceOnly || false;
-      breakdown.push({ name: td.name, amount, isRef });
-      if (isRef) totalRef += amount;
-      else totalTax += amount;
-    }
-    return { grossPay, totalTax, totalRef, netPay: grossPay - totalTax, breakdown, isContractor };
-  };
+  const paidByWorker = new Map(paidPayroll.data?.workers.map(row => [row.workerId, row]));
+  const contractorGrossByWorker = new Map(paidPayroll.data?.contractorGross?.map(row => [row.workerId, row.grossCents]));
+  const amount = (cents: number | undefined) => cents === undefined ? "—" : `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const availableForms = TAX_FORMS.filter(f => f.runTypes.includes(runType));
 
   const currentStepIndex = TAX_WIZARD_STEPS.findIndex(s => s.id === wizardStep);
   const canGoNext = () => {
     if (wizardStep === "configure") return !!selectedCompanyId && !!runType;
-    if (wizardStep === "workers") return true;
+    if (wizardStep === "workers") return paidPayroll.isSuccess;
     if (wizardStep === "forms") return selectedForms.size > 0;
     return true;
   };
@@ -4207,13 +4190,12 @@ function TaxWizardTab() {
 
   const runTypeLabel = RUN_TYPE_OPTIONS.find(r => r.value === runType)?.label || runType;
 
-  const w2Count = employees.length;
-  const nec1099Count = contractors.filter(c => Number(c.payRate || 0) * 2080 >= 600).length;
+  const paidEmployeeCount = employees.filter(worker => paidByWorker.has(worker.id)).length;
 
-  const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="space-y-6" data-testid="tax-wizard">
+      <TaxRecipientDownload key={selectedCompanyId} companyId={selectedCompanyId} contractors={contractors} />
       <div className="flex items-center gap-2 flex-wrap">
         {TAX_WIZARD_STEPS.map((step, idx) => {
           const StepIcon = step.icon;
@@ -4309,7 +4291,7 @@ function TaxWizardTab() {
                     <p className="text-xs text-muted-foreground">Active Tax Items</p>
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{companyPayrollRuns.length}</p>
+                    <p className="text-2xl font-bold">{paidPayroll.data?.runCount ?? "—"}</p>
                     <p className="text-xs text-muted-foreground">Payroll Runs</p>
                   </div>
                 </div>
@@ -4334,9 +4316,11 @@ function TaxWizardTab() {
         <div className="space-y-4">
           <div>
             <h3 className="text-lg font-semibold">Workers & Tax Summary</h3>
-            <p className="text-sm text-muted-foreground">{selectedCompany?.name} — {taxYear} {runTypeLabel}. Estimated annual figures based on pay rates.</p>
+            <p className="text-sm text-muted-foreground">{selectedCompany?.name} — {taxYear} {runTypeLabel}. Paid payroll is grouped by pay date. Contractor gross also includes approved and processed payroll.</p>
           </div>
-          {companyWorkers.length === 0 ? (
+          {paidPayroll.isPending ? <p role="status">Loading recorded payroll…</p>
+            : paidPayroll.isError ? <div role="alert" className="flex items-center gap-3">Could not load recorded payroll. <Button variant="outline" onClick={() => void paidPayroll.refetch()}>Retry</Button></div>
+            : companyWorkers.length === 0 ? (
             <Card>
               <CardContent className="p-6 text-center text-muted-foreground">
                 <AlertCircle className="h-8 w-8 mx-auto mb-2" />
@@ -4354,20 +4338,20 @@ function TaxWizardTab() {
                         <TableHeader>
                           <TableRow>
                             <TableHead>Employee</TableHead>
-                            <TableHead className="text-right">Est. Gross</TableHead>
-                            <TableHead className="text-right">Est. Taxes</TableHead>
-                            <TableHead className="text-right">Est. Net</TableHead>
+                            <TableHead className="text-right">Recorded gross</TableHead>
+                            <TableHead className="text-right">Recorded deductions</TableHead>
+                            <TableHead className="text-right">Recorded net pay</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {employees.map(w => {
-                            const tax = calcWorkerTax(w);
+                            const paid = paidByWorker.get(w.id);
                             return (
                               <TableRow key={w.id} data-testid={`row-worker-${w.id}`}>
                                 <TableCell className="font-medium">{w.firstName} {w.lastName}<span className="text-xs text-muted-foreground ml-2">#{w.employeeNumber || "—"}</span></TableCell>
-                                <TableCell className="text-right">${fmt(tax.grossPay)}</TableCell>
-                                <TableCell className="text-right text-destructive">${fmt(tax.totalTax)}</TableCell>
-                                <TableCell className="text-right font-medium">${fmt(tax.netPay)}</TableCell>
+                                <TableCell className="text-right">{amount(paid?.grossCents)}</TableCell>
+                                <TableCell className="text-right text-destructive">{amount(paid?.deductionCents)}</TableCell>
+                                <TableCell className="text-right font-medium">{amount(paid?.netCents)}</TableCell>
                               </TableRow>
                             );
                           })}
@@ -4386,26 +4370,18 @@ function TaxWizardTab() {
                         <TableHeader>
                           <TableRow>
                             <TableHead>Contractor</TableHead>
-                            <TableHead className="text-right">Est. Gross</TableHead>
-                            <TableHead className="text-right">Est. Net (Paid)</TableHead>
-                            <TableHead className="text-right">SE Tax (Reference)</TableHead>
+                            <TableHead className="text-right">Gross incl. approved</TableHead>
+                            <TableHead className="text-right">Paid net pay</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {contractors.map(w => {
-                            const tax = calcWorkerTax(w);
+                            const paid = paidByWorker.get(w.id);
                             return (
                               <TableRow key={w.id} data-testid={`row-worker-${w.id}`}>
                                 <TableCell className="font-medium">{w.firstName} {w.lastName}</TableCell>
-                                <TableCell className="text-right">${fmt(tax.grossPay)}</TableCell>
-                                <TableCell className="text-right font-medium">${fmt(tax.netPay)}</TableCell>
-                                <TableCell className="text-right">
-                                  {tax.totalRef > 0 ? (
-                                    <span className="text-blue-600 dark:text-blue-400" title="Self-employment tax the contractor is responsible for paying independently">
-                                      ${fmt(tax.totalRef)}
-                                    </span>
-                                  ) : "—"}
-                                </TableCell>
+                                <TableCell className="text-right">{amount(contractorGrossByWorker.get(w.id) ?? paid?.grossCents)}</TableCell>
+                                <TableCell className="text-right font-medium">{amount(paid?.netCents)}</TableCell>
                               </TableRow>
                             );
                           })}
@@ -4415,7 +4391,7 @@ function TaxWizardTab() {
                   </CardContent>
                   <CardContent className="pt-0 pb-3">
                     <p className="text-xs text-blue-600 dark:text-blue-400">
-                      Self-Employment Tax is shown for reference only. Contractors are responsible for paying their own Social Security (12.4%) and Medicare (2.9%) taxes.
+                      Gross includes approved, processed, and paid runs. When a pay date is missing, the payroll period end is used for this preview. Review confirmed payments and separately paid invoices before filing.
                     </p>
                   </CardContent>
                 </Card>
@@ -4435,8 +4411,7 @@ function TaxWizardTab() {
             {availableForms.map(form => {
               const isSelected = selectedForms.has(form.id);
               let count = "";
-              if (form.id === "w2") count = `${w2Count} form(s)`;
-              else if (form.id === "1099nec") count = `${nec1099Count} form(s)`;
+              if (form.id === "w2") count = `${paidEmployeeCount} employee(s) on paid payroll`;
               return (
                 <button
                   key={form.id}
@@ -6401,6 +6376,22 @@ function CheckLayoutTab() {
                 </div>
                 <div className="grid gap-3 pt-1">
                   <div>
+                    <Label className="text-sm font-medium">Bank on the Check</Label>
+                    <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America, SAFE Credit Union and Golden 1 print their logo, and their Sacramento branch address when this is blank.</p>
+                  </div>
+                  <div className="grid gap-2">
+                    <div className="grid gap-1">
+                      <Label className="text-xs">Bank Name</Label>
+                      <Input data-testid="input-bank-name" placeholder="From the bank account's Institution" value={layoutConfig.bankName ?? ""} onChange={e => setStringField("bankName", e.target.value)} className="h-8" />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label className="text-xs">Bank Branch Address</Label>
+                      <Input data-testid="input-bank-address" placeholder="e.g. 1100 Alhambra Blvd, Sacramento, CA 95816" value={layoutConfig.bankAddress ?? ""} onChange={e => setStringField("bankAddress", e.target.value)} className="h-8" />
+                    </div>
+                  </div>
+                </div>
+                <div className="grid gap-3 pt-1">
+                  <div>
                     <Label className="text-sm font-medium">Return (Sender) Address Override</Label>
                     <p className="text-xs text-muted-foreground mt-0.5">Leave blank to use the company profile address. Useful for P.O. Box or alternate mailing address.</p>
                   </div>
@@ -6570,6 +6561,22 @@ function CheckLayoutTab() {
                   <div className="grid gap-1">
                     <Label className="text-xs">Y Offset (up +, in points)</Label>
                     <Input data-testid="input-edit-paystub-y" type="number" value={layoutConfig.paystubOffsetY ?? -18} onChange={e => setOffsetField("paystubOffsetY", Number(e.target.value))} className="h-8" />
+                  </div>
+                </div>
+              </div>
+              <div className="grid gap-3 pt-1">
+                <div>
+                  <Label className="text-sm font-medium">Bank on the Check</Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">Printed centered at the top of the check. Leave the name blank to use the bank account's Institution. Bank of America, SAFE Credit Union and Golden 1 print their logo, and their Sacramento branch address when this is blank.</p>
+                </div>
+                <div className="grid gap-2">
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Bank Name</Label>
+                    <Input data-testid="input-edit-bank-name" placeholder="From the bank account's Institution" value={layoutConfig.bankName ?? ""} onChange={e => setStringField("bankName", e.target.value)} className="h-8" />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Bank Branch Address</Label>
+                    <Input data-testid="input-edit-bank-address" placeholder="e.g. 1100 Alhambra Blvd, Sacramento, CA 95816" value={layoutConfig.bankAddress ?? ""} onChange={e => setStringField("bankAddress", e.target.value)} className="h-8" />
                   </div>
                 </div>
               </div>
