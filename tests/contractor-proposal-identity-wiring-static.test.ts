@@ -43,8 +43,8 @@ ok(
   /signerRole === "contractor"[\s\S]{0,900}?resolveContractorSignerIdentity\(/.test(routesSrc),
 );
 ok(
-  "addContractSigner loads the broader identity email set (PR 1 shared resolver)",
-  /signerRole === "contractor"[\s\S]{0,900}?loadWorkerSignerIdentity\(contract\.contractor_id, contract\.company_id\)/.test(routesSrc),
+  "addContractSigner loads the broader identity email set (PR 1 shared resolver), under the contractor profile's own company",
+  /signerRole === "contractor"[\s\S]{0,900}?loadWorkerSignerIdentity\(contract\.contractor_id, contractorProfile\?\.companyId \?\? contract\.company_id\)/.test(routesSrc),
 );
 ok(
   "GET /api/contractor-contracts/:id projects contractor_email across every identity source",

@@ -181,7 +181,9 @@ const RE_CLIENT_PARAMS = /req\.params(?:\?\.|\.)companyId\b|\{\s*[^}]*\bcompanyI
 // SaaS PR 2B: authorizeOwnedById() (table-driven stored owner) and
 // scopeCompanyRows() (list scope over an unfiltered config list).
 const RE_SESSION_DERIVED = /req\.resolvedCompanyId\b|getSessionCompanyId\(|req\.session(?:\?\.)?\.companyId\b|user\??\.companyId\b|req\.user(?:\?\.)?\.companyId\b|\bresolveListScope\(|\bauthorizeStoredResource\(|\bcanAccessStoredCompany\(|\bauthorizeOwnedById\(|\bscopeCompanyRows\(/;
-const RE_MEMBERSHIP_CHECK = /\bcanAccessCompany\(|\bassertUserCanAccessCompany\(|\bcanAccessStoredCompany\(|\bauthorizeStoredResource\(|\bresolveListScope\(/;
+// resolveOnboardingListCompany (server/contractor-onboarding/scope.ts) authorizes a requested
+// companyId against the user's onboarding company set before use, and refuses one outside it.
+const RE_MEMBERSHIP_CHECK = /\bcanAccessCompany\(|\bassertUserCanAccessCompany\(|\bcanAccessStoredCompany\(|\bauthorizeStoredResource\(|\bresolveListScope\(|\bresolveOnboardingListCompany\(/;
 const RE_ENFORCE_SCOPE_MW = /enforceCompanyScope\(/;
 const RE_PLATFORM_CHECK_INLINE = /isPlatformUser\(|isGlobalDiagnosticsRole\(/;
 

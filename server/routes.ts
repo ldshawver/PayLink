@@ -133,6 +133,7 @@ import { issueTaxForm, listOwnTaxForms, openOwnTaxForm, TAX_FORM_MAX_BYTES } fro
 import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
+import { resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
@@ -3882,13 +3883,15 @@ function hashSigningToken(token: string): string {
   });
 
   // ── Contractor onboarding (PR 1: administrator creates a pending contractor) ──
-  // The company is ALWAYS the acting administrator's own; any companyId in the
-  // body is ignored. Platform accounts without a company are refused (no
-  // implicit "all companies"). Nothing is emailed here.
+  // The company is the body's companyId when the administrator may onboard into
+  // it (contractor-onboarding/scope.ts), else their home / only company. There
+  // is no implicit "all companies". Nothing is emailed here.
   app.post("/api/contractor-onboarding", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.body?.companyId, "manage");
+      if (!scope.ok) return res.status(404).json({ code: "company_not_allowed", message: "Choose a company you administer." });
+      const companyId = scope.companyId;
       if (!actingUser || !companyId) return res.status(403).json({ message: "Sign in with a company administrator account to add contractors." });
       const parsed = normalizeContractorCreateInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
@@ -3950,7 +3953,7 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/:id/captures", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "view");
       if (!companyId) return res.status(404).json({ message: "Onboarding record not found." });
       res.setHeader("Cache-Control", "no-store");
       res.json(await listFieldCaptures(companyId, String(req.params.id)));
@@ -3963,7 +3966,7 @@ function hashSigningToken(token: string): string {
   app.post("/api/contractor-onboarding/captures/:captureId/resolve", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveCaptureCompany(actingUser, String(req.params.captureId), "manage");
       const decision = req.body?.decision;
       if (!actingUser || !companyId) return res.status(404).json({ message: "Not found." });
       if (decision !== "accept" && decision !== "reject") return res.status(400).json({ message: "Choose accept or reject." });
@@ -3983,7 +3986,7 @@ function hashSigningToken(token: string): string {
   app.post("/api/contractor-onboarding/:id/invite", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
       const baseUrl = process.env.APP_BASE_URL
         ? process.env.APP_BASE_URL
@@ -4000,7 +4003,9 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "view");
+      if (!scope.ok) return res.status(404).json({ message: "Company not found." });
+      const companyId = scope.companyId;
       if (!companyId) return res.json([]);
       res.json(await listContractorOnboarding(companyId));
     } catch (e) {
@@ -4016,7 +4021,9 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/esign-templates", requireAuth, requireRole("admin"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok) return res.status(404).json({ message: "Company not found." });
+      const companyId = scope.companyId;
       if (!companyId) return res.status(403).json({ message: "Sign in with a company administrator account." });
       res.json({ server: await esignServerStatus(), templates: await listTemplateMappings(companyId) });
     } catch (e) {
@@ -4030,7 +4037,9 @@ function hashSigningToken(token: string): string {
       const kind = String(req.params.kind);
       if (!isEsignKind(kind)) return res.status(404).json({ message: "Unknown document type." });
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok) return res.status(404).json({ message: "Company not found." });
+      const companyId = scope.companyId;
       if (!actingUser || !companyId) return res.status(403).json({ message: "Sign in with a company administrator account." });
       const parsed = normalizeMappingInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
@@ -4046,7 +4055,9 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/esign-state", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "view");
+      if (!scope.ok) return res.status(404).json({ message: "Company not found." });
+      const companyId = scope.companyId;
       res.json(companyId ? await listEsignState(companyId) : {});
     } catch (e) {
       console.error("GET /api/contractor-onboarding/esign-state failed:", (e as Error)?.message);
@@ -4059,7 +4070,7 @@ function hashSigningToken(token: string): string {
       const kind = String(req.params.kind);
       if (!isEsignKind(kind)) return res.status(404).json({ message: "Onboarding record not found." });
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
       const result = await startOnboardingSignature({ companyId, onboardingId: String(req.params.id), kind, actor: { type: "admin", userId: actingUser.id } });
       if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
@@ -4075,7 +4086,9 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/review-queue", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "view");
+      if (!scope.ok) return res.status(404).json({ message: "Company not found." });
+      const companyId = scope.companyId;
       res.setHeader("Cache-Control", "no-store");
       res.json(companyId ? await listReviewQueue(companyId) : []);
     } catch (e) {
@@ -4087,7 +4100,7 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/:id/assessment", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "view");
       const a = companyId ? await assessOnboarding(db, companyId, String(req.params.id)) : null;
       if (!a) return res.status(404).json({ message: "Onboarding record not found." });
       res.setHeader("Cache-Control", "no-store");
@@ -4101,7 +4114,7 @@ function hashSigningToken(token: string): string {
   app.post("/api/contractor-onboarding/:id/review", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
       const parsed = normalizeReviewInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
@@ -4137,7 +4150,7 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/:id/welcome-status", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "view");
       const st = companyId ? await welcomeStatus(companyId, String(req.params.id)) : null;
       if (!st) return res.status(404).json({ message: "Not found." });
       res.setHeader("Cache-Control", "no-store");
@@ -4166,7 +4179,7 @@ function hashSigningToken(token: string): string {
     try {
       const kind = String(req.params.kind);
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       const requestId = companyId && isEsignKind(kind) ? await liveRequestForStep(companyId, String(req.params.id), kind) : null;
       if (!requestId) return res.status(404).json({ message: "No document is waiting for a signature." });
       const r = await completeOnboardingSignature({ requestId });
@@ -4284,7 +4297,7 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/:id/emergency-contact", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "view");
       const target = companyId ? await onboardingWorkerForCompany(companyId, String(req.params.id)) : null;
       if (!actingUser || !companyId || !target || !(await canAccessWorkerPrivateDocs(privateActor(actingUser), companyId, target.workerId))) {
         return res.status(404).json({ message: "Onboarding record not found." });
@@ -4300,7 +4313,7 @@ function hashSigningToken(token: string): string {
   app.get("/api/contractor-onboarding/:id/private-documents", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
-      const companyId = await resolveTenantCompanyId(actingUser);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "view");
       const target = companyId ? await onboardingWorkerForCompany(companyId, String(req.params.id)) : null;
       if (!actingUser || !companyId || !target || !(await canAccessWorkerPrivateDocs(privateActor(actingUser), companyId, target.workerId))) {
         return res.status(404).json({ message: "Onboarding record not found." });
@@ -18209,16 +18222,27 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     return null;
   }
 
+  // A signer must belong to the contract's world, so another tenant's people never
+  // receive this contract's notifications. Allowed: the contract's own contractor
+  // (or the user linked to that worker) wherever their profile lives — a contractor
+  // awarded work by a sibling company signs, invoices and is paid by that company,
+  // which issues its own 1099-NEC (payer-totals.ts) — and anyone whose company is
+  // the contract's company or shares its tenant (companiesShareTenant, the rule the
+  // cross-company job board and the 1099-NEC payer check use). CP-1C6B-0012.
   async function validateContractSignerCompanyScope(contract: any, workerId?: string | null, userId?: string | null) {
+    const tenantId = await getTenantIdForCompany(contract.company_id);
+    const inScope = async (signerCompanyId: string | null | undefined) =>
+      !signerCompanyId || signerCompanyId === contract.company_id
+      || (!!tenantId && await companiesShareTenant((db as any).$client, signerCompanyId, contract.company_id, tenantId));
     if (userId) {
-      const signerUserRes = await db.execute(sql`SELECT company_id FROM users WHERE id = ${userId} LIMIT 1`);
-      const signerCompanyId = (signerUserRes.rows[0] as any)?.company_id;
-      if (signerCompanyId && signerCompanyId !== contract.company_id) return "Signer user does not belong to this company";
+      const signerUser = (await db.execute(sql`SELECT company_id, worker_id FROM users WHERE id = ${userId} LIMIT 1`)).rows[0] as any;
+      const isContractor = !!contract.contractor_id && signerUser?.worker_id === contract.contractor_id;
+      if (!isContractor && !(await inScope(signerUser?.company_id))) return "Signer user does not belong to this company";
     }
     if (workerId) {
-      const signerWorkerRes = await db.execute(sql`SELECT company_id FROM workers WHERE id = ${workerId} LIMIT 1`);
-      const signerCompanyId = (signerWorkerRes.rows[0] as any)?.company_id;
-      if (signerCompanyId && signerCompanyId !== contract.company_id) return "Signer worker does not belong to this company";
+      const isContractor = !!contract.contractor_id && workerId === contract.contractor_id;
+      const signerWorker = (await db.execute(sql`SELECT company_id FROM workers WHERE id = ${workerId} LIMIT 1`)).rows[0] as any;
+      if (!isContractor && !(await inScope(signerWorker?.company_id))) return "Signer worker does not belong to this company";
     }
     return null;
   }
@@ -19307,7 +19331,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         // email — all loaded scoped to this contract's company. Fixes the
         // "No email on file" false negative when the address lives on the
         // linked user/person record rather than workers.email/work_email.
-        const signerIdentity = await loadWorkerSignerIdentity(contract.contractor_id, contract.company_id);
+        // The contract's own contractor, under their profile's company (cross-company awards).
+        const signerIdentity = await loadWorkerSignerIdentity(contract.contractor_id, contractorProfile?.companyId ?? contract.company_id);
         const resolved = resolveContractorSignerIdentity(
           contract.contractor_id,
           workerId || null,
