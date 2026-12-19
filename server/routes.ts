@@ -61,6 +61,7 @@ import {
   LicenseForbiddenError,
   CompanyNotFoundError,
 } from "./licensing/license-service";
+import { loadSaasMetrics } from "./saas-metrics";
 import { provisionTenantCore } from "./provisioning/tenant-core";
 import { requireLicenseNotBlocked } from "./licensing/license-gate";
 import {
@@ -37381,6 +37382,17 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     } catch (e) {
       console.error("[GET /api/platform/licenses] failed:", e);
       res.status(500).json({ message: "Failed to load licenses" });
+    }
+  });
+
+  // Platform business metrics (MRR, ARR, trials, conversion, churn). Read-only,
+  // platform admins only; aggregates across companies by design (global admin).
+  app.get("/api/platform/saas-metrics", requireAuth, requirePlatformAdminRole(), async (_req, res) => {
+    try {
+      res.json(await loadSaasMetrics());
+    } catch (e) {
+      console.error("[GET /api/platform/saas-metrics] failed:", e);
+      res.status(500).json({ message: "Failed to load business metrics" });
     }
   });
 
