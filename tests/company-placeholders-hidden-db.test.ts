@@ -16,8 +16,8 @@
  *   - GET /api/companies hides P1..P3/PX for the tenant admin and the platform
  *     admin; H, G, D (same display name!) and X stay; T2's list is unchanged.
  *   - GET /api/contractor-onboarding/companies (onboarding picker) hides
- *     placeholders; H and G stay. listOnboardingCompanies (the authorization
- *     set used on create) still contains them: permissions unchanged.
+ *     placeholders; H and G stay. The picker equals listOnboardingCompanies (the
+ *     authorization set used on create) minus placeholders: permissions unchanged.
  *   - GET /api/contractor-proposals/companies hides placeholders, keeps D.
  *   - GET /api/companies/:id still returns a placeholder (historical lookup).
  *   - A user homed in a placeholder still sees their own company.
@@ -142,7 +142,12 @@ async function main() {
     process.env.DATABASE_URL = url;
     const { listOnboardingCompanies } = await import("../server/contractor-onboarding/full");
     const authz = (await listOnboardingCompanies({ id: users.admin, role: "admin", companyId: H, workerId: null } as any)).map((c) => c.id);
-    check("onboarding authorization set unchanged (placeholders still granted)", [P1, P2, P3].every((c) => authz.includes(c)));
+    // The authorization set is whatever listOnboardingCompanies decides (since #301 it
+    // excludes is_demo companies itself). This PR only filters the picker output, so
+    // the picker must equal that set minus placeholders, nothing more.
+    const expectedPicker = authz.filter((c) => !placeholders.includes(c)).sort();
+    check("onboarding picker = authorization set minus placeholders (authorization unchanged)",
+      JSON.stringify([...obIds].sort()) === JSON.stringify(expectedPicker), `${obIds.join(",")} vs ${expectedPicker.join(",")}`);
 
     console.log("\nEmployee company selector (GET /api/workers/admin-companies + /api/companies)");
     const ac = await apiRequest(base, "GET", "/api/workers/admin-companies", admin);
