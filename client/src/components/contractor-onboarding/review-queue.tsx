@@ -25,8 +25,15 @@ const SEV_ICON = { blocking: AlertTriangle, review: ShieldCheck, info: Info } as
 const SEV_CLASS = { blocking: "text-destructive", review: "text-amber-700", info: "text-muted-foreground" } as const;
 
 /** ADI checklist + review queue. ADI is rule-based; it never sends anything to an AI service. */
-export function ReviewQueueCard({ canApprove }: { canApprove: boolean }) {
-  const { data, isLoading } = useQuery<QueueRow[]>({ queryKey: ["/api/contractor-onboarding/review-queue"] });
+export function ReviewQueueCard({ canApprove, companyId = null }: { canApprove: boolean; companyId?: string | null }) {
+  const { data, isLoading } = useQuery<QueueRow[]>({
+    queryKey: ["/api/contractor-onboarding/review-queue", companyId],
+    queryFn: async () => {
+      const res = await fetch(`/api/contractor-onboarding/review-queue${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`, { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
+    },
+  });
   const [open, setOpen] = useState<QueueRow | null>(null);
   return (
     <Card data-testid="card-review-queue">

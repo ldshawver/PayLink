@@ -38,11 +38,20 @@ for (const v of ["0037", "0038", "0039", "0040"]) {
   const stmts = sql.replace(/--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean);
   for (const stmt of stmts) assert.match(stmt, /IF NOT EXISTS/i, `${v} must stay idempotent: ${stmt.slice(0, 60)}`);
 }
-// 0051 (contractor tax forms) is applied only after the verified backup, only when the tag carries it, and only once.
-const a0051 = apply.indexOf("HAS 0051 || apply 0051");
-assert.ok(a0051 > apply.indexOf("backup verified"), "0051 runs after the verified backup");
-assert.match(apply, /grep -q '\^migrations\/0051_'; then HAS 0051 \|\| apply 0051; fi/);
+// 0051-0054 (contractor tax forms, PayPal seat sync, trial reminder log, background job
+// health) are applied only after the verified backup, only when the tag carries them,
+// and only once. The app never applies them at startup.
+const lateLoop = apply.indexOf("for v in 0051 0052 0053 0054; do");
+assert.ok(lateLoop > apply.indexOf("backup verified"), "0051-0054 run after the verified backup");
+assert.match(apply, /grep -q "\^migrations\/\$\{v\}_"; then HAS "\$v" \|\| apply "\$v"; fi/);
 assert.match(apply, /0051 contractor_tax_documents/);
+assert.match(apply, /0052 companies\.paypal_pending_quantity/);
+assert.match(apply, /0053 trial_reminder_log/);
+assert.match(apply, /0054 background_job_health/);
+const startup = fs.readFileSync("server/index.ts", "utf8");
+for (const obj of ["contractor_tax_documents", "paypal_pending_quantity", "paypal_revision_approve_url", "paypal_seat_synced_at", "trial_reminder_log", "background_job_health"]) {
+  assert.equal(startup.includes(obj), false, `server/index.ts must not create ${obj}; the migration workflow applies it after its backup`);
+}
 assert.match(apply, /0041 blocker, duplicate \(company_id, employee_number\) pairs/);
 
 console.log("PASS: contractor release SSH workflows do not use script_stop; 0037-0040 backfill is idempotent and backup-gated");
