@@ -4,8 +4,9 @@
  * One administrator action, from Contractor Hub → Onboarding → New Onboarding:
  *   1. creates the contractor (first/last name, email, phone, hourly or
  *      invoice type) in the CHOSEN company — which must be one the
- *      administrator administers (home company with role admin, or an active
- *      company_user_access grant as admin/owner). No number yet: the
+ *      administrator administers (home company with an admin role, an active
+ *      company_user_access grant as admin/owner/HR admin, or — for a platform
+ *      administrator — any active non-demo company). No number yet: the
  *      contractor number and PIN are issued when the onboarding is approved
  *      (review.ts);
  *   2. sends the W-9 through Documenso to the contractor's email, with the
@@ -22,10 +23,11 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { createContractorForOnboarding, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
-import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, roleList } from "./roles";
+import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, isOnboardingPlatformRole, roleList } from "./roles";
 import { startOnboardingSignature, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
+const firstRow = <T>(r: any): T | undefined => rowsOf<T>(r)[0];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export type FullInput = CreateContractorInput & { companyId: string; contractorKind: ContractorKind };
@@ -47,23 +49,57 @@ export interface CompanyOption { id: string; name: string; hasAddress: boolean }
 export type OnboardingActor = { id: string; companyId?: string | null; workerId?: string | null; role?: string | null };
 
 /**
- * Companies this user may onboard contractors into: their home company when
- * their role administers it, plus companies where they hold an active
- * admin/owner grant. The home company falls back to the user's linked worker
- * record when users.company_id is empty (same rule as resolveTenantCompanyId).
+ * Companies this user may onboard contractors into — the single authorization
+ * set for the Full flow (dropdown AND create):
+ *   - their home company when their role administers it (the home company falls
+ *     back to the user's linked worker record when users.company_id is empty —
+ *     same rule as resolveTenantCompanyId);
+ *   - companies where they hold an active admin/owner/HR-admin grant in
+ *     company_user_access;
+ *   - for a platform administrator (platform_super_admin / platform_admin /
+ *     platform_owner): every company that is not suspended or cancelled.
+ *     Previously platform accounts without a grant got an empty list
+ *     ("doesn't administer any company yet").
+ * Demo companies are never in the set, for anyone: onboarding sends real
+ * Documenso emails (W-9, agreement) and an account invitation, and a demo
+ * admin who signed in with a password has no demo session flag for
+ * blockDemoWrites to catch.
  */
 export async function listOnboardingCompanies(user: OnboardingActor): Promise<CompanyOption[]> {
   const homeAdmin = (ONBOARDING_ADMIN_ROLES as readonly string[]).includes(String(user.role ?? ""));
+  const platform = isOnboardingPlatformRole(user.role);
   const rows = rowsOf<any>(await db.execute(sql`
     SELECT c.id, COALESCE(NULLIF(TRIM(c.legal_name), ''), c.name) AS name,
            (COALESCE(TRIM(c.address), '') <> '' AND COALESCE(TRIM(c.city), '') <> '') AS has_address
       FROM companies c
-     WHERE (${homeAdmin} AND c.id = COALESCE(${user.companyId ?? null}::varchar,
-                                            (SELECT w.company_id FROM workers w WHERE w.id = ${user.workerId ?? null}::varchar)))
-        OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = ${user.id} AND a.company_id = c.id
-                     AND a.is_active AND a.role IN (${roleList(ONBOARDING_GRANT_ROLES)}))
+     WHERE NOT COALESCE(c.is_demo, false)
+       AND ((${homeAdmin} AND c.id = COALESCE(${user.companyId ?? null}::varchar,
+                                             (SELECT w.company_id FROM workers w WHERE w.id = ${user.workerId ?? null}::varchar)))
+         OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = ${user.id} AND a.company_id = c.id
+                      AND a.is_active AND a.role IN (${roleList(ONBOARDING_GRANT_ROLES)}))
+         OR (${platform} AND lower(COALESCE(c.subscription_status, '')) NOT IN ('cancelled', 'canceled', 'suspended')))
      ORDER BY 2`));
   return rows.map((r) => ({ id: r.id, name: r.name, hasAddress: !!r.has_address }));
+}
+
+export type OnboardingAccessBasis = "home_admin" | "company_grant" | "platform_admin";
+
+/** users.company_id, else the linked worker's company (resolveTenantCompanyId's rule). */
+export async function onboardingHomeCompanyId(user: OnboardingActor): Promise<string | null> {
+  if (user.companyId) return user.companyId;
+  if (!user.workerId) return null;
+  const w = firstRow<{ company_id: string | null }>(await db.execute(sql`SELECT company_id FROM workers WHERE id = ${user.workerId}`));
+  return w?.company_id ?? null;
+}
+
+/** Why the user may onboard into `companyId` — recorded in the audit trail. */
+export async function onboardingAccessBasis(user: OnboardingActor, companyId: string): Promise<OnboardingAccessBasis | null> {
+  if ((ONBOARDING_ADMIN_ROLES as readonly string[]).includes(String(user.role ?? "")) && (await onboardingHomeCompanyId(user)) === companyId) return "home_admin";
+  const g = firstRow(await db.execute(sql`
+    SELECT 1 FROM company_user_access WHERE user_id = ${user.id} AND company_id = ${companyId} AND is_active
+       AND role IN (${roleList(ONBOARDING_GRANT_ROLES)}) LIMIT 1`));
+  if (g) return "company_grant";
+  return isOnboardingPlatformRole(user.role) ? "platform_admin" : null;
 }
 
 export type InviteResult = { outcome: "sent" | "already_sent" | "in_progress" } | { outcome: "not_sent"; code: string; message: string };
@@ -92,6 +128,13 @@ export async function createFullContractorOnboarding(args: {
     input: { firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone },
   });
   if (!created.ok) return created;
+  // Who authorized the company: home admin, company grant, or platform administrator.
+  // Ids and the basis only — no names, emails, phone numbers or tax data.
+  const basis = await onboardingAccessBasis(user, input.companyId);
+  await db.execute(sql`
+    INSERT INTO onboarding_audit_log (company_id, worker_id, onboarding_id, actor_user_id, actor_type, event_type, after_json)
+    VALUES (${input.companyId}, ${created.workerId}, ${created.onboardingId}, ${user.id}, 'admin', 'company_access_authorized',
+            ${JSON.stringify({ basis, actorRole: String(user.role ?? "") })})`);
 
   const actor = { type: "admin" as const, userId: user.id };
   const send = async (kind: EsignKind): Promise<DocResult> => {
