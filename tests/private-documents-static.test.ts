@@ -14,7 +14,13 @@ check("key must be exactly 32 bytes; folder must be absolute and outside uploads
 check("files written 0600 with exclusive create, never overwritten", /openSync\(tmp, "wx", 0o600\)/.test(store) && /refusing to overwrite/.test(store));
 check("type decided from bytes, not the client name/MIME", /detectType\(args\.file\)/.test(svc) && !/originalname|mimetype/.test(svc));
 check("no original file name stored, logged or returned", !/originalname/.test(svc) && !/originalname/.test(block('app.post("/api/my-onboarding/government-id/:side"')));
-check("no platform bypass in private-doc access", !/isPlatformCompanyBypassRole|canAccessCompany\(/.test(svc) && /actor\.role !== "admin" && actor\.role !== "manager"/.test(svc));
+{
+  const i = svc.indexOf("export async function canAccessWorkerPrivateDocs"); const fn = i < 0 ? "" : svc.slice(i, svc.indexOf("\n}\n", i));
+  check("no platform bypass in private-doc access; company personnel by the shared onboarding view roles",
+    fn.length > 0 && !/isPlatformCompanyBypassRole|canAccessCompany\(|platform_/.test(svc)
+    && /actor\.companyId === companyId && \(ONBOARDING_VIEW_HOME_ROLES as readonly string\[\]\)\.includes\(actor\.role\)/.test(fn)
+    && /role IN \(\$\{roleList\(ONBOARDING_VIEW_GRANT_ROLES\)\}\)/.test(fn));
+}
 check("every open attempt logged before the decision is returned", /await logAccess\(db, d, args\.actor, args\.disposition, allowed \? "allowed" : "denied"\);\s*if \(!allowed\) return notFound\(\);/.test(svc));
 check("download route: no-store, nosniff, sandbox CSP, generic file name", /no-store, private/.test(block('app.get("/api/private-documents/:docId"')) && /nosniff/.test(block('app.get("/api/private-documents/:docId"')) && /sandbox/.test(block('app.get("/api/private-documents/:docId"')) && /filename: `\$\{String\(d\.document_kind\)/.test(svc));
 check("contractor upload: CSRF, session-derived company + worker, size-limited memory upload", /app\.post\("\/api\/my-onboarding\/government-id\/:side", requireAuth, requireCsrfToken/.test(routes) && /PRIVATE_DOC_MAX_BYTES, files: 1/.test(routes) && /companyId: me\.companyId, workerId: me\.workerId/.test(block('app.post("/api/my-onboarding/government-id/:side"')));
