@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "../contractor-onboarding/create";
+import { ONBOARDING_VIEW_GRANT_ROLES, ONBOARDING_VIEW_HOME_ROLES, roleList } from "../contractor-onboarding/roles";
 import { detectType, PRIVATE_DOC_MAX_BYTES, readAndOpen, sealAndWrite, discard, storeStatus, STORE_STATUS_MESSAGE } from "./store";
 
 export const PRIVATE_DOC_KINDS = ["government_id_front", "government_id_back", "signed_contractor_agreement", "signed_w9"] as const;
@@ -55,14 +56,19 @@ export async function privateDocsUnavailable(): Promise<Fail | null> {
   return null;
 }
 
-/** Owner, or an admin/manager of the same company. No platform bypass. */
+/** The worker themself, or company personnel (admin-equivalent, HR admin or manager) of that company. No platform bypass. */
 export async function canAccessWorkerPrivateDocs(actor: Actor, companyId: string, workerId: string): Promise<boolean> {
   if (actor.workerId && actor.workerId === workerId && actor.companyId === companyId) return true;
-  if (actor.role !== "admin" && actor.role !== "manager") return false;
-  if (actor.companyId === companyId) return true;
+  // Company personnel only: an admin-equivalent role (owner, tenant_admin, delegated
+  // tenant_hr_admin, …) or a manager at home, or an active admin/owner/HR-admin/manager
+  // grant. The literal "admin"/"manager" check used to shut out owners and HR admins.
+  // Platform roles are not company personnel here: a platform administrator opens
+  // government IDs and signed tax forms only through an explicit company grant.
+  if (actor.companyId === companyId && (ONBOARDING_VIEW_HOME_ROLES as readonly string[]).includes(actor.role)) return true;
   const g = firstRow(await db.execute(sql`
     SELECT 1 FROM company_user_access
-     WHERE user_id = ${actor.id} AND company_id = ${companyId} AND is_active = TRUE AND role IN ('admin','manager','owner') LIMIT 1`));
+     WHERE user_id = ${actor.id} AND company_id = ${companyId} AND is_active = TRUE
+       AND role IN (${roleList(ONBOARDING_VIEW_GRANT_ROLES)}) LIMIT 1`));
   return !!g;
 }
 

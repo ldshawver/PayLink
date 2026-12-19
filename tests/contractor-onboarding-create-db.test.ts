@@ -2,8 +2,9 @@
  * Contractor onboarding PR 1 — administrator creates a pending contractor.
  * Real Express server (in-process harness) against a DISPOSABLE database.
  *
- * Covers: role + CSRF gates, company derived from the session (body companyId
- * ignored), platform account without a company refused, input validation,
+ * Covers: role + CSRF gates, company from the session or an AUTHORIZED body
+ * companyId (contractor-onboarding/scope.ts), a platform administrator choosing
+ * a company explicitly, input validation,
  * duplicate email (case-insensitive, same company → 409, other company →
  * independent), concurrent creation (distinct emails → distinct consecutive
  * numbers; same email → exactly one row), company-scoped listing, fail-closed
@@ -90,7 +91,7 @@ async function main() {
   const companyWorkers = async (c: string) => (await pool.query(`SELECT * FROM workers WHERE company_id=$1 ORDER BY employee_number`, [c])).rows;
 
   try {
-    for (const k of ["A", "B"]) await mkCompany(k);
+    for (const k of ["A", "B", "P"]) await mkCompany(k);
     // Company A already has 2611 in use → next allocation must be 2612.
     await pool.query(`INSERT INTO workers (company_id, first_name, last_name, worker_type, status, is_active, employee_number, email)
                       VALUES ($1,'ZZ','Existing','employee','active',true,'2611',$2)`, [co.A, `existing-${sfx}@example.test`]);
@@ -111,9 +112,13 @@ async function main() {
     r = await empA.req("POST", "/api/contractor-onboarding", { firstName: "Pat", lastName: "Doe", email });
     check("employee cannot create → 403", r.status === 403, r.status);
     const platform = await login("platform");
-    r = await platform.req("POST", "/api/contractor-onboarding", { firstName: "Pat", lastName: "Doe", email, companyId: co.A });
-    check("platform account without a company → 403 (companyId in body not honoured)", r.status === 403, r);
-    check("…and nothing was created", (await companyWorkers(co.A)).length === 1);
+    r = await platform.req("POST", "/api/contractor-onboarding", { firstName: "Pat", lastName: "Doe", email });
+    check("platform account without a company and no company chosen → 403", r.status === 403, r);
+    const platEmail = `plat-${sfx}@example.test`;
+    r = await platform.req("POST", "/api/contractor-onboarding", { firstName: "Pla", lastName: "Tform", email: platEmail, companyId: co.P });
+    check("platform administrator who chooses a company → 201 in that company", r.status === 201
+      && (await pool.query(`SELECT company_id FROM workers WHERE email=$1`, [platEmail])).rows[0]?.company_id === co.P, r);
+    check("…and nothing was created in A", (await companyWorkers(co.A)).length === 1);
 
     console.log("\n— validation —");
     for (const [name, body] of [
@@ -130,7 +135,8 @@ async function main() {
 
     console.log("\n— create —");
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Pat", lastName: "Doe", email, companyId: co.B });
-    check("another company's companyId in the body → 403 by the tenant guard; nothing created in A or B", r.status === 403 && (await companyWorkers(co.A)).length === 1 && (await companyWorkers(co.B)).length === 0, r.status);
+    check("another company's companyId in the body → 403 by the tenant guard; nothing created in A or B", r.status === 403 && (await companyWorkers(co.A)).length === 1
+      && (await pool.query(`SELECT count(*)::int n FROM workers WHERE company_id=$1 AND lower(email)=lower($2)`, [co.B, email])).rows[0].n === 0, r.status);
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "  Pat ", lastName: "Doe", email, employeeNumber: "9999", status: "active", isActive: true, workerType: "employee" });
     check("admin A creates → 201", r.status === 201, r);
     const created = r.body;
