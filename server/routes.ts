@@ -49,6 +49,7 @@ import {
 import { withTenantContext, invalidateTenantCache, invalidateUserCompanyCache, assertUserCanAccessCompany, getTenantIdForCompany, mirrorTenantStatusFromCompany, mapSubscriptionStatusToTenantStatus } from "./tenant-context";
 import { applyTenantPatch } from "./tenant-status-admin";
 import { applyGateOverride } from "./tenant-gate-override";
+import { loadProtectedPlaceholderCompanyIds, hideProtectedPlaceholders } from "./company-placeholders";
 import { applyBillingActivation } from "./tenant-billing-activation";
 import { applyExternalBillingSignal, suspendExpiredGracePeriod } from "./billingLifecycle";
 import {
@@ -3130,8 +3131,16 @@ function hashSigningToken(token: string): string {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user) return res.status(401).json({ message: "User not found" });
-      const companies = await storage.getCompanies();
-      if (isPlatformCompanyBypassRole(user.role)) return res.json(companies);
+      // Integrity-repair placeholders (PR #106) are hidden from this list and
+      // every picker built on it; see server/company-placeholders.ts. Lookup
+      // by id, audit and access checks are unchanged.
+      const placeholderIds = await loadProtectedPlaceholderCompanyIds();
+      if (isPlatformCompanyBypassRole(user.role)) {
+        return res.json(hideProtectedPlaceholders(await storage.getCompanies(), placeholderIds, [user.companyId]));
+      }
+      const companies = hideProtectedPlaceholders(
+        await storage.getCompanies(), placeholderIds, [user.companyId, await resolveTenantCompanyId(user)],
+      );
       // Tenant users: full records only for companies they can access (own +
       // explicit company_user_access). Enterprise siblings they may schedule
       // into are listed as a minimal, non-sensitive projection so the schedule
@@ -3905,7 +3914,12 @@ function hashSigningToken(token: string): string {
       const actingUser = await storage.getUser(req.session.userId!);
       if (!actingUser) return res.json([]);
       res.setHeader("Cache-Control", "no-store");
-      res.json(await listOnboardingCompanies(actingUser));
+      // Display list only: hide integrity-repair placeholders from the picker.
+      // createFullContractorOnboarding still authorizes via listOnboardingCompanies.
+      res.json(hideProtectedPlaceholders(
+        await listOnboardingCompanies(actingUser), await loadProtectedPlaceholderCompanyIds(),
+        [actingUser.companyId],
+      ));
     } catch (e) {
       console.error("GET /api/contractor-onboarding/companies failed:", (e as Error)?.message);
       res.status(500).json({ message: "Failed to load companies" });
@@ -16556,7 +16570,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!workerId) return res.json([]);
       // Return all active companies
       const result = await db.execute(sql`SELECT id, name, legal_name FROM companies WHERE subscription_status NOT IN ('suspended') ORDER BY name`);
-      res.json(result.rows ?? (result as any));
+      // Integrity-repair placeholders never appear in this picker.
+      res.json(hideProtectedPlaceholders((result.rows ?? (result as any)) as any[], await loadProtectedPlaceholderCompanyIds()));
     } catch (e) { res.status(500).json({ message: "Failed to fetch companies" }); }
   });
 
