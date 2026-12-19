@@ -61,6 +61,7 @@ import {
   LicenseForbiddenError,
   CompanyNotFoundError,
 } from "./licensing/license-service";
+import { jobHealthReady, listJobHealth } from "./workers/job-health";
 import { provisionTenantCore } from "./provisioning/tenant-core";
 import { requireLicenseNotBlocked } from "./licensing/license-gate";
 import {
@@ -37381,6 +37382,17 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     } catch (e) {
       console.error("[GET /api/platform/licenses] failed:", e);
       res.status(500).json({ message: "Failed to load licenses" });
+    }
+  });
+
+  // Background job health (last run, last error, failure streak). Read-only,
+  // platform admins only; jobs are platform-wide, not company data.
+  app.get("/api/platform/job-health", requireAuth, requirePlatformAdminRole(), async (_req, res) => {
+    try {
+      res.json({ jobs: await listJobHealth(), migrationApplied: await jobHealthReady(), generatedAt: new Date().toISOString() });
+    } catch (e) {
+      console.error("[GET /api/platform/job-health] failed:", e);
+      res.status(500).json({ message: "Failed to load job health" });
     }
   });
 
