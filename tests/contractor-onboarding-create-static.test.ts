@@ -19,7 +19,12 @@ const post = handler("post"), get = handler("get");
 check("POST route exists with requireAuth, requireRole(\"admin\") only, CSRF and demo-write block",
   /app\.post\("\/api\/contractor-onboarding", requireAuth, requireRole\("admin"\), requireCsrfToken, blockDemoWrites,/.test(post));
 check("GET route requires auth and admin/manager", /app\.get\("\/api\/contractor-onboarding", requireAuth, requireRole\("admin", "manager"\),/.test(get));
-check("company comes from the session user, never the request", /resolveTenantCompanyId\(actingUser\)/.test(post) && !/req\.(body|query|params)\??\.companyId/.test(post) && !/req\.(body|query|params)\??\.companyId/.test(get));
+// A requested company is only a choice: the shared onboarding scope (contractor-onboarding/scope.ts)
+// authorizes it server-side ("manage" to create, "view" to list) and refuses one outside the user's set.
+check("company: a requested company is authorized by the shared onboarding scope, never trusted",
+  /resolveOnboardingListCompany\(actingUser, req\.body\?\.companyId, "manage"\)/.test(post) && /if \(!scope\.ok\) return res\.status\(404\)/.test(post)
+  && /resolveOnboardingListCompany\(actingUser, req\.query\.companyId, "view"\)/.test(get) && /if \(!scope\.ok\) return res\.status\(404\)/.test(get)
+  && !/resolveTenantCompanyId/.test(post + get));
 check("handler passes only the normalized 3-field input to the service", /input: parsed\.value/.test(post) && !/\.\.\.req\.body/.test(post));
 check("errors never log the request body", !/console\.error\([^)]*req\.body/.test(post));
 check("service: advisory lock on (company, email) inside the transaction", /db\.transaction[\s\S]*pg_advisory_xact_lock\(hashtext\(/.test(svc));

@@ -255,3 +255,17 @@ export function expandRoleForLegacyGuards(role: string): string[] {
   }
   return [role];
 }
+
+/**
+ * Roles that may administer contractor onboarding (create, send W-9/agreement,
+ * approve). Mirrors the server: the "admin" aliases of expandRoleForGuard()
+ * (server/contractor-onboarding/roles.ts ONBOARDING_ADMIN_ROLES) plus the
+ * platform administrator roles. The server still authorizes every company.
+ */
+const CONTRACTOR_ONBOARDING_ADMIN_ROLES = new Set<string>([
+  ...TENANT_ADMIN_ROLES, "owner", "system_admin",
+  "platform_super_admin", "platform_admin", "platform_owner",
+]);
+export function canAdministerContractorOnboarding(role: string | null | undefined): boolean {
+  return !!role && CONTRACTOR_ONBOARDING_ADMIN_ROLES.has(role);
+}
