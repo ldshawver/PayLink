@@ -24917,7 +24917,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2819 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
