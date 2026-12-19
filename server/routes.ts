@@ -36,6 +36,7 @@ import { execSync } from "child_process";
 import { checkTenantGate } from "./tenant-enforcement";
 import { GRACE_SUBSCRIPTION_STATUSES, TRIAL_SUBSCRIPTION_STATUSES, isKnownSubscriptionStatus, normalizeSubscriptionStatus } from "./subscription-status";
 import { createRateLimiter, requireCsrfToken } from "./security-middleware";
+import { requireIntegrationKey, integrationContext, parsePage, loadIntegrationAccount, listIntegrationWorkers, listIntegrationCustomers, listIntegrationInvoices } from "./integration-api";
 import {
   clearSessionCookie,
   clientIp,
@@ -737,6 +738,13 @@ const trialSignupRateLimit = createRateLimiter("trial-signup", {
   windowMs: 60 * 60 * 1000,
   max: 10,
   message: "Too many signup attempts from this network. Please try again later.",
+});
+// Sister-product integration API (LUXit.app, MyOrder.fun): keyed per API key, not per IP.
+const integrationApiRateLimit = createRateLimiter("integration-api", {
+  windowMs: 60 * 1000,
+  max: 120,
+  keyFn: (req) => String(req.headers["x-api-key"] || req.headers["authorization"] || req.ip || "unknown").slice(-16),
+  message: "Too many API requests. Please slow down and try again in a minute.",
 });
 const demoProvisionRateLimit = createRateLimiter("demo-provision", {
   windowMs: 60 * 60 * 1000,
@@ -2844,7 +2852,10 @@ function hashSigningToken(token: string): string {
       || req.path === "/public/job-board/board"
       || req.path === "/public/job-board/posting"
       || req.path === "/public/job-board/access-requests"
-      || req.path === "/public/job-board/activate") {
+      || req.path === "/public/job-board/activate"
+      // Sister-product integration API: GET-only routes authenticated by a hashed
+      // product API key in requireIntegrationKey (server/integration-api.ts).
+      || (req.method === "GET" && req.path.startsWith("/v1/integration/"))) {
       return next();
     }
     requireAuth(req, res, next);
@@ -34678,6 +34689,46 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
 
       res.status(201).json({ message: "Event recorded", eventId: event.id });
     } catch (e) { res.status(500).json({ message: safeErrorMessage(e, "Failed to process webhook event") }); }
+  });
+
+  // ── Integration API v1 (LUXit.app, MyOrder.fun) ───────────────────────────────
+  // Read-only, product-key authenticated, scoped to the key's company_id.
+
+  app.get("/api/v1/integration/account", integrationApiRateLimit, requireIntegrationKey, async (req, res) => {
+    try {
+      const { companyId, productName } = integrationContext(req);
+      const account = await loadIntegrationAccount(companyId);
+      if (!account) return res.status(404).json({ code: "NOT_FOUND", message: "Account not found" });
+      res.json({ ...account, keyProduct: productName });
+    } catch (e) { res.status(500).json({ code: "SERVER_ERROR", message: safeErrorMessage(e, "Failed to load account") }); }
+  });
+
+  app.get("/api/v1/integration/workers", integrationApiRateLimit, requireIntegrationKey, async (req, res) => {
+    try {
+      const { companyId } = integrationContext(req);
+      const page = parsePage(req.query as Record<string, unknown>);
+      const data = await listIntegrationWorkers(companyId, page);
+      res.json({ data, limit: page.limit, offset: page.offset, hasMore: data.length === page.limit });
+    } catch (e) { res.status(500).json({ code: "SERVER_ERROR", message: safeErrorMessage(e, "Failed to list workers") }); }
+  });
+
+  app.get("/api/v1/integration/customers", integrationApiRateLimit, requireIntegrationKey, async (req, res) => {
+    try {
+      const { companyId } = integrationContext(req);
+      const page = parsePage(req.query as Record<string, unknown>);
+      const data = await listIntegrationCustomers(companyId, page);
+      res.json({ data, limit: page.limit, offset: page.offset, hasMore: data.length === page.limit });
+    } catch (e) { res.status(500).json({ code: "SERVER_ERROR", message: safeErrorMessage(e, "Failed to list customers") }); }
+  });
+
+  app.get("/api/v1/integration/invoices", integrationApiRateLimit, requireIntegrationKey, async (req, res) => {
+    try {
+      const { companyId } = integrationContext(req);
+      const page = parsePage(req.query as Record<string, unknown>);
+      const status = queryStr(req.query.status);
+      const data = await listIntegrationInvoices(companyId, page, status || undefined);
+      res.json({ data, limit: page.limit, offset: page.offset, hasMore: data.length === page.limit });
+    } catch (e) { res.status(500).json({ code: "SERVER_ERROR", message: safeErrorMessage(e, "Failed to list invoices") }); }
   });
 
   // ── Product API Keys ──────────────────────────────────────────
