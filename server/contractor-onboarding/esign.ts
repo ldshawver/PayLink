@@ -240,7 +240,7 @@ export async function startOnboardingSignature(args: {
              AND ((u.company_id = ${o.company_id} AND u.role IN (${roleList(COUNTERSIGN_HOME_ROLES)}))
                   OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = u.id AND a.company_id = ${o.company_id}
                                AND a.is_active AND a.role IN (${roleList(COUNTERSIGN_GRANT_ROLES)})))`)) : null;
-        if (!rep) return { done: fail(409, "countersigner_not_configured", "The administrator who created this onboarding needs an active account with an email address to sign the agreement first.") };
+        if (!rep) return { done: fail(409, "countersigner_not_configured", "The person who created this onboarding signs the agreement first for the company, so they must be an active administrator or manager of this company with an email address. A platform administrator needs an admin grant for the company to countersign.") };
         if (String(rep.email).toLowerCase() === String(o.email || "").toLowerCase()) {
           return { done: fail(409, "countersigner_is_contractor", "The company representative and the contractor cannot be the same person.") };
         }
