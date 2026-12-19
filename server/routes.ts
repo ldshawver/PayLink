@@ -61,6 +61,7 @@ import {
   LicenseForbiddenError,
   CompanyNotFoundError,
 } from "./licensing/license-service";
+import { decideCreateCompanyScope, referenceBelongsToCompany } from "./auth/create-company-scope";
 import { provisionTenantCore } from "./provisioning/tenant-core";
 import { requireLicenseNotBlocked } from "./licensing/license-gate";
 import {
@@ -30649,6 +30650,67 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // ══════════════════════════════════════════════════════════════════════
   // INVOICE TEMPLATES
   // ══════════════════════════════════════════════════════════════════════
+
+  // Company for a newly created invoice or invoice template: same rule as
+  // POST /api/customers (tenant users → their own company only; platform
+  // users → an explicit, validated, audited company). Sends the error
+  // response and returns null when the request cannot proceed.
+  async function resolveCreateCompanyId(req: Request, res: Response, noun: string, note: string): Promise<string | null> {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) {
+      res.status(401).json({ message: "Not authenticated" });
+      return null;
+    }
+    const decision = decideCreateCompanyScope({
+      isPlatformUser: isGlobalDiagnosticsRole(user.role),
+      userCompanyId: user.companyId,
+      bodyCompanyId: (req.body as any)?.companyId,
+      noun,
+    });
+    if (!decision.ok) {
+      res.status(decision.status).json({ error: decision.error, message: decision.message });
+      return null;
+    }
+    const company = await storage.getCompany(decision.companyId);
+    if (!company) {
+      res.status(400).json({ error: "INVALID_COMPANY_CONTEXT", message: "The selected company was not found." });
+      return null;
+    }
+    if (decision.platformActing) {
+      if (!(await canAccessCompany({ id: user.id, companyId: user.companyId, role: user.role }, decision.companyId))) {
+        res.status(403).json({ error: "COMPANY_ACCESS_DENIED", message: "You are not permitted to act for the selected company." });
+        return null;
+      }
+      await writeAuditLog({
+        actorUserId: user.id,
+        targetResource: `company:${decision.companyId}`,
+        changeType: "platform_acting_company",
+        note,
+        companyId: decision.companyId,
+      }).catch(() => {});
+    }
+    return decision.companyId;
+  }
+
+  // Customer and template references on an invoice must be in the invoice's
+  // company. Sends a 400 and returns false when one is not.
+  async function invoiceReferencesValid(res: Response, body: Record<string, any>, companyId: string): Promise<boolean> {
+    if (body.customerId != null && body.customerId !== "") {
+      const customer = await storage.getCustomer(String(body.customerId));
+      if (!referenceBelongsToCompany(body.customerId, customer, companyId)) {
+        res.status(400).json({ error: "INVALID_REFERENCE", message: "That customer is not in this company." });
+        return false;
+      }
+    }
+    if (body.templateId != null && body.templateId !== "") {
+      const template = await storage.getInvoiceTemplate(String(body.templateId));
+      if (!referenceBelongsToCompany(body.templateId, template, companyId)) {
+        res.status(400).json({ error: "INVALID_REFERENCE", message: "That invoice template is not in this company." });
+        return false;
+      }
+    }
+    return true;
+  }
   app.get("/api/invoice-templates", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const listScope = await resolveListScope(req, res, req.query.companyId, { allowPlatformAll: true });
@@ -30661,7 +30723,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   app.post("/api/invoice-templates", requireAuth, requireRole("admin", "manager"), blockDemoWrites, async (req, res) => {
     try {
-      const r = await storage.createInvoiceTemplate(req.body);
+      const companyId = await resolveCreateCompanyId(req, res, "an invoice template", "invoice_template.create");
+      if (!companyId) return;
+      const r = await storage.createInvoiceTemplate({ ...stripOwnershipFields(req.body, ["updatedAt"]), companyId } as any);
       res.status(201).json(r);
     } catch (e) { res.status(500).json({ message: safeErrorMessage(e, "Failed to create invoice template") }); }
   });
@@ -30712,8 +30776,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
   app.post("/api/invoices", requireAuth, requireRole("admin", "manager"), blockDemoWrites, requireLicenseNotBlocked, async (req, res) => {
     try {
-      const { lineItems, ...invoiceData } = req.body;
-      const invoice = await storage.createInvoice(invoiceData);
+      const companyId = await resolveCreateCompanyId(req, res, "an invoice", "invoice.create");
+      if (!companyId) return;
+      const { lineItems, ...rawInvoiceData } = (req.body ?? {}) as Record<string, any>;
+      const invoiceData = stripOwnershipFields(rawInvoiceData, ["updatedAt"]);
+      if (!(await invoiceReferencesValid(res, invoiceData, companyId))) return;
+      const invoice = await storage.createInvoice({ ...invoiceData, companyId } as any);
       if (lineItems && Array.isArray(lineItems)) {
         for (const item of lineItems) {
           await storage.createInvoiceLineItem({ ...item, invoiceId: invoice.id });
@@ -30735,7 +30803,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         return res.status(403).json({ message: "Forbidden: invoice belongs to a different company" });
       }
 
-      const { lineItems, ...invoiceData } = req.body;
+      const { lineItems, ...rawInvoiceData } = (req.body ?? {}) as Record<string, any>;
+      const invoiceData = stripOwnershipFields(rawInvoiceData, ["updatedAt"]);
+      if (!(await invoiceReferencesValid(res, invoiceData, existing.companyId))) return;
       const r = await storage.updateInvoice(req.params.id, invoiceData);
       if (!r) return res.status(404).json({ message: "Invoice not found" });
       if (lineItems && Array.isArray(lineItems)) {
