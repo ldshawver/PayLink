@@ -18211,16 +18211,27 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     return null;
   }
 
+  // A signer must belong to the contract's world, so another tenant's people never
+  // receive this contract's notifications. Allowed: the contract's own contractor
+  // (or the user linked to that worker) wherever their profile lives — a contractor
+  // awarded work by a sibling company signs, invoices and is paid by that company,
+  // which issues its own 1099-NEC (payer-totals.ts) — and anyone whose company is
+  // the contract's company or shares its tenant (companiesShareTenant, the rule the
+  // cross-company job board and the 1099-NEC payer check use). CP-1C6B-0012.
   async function validateContractSignerCompanyScope(contract: any, workerId?: string | null, userId?: string | null) {
+    const tenantId = await getTenantIdForCompany(contract.company_id);
+    const inScope = async (signerCompanyId: string | null | undefined) =>
+      !signerCompanyId || signerCompanyId === contract.company_id
+      || (!!tenantId && await companiesShareTenant((db as any).$client, signerCompanyId, contract.company_id, tenantId));
     if (userId) {
-      const signerUserRes = await db.execute(sql`SELECT company_id FROM users WHERE id = ${userId} LIMIT 1`);
-      const signerCompanyId = (signerUserRes.rows[0] as any)?.company_id;
-      if (signerCompanyId && signerCompanyId !== contract.company_id) return "Signer user does not belong to this company";
+      const signerUser = (await db.execute(sql`SELECT company_id, worker_id FROM users WHERE id = ${userId} LIMIT 1`)).rows[0] as any;
+      const isContractor = !!contract.contractor_id && signerUser?.worker_id === contract.contractor_id;
+      if (!isContractor && !(await inScope(signerUser?.company_id))) return "Signer user does not belong to this company";
     }
     if (workerId) {
-      const signerWorkerRes = await db.execute(sql`SELECT company_id FROM workers WHERE id = ${workerId} LIMIT 1`);
-      const signerCompanyId = (signerWorkerRes.rows[0] as any)?.company_id;
-      if (signerCompanyId && signerCompanyId !== contract.company_id) return "Signer worker does not belong to this company";
+      const isContractor = !!contract.contractor_id && workerId === contract.contractor_id;
+      const signerWorker = (await db.execute(sql`SELECT company_id FROM workers WHERE id = ${workerId} LIMIT 1`)).rows[0] as any;
+      if (!isContractor && !(await inScope(signerWorker?.company_id))) return "Signer worker does not belong to this company";
     }
     return null;
   }
@@ -19309,7 +19320,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         // email — all loaded scoped to this contract's company. Fixes the
         // "No email on file" false negative when the address lives on the
         // linked user/person record rather than workers.email/work_email.
-        const signerIdentity = await loadWorkerSignerIdentity(contract.contractor_id, contract.company_id);
+        // The contract's own contractor, under their profile's company (cross-company awards).
+        const signerIdentity = await loadWorkerSignerIdentity(contract.contractor_id, contractorProfile?.companyId ?? contract.company_id);
         const resolved = resolveContractorSignerIdentity(
           contract.contractor_id,
           workerId || null,
