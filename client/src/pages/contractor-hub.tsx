@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useTrial } from "@/hooks/use-trial";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1349,9 +1350,9 @@ function ProposalDetailPanel({
               </div>
             </div>
           </div>
-          {/* Row 2: action buttons — horizontally scrollable so nothing gets clipped */}
+          {/* Row 2: action buttons — wrap onto more lines on a phone so every action (Submit included) stays visible */}
           {(isLocked || canEdit || canSubmit || canMarkSent || canAdminAction || canMarkNegotiated || canConvertToContract || canRepairMissingContract || (proposal.status === "approved" && isAdmin) || canCreateRevision || canAcceptCounteroffer) && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-3 pt-1 scrollbar-none" style={{ scrollbarWidth: "none" }}>
+            <div className="flex flex-wrap items-center gap-2 pb-3 pt-1" data-testid="proposal-detail-actions">
               {isLocked && (
                 <span className="shrink-0 flex items-center gap-1 text-xs text-muted-foreground border rounded px-2 py-1" data-testid="label-locked-proposal">
                   <Lock className="h-3 w-3" /> {proposal.status === "superseded" ? "Superseded — view only" : "Locked — view only"}
@@ -2857,15 +2858,17 @@ function ProposalBuilder({
     <Sheet open={open} onOpenChange={() => onClose()}>
       <SheetContent side="right" className="!w-screen !max-w-none h-screen p-0 flex flex-col" data-testid="sheet-proposal-editor">
       <ProposalErrorBoundary>
-        <SheetHeader className="px-6 py-3 border-b shrink-0">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <SheetHeader className="px-3 sm:px-6 py-3 border-b shrink-0">
+          {/* On a phone the title and the actions can't share one row: the actions
+              wrap below the title so Submit for Review is never pushed off-screen. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <SheetTitle className="text-base truncate">
                 {isNew ? "New Proposal" : proposal?.proposalNumber || "Proposal"}
               </SheetTitle>
               {proposal && <><ProposalBadge status={proposal.status} />{proposal.status === "sent" && <EmailStatusBadge notes={proposal.lastSentEventNotes} />}</>}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
               {canEdit && (() => {
                 const isDraftOrNew = isNew || !proposal?.status || proposal.status === "draft";
                 // A new admin-created proposal cannot be saved without an
@@ -8307,12 +8310,26 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     refetchInterval: 30000,
   });
 
-  const { data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
+  const { isDemo } = useTrial();
+  const {
+    data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded, isError: onboardingCompaniesFailed,
+  } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
     queryKey: ["/api/contractor-onboarding/companies"],
     enabled: isAdmin && createOpen,
+    retry: false,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
   });
   const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
+  // One eligible company: choose it. Several: the administrator picks. The server
+  // re-checks the choice on create either way.
+  useEffect(() => {
+    if (!createOpen || !onboardingCompaniesLoaded) return;
+    if (onboardingCompanies.length === 1 && fullForm.companyId !== onboardingCompanies[0].id) {
+      setFullForm((f) => ({ ...f, companyId: onboardingCompanies[0].id }));
+    } else if (fullForm.companyId && !onboardingCompanies.some((c) => c.id === fullForm.companyId)) {
+      setFullForm((f) => ({ ...f, companyId: "" }));
+    }
+  }, [createOpen, onboardingCompaniesLoaded, onboardingCompanies, fullForm.companyId]);
 
   const fullMutation = useMutation({
     mutationFn: async (body: typeof emptyFull) => {
@@ -8528,7 +8545,17 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                       ))}
                     </SelectContent>
                   </Select>
-                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && (
+                  {onboardingCompaniesFailed && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-onboarding-companies-forbidden">
+                      Only a company administrator, owner or HR administrator can start a contractor onboarding. Ask one of them to add the contractor.
+                    </p>
+                  )}
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && isDemo && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-demo-onboarding-disabled">
+                      Demo companies can't start a contractor onboarding: it would email a real W-9, agreement and account invitation.
+                    </p>
+                  )}
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && !isDemo && (
                     <p className="text-xs text-amber-600 mt-1" data-testid="text-no-onboarding-companies">
                       Your account doesn't administer any company yet, so there is nothing to choose. Ask a company owner or a platform administrator to give you admin access to the company.
                     </p>
