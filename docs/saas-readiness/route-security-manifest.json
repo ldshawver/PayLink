@@ -1110,7 +1110,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -3534,11 +3534,11 @@
       "path": "/api/account-invites/validate",
       "source": "server/routes.ts:3749",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -4745,7 +4745,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -4798,7 +4798,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -10461,7 +10461,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -10849,11 +10849,11 @@
       "path": "/api/pay/:invoiceId",
       "source": "server/routes.ts:31211",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -10936,11 +10936,11 @@
       "path": "/api/payments/stripe-status/:paymentIntentId",
       "source": "server/routes.ts:31473",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -11849,7 +11849,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11874,7 +11874,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11899,7 +11899,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11924,7 +11924,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11949,7 +11949,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11974,7 +11974,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -11999,7 +11999,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12024,7 +12024,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12049,7 +12049,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12074,7 +12074,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12099,7 +12099,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12124,7 +12124,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12149,7 +12149,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12174,7 +12174,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12199,7 +12199,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12224,7 +12224,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12249,7 +12249,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12274,7 +12274,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -12427,11 +12427,11 @@
       "path": "/api/portal/onboarding/validate",
       "source": "server/routes.ts:34091",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12452,11 +12452,11 @@
       "path": "/api/portal/proposals/:id",
       "source": "server/routes.ts:43840",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12477,11 +12477,11 @@
       "path": "/api/portal/proposals/:id/attachments",
       "source": "server/routes.ts:43979",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12502,11 +12502,11 @@
       "path": "/api/portal/proposals/:id/attachments/:attId/download",
       "source": "server/routes.ts:44068",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12527,11 +12527,11 @@
       "path": "/api/portal/validate",
       "source": "server/routes.ts:34030",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12824,11 +12824,11 @@
       "path": "/api/public/sign/contracts/:token",
       "source": "server/routes.ts:18569",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12849,11 +12849,11 @@
       "path": "/api/public/sign/contracts/:token/document",
       "source": "server/routes.ts:18616",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12874,11 +12874,11 @@
       "path": "/api/public/sign/contracts/:token/status",
       "source": "server/routes.ts:18570",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -12899,11 +12899,11 @@
       "path": "/api/public/trial-offer",
       "source": "server/routes.ts:29337",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -13895,11 +13895,11 @@
       "path": "/api/signing/contracts/:token",
       "source": "server/routes.ts:18571",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -13920,11 +13920,11 @@
       "path": "/api/signing/contracts/:token/document",
       "source": "server/routes.ts:18617",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -13945,11 +13945,11 @@
       "path": "/api/signing/contracts/:token/status",
       "source": "server/routes.ts:18572",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -13974,7 +13974,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -13998,11 +13998,11 @@
       "path": "/api/stripe/publishable-key",
       "source": "server/routes.ts:31201",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -14240,11 +14240,11 @@
       "path": "/api/time-clock/punches",
       "source": "server/routes.ts:4775",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -14920,7 +14920,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -17023,7 +17023,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -18555,11 +18555,11 @@
       "path": "/api/portal/onboarding/steps/:stepId",
       "source": "server/routes.ts:34125",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -20039,11 +20039,11 @@
       "path": "/api/account-invites/accept",
       "source": "server/routes.ts:3766",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -20392,11 +20392,11 @@
       "path": "/api/analytics/event",
       "source": "server/routes.ts:29888",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -20938,11 +20938,11 @@
       "path": "/api/auth/resend-verification",
       "source": "server/routes.ts:29551",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -21013,11 +21013,11 @@
       "path": "/api/auth/token-restore",
       "source": "server/routes.ts:35327",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -21040,11 +21040,11 @@
       "path": "/api/auth/verify-email",
       "source": "server/routes.ts:29525",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -21814,7 +21814,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -23627,11 +23627,11 @@
       "path": "/api/contractor-onboarding/password-setup",
       "source": "server/routes.ts:4162",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -23876,7 +23876,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -24557,11 +24557,11 @@
       "path": "/api/contractor-signup",
       "source": "server/routes.ts:3805",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -24897,7 +24897,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -24918,11 +24918,11 @@
       "path": "/api/demo/provision",
       "source": "server/routes.ts:29920",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -25859,7 +25859,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -27565,11 +27565,11 @@
       "path": "/api/license/request",
       "source": "server/routes.ts:35382",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -28417,7 +28417,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -28442,7 +28442,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -28847,11 +28847,11 @@
       "path": "/api/pay/:invoiceId/confirm-payment",
       "source": "server/routes.ts:31421",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -28872,11 +28872,11 @@
       "path": "/api/pay/:invoiceId/create-payment-intent",
       "source": "server/routes.ts:31309",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -29679,7 +29679,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -29706,7 +29706,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -29938,11 +29938,11 @@
       "path": "/api/portal/onboarding/upload",
       "source": "server/routes.ts:34179",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -29963,11 +29963,11 @@
       "path": "/api/portal/proposals/:id/approve",
       "source": "server/routes.ts:43972",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -29988,11 +29988,11 @@
       "path": "/api/portal/proposals/:id/message",
       "source": "server/routes.ts:43995",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30013,11 +30013,11 @@
       "path": "/api/portal/submit-invoice",
       "source": "server/routes.ts:34052",
       "category": "public token-protected",
-      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; handler validates an opaque token/capability value from the request (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30201,11 +30201,11 @@
       "path": "/api/public/job-board/access-requests",
       "source": "server/routes.ts:15130",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30226,11 +30226,11 @@
       "path": "/api/public/job-board/activate",
       "source": "server/routes.ts:15141",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30251,11 +30251,11 @@
       "path": "/api/public/job-board/board",
       "source": "server/routes.ts:15116",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30276,11 +30276,11 @@
       "path": "/api/public/job-board/posting",
       "source": "server/routes.ts:15123",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -30301,11 +30301,11 @@
       "path": "/api/public/sign/contracts/:token/complete",
       "source": "server/routes.ts:18658",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31297,11 +31297,11 @@
       "path": "/api/signing/contracts/:token/complete",
       "source": "server/routes.ts:18659",
       "category": "public token-protected",
-      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required; path shape implies a bearer-token/opaque-link access model (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31602,11 +31602,11 @@
       "path": "/api/time-clock/auth",
       "source": "server/routes.ts:4734",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31627,11 +31627,11 @@
       "path": "/api/time-clock/break-end",
       "source": "server/routes.ts:5489",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31652,11 +31652,11 @@
       "path": "/api/time-clock/break-start",
       "source": "server/routes.ts:5467",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31677,11 +31677,11 @@
       "path": "/api/time-clock/clock-in-session",
       "source": "server/routes.ts:5067",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31702,11 +31702,11 @@
       "path": "/api/time-clock/clock-out-session",
       "source": "server/routes.ts:5319",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31727,11 +31727,11 @@
       "path": "/api/time-clock/punch",
       "source": "server/routes.ts:4797",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31752,11 +31752,11 @@
       "path": "/api/time-clock/session-info",
       "source": "server/routes.ts:5265",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31777,11 +31777,11 @@
       "path": "/api/time-clock/sign-in",
       "source": "server/routes.ts:5011",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -31924,7 +31924,7 @@
       "auth": {
         "authenticated": true,
         "resolutionSource": "global-backstop",
-        "detail": "global auth-gate @ server/routes.ts:2820 applies (not in its allowlist)",
+        "detail": "global auth-gate @ server/routes.ts:2827 applies (not in its allowlist)",
         "roleArgs": []
       },
       "companyContext": {
@@ -32223,11 +32223,11 @@
       "path": "/api/trial/signup",
       "source": "server/routes.ts:29374",
       "category": "public anonymous",
-      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2820)",
+      "justification": "no session auth required (matches global auth-gate allowlist entry @ server/routes.ts:2827)",
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -32582,7 +32582,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -32607,7 +32607,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -32632,7 +32632,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -32657,7 +32657,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
@@ -32682,7 +32682,7 @@
       "auth": {
         "authenticated": false,
         "resolutionSource": "global-backstop",
-        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2820",
+        "detail": "matches global auth-gate allowlist entry @ server/routes.ts:2827",
         "roleArgs": []
       },
       "companyContext": {
