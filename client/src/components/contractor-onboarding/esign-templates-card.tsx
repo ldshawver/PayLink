@@ -22,8 +22,16 @@ type Settings = { server: { tablesReady: boolean; sendingEnabled: boolean; docum
  * Per-company Documenso template mapping for the agreement and the W-9.
  * Enabling a template records this administrator's approval of it.
  */
-export function EsignTemplatesCard() {
-  const { data, isLoading } = useQuery<Settings>({ queryKey: ["/api/contractor-onboarding/esign-templates"] });
+export function EsignTemplatesCard({ companyId = null }: { companyId?: string | null } = {}) {
+  const qs = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
+  const { data, isLoading } = useQuery<Settings>({
+    queryKey: ["/api/contractor-onboarding/esign-templates", companyId],
+    queryFn: async () => {
+      const res = await fetch(`/api/contractor-onboarding/esign-templates${qs}`, { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
+    },
+  });
   if (isLoading || !data) return null;
   const s = data.server;
   const blockers = [
@@ -44,13 +52,13 @@ export function EsignTemplatesCard() {
             <ul className="mt-1 list-disc pl-6">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
           </div>
         )}
-        {data.templates.map((m) => <TemplateRow key={m.kind} mapping={m} disabled={!s.tablesReady} />)}
+        {data.templates.map((m) => <TemplateRow key={m.kind} mapping={m} disabled={!s.tablesReady} qs={qs} />)}
       </CardContent>
     </Card>
   );
 }
 
-function TemplateRow({ mapping, disabled }: { mapping: Mapping; disabled: boolean }) {
+function TemplateRow({ mapping, disabled, qs }: { mapping: Mapping; disabled: boolean; qs: string }) {
   const { toast } = useToast();
   const [templateId, setTemplateId] = useState(mapping.templateId ?? "");
   const [recipientId, setRecipientId] = useState(mapping.templateRecipientId ?? "");
@@ -63,7 +71,7 @@ function TemplateRow({ mapping, disabled }: { mapping: Mapping; disabled: boolea
   }, [mapping]);
   const save = useMutation({
     mutationFn: async () => {
-      const res = await fetch(`/api/contractor-onboarding/esign-templates/${mapping.kind}`, {
+      const res = await fetch(`/api/contractor-onboarding/esign-templates/${mapping.kind}${qs}`, {
         method: "PUT", credentials: "include",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
         body: JSON.stringify({

@@ -305,7 +305,7 @@ async function main() {
 
     console.log("\n— conflict resolution —");
     r = await adminB.req("GET", `/api/contractor-onboarding/${c1.onboardingId}/captures`);
-    check("other company sees no captured values", r.status === 200 && Array.isArray(r.body) && r.body.length === 0, r.body);
+    check("other company: the onboarding answers as missing (404), no captured values", r.status === 404 && !JSON.stringify(r.body).includes("0199"), r.body);
     r = await adminA.req("GET", `/api/contractor-onboarding/${c1.onboardingId}/captures`);
     const phoneCap = (r.body || []).find((c: any) => c.key === "phone");
     check("admin sees document value next to the record", phoneCap?.value === "(555) 555-0199" && phoneCap?.current === "(555) 555-0100", phoneCap);
