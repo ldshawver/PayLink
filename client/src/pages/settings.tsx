@@ -1,3 +1,4 @@
+import { EmployeeSigninSettings } from "@/components/employee-signin-settings";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { CompanyAiSwitch } from "@/components/ai-status-banner";
@@ -836,6 +837,7 @@ export default function SettingsPage() {
 
       <SaasPlatformSection />
       <CompanyAiSwitch />
+      <EmployeeSigninSettings />
 
       <div>
         <div className="flex items-center gap-2 mb-4">

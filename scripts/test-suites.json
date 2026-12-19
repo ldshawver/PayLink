@@ -5,7 +5,7 @@
       "description": "Deterministic unit/static tests. No database, no network, no external service, no live server. Safe to run on every PR with zero configuration. This is the GitHub Actions required check.",
       "blocksMerge": true,
       "prerequisites": [],
-      "fileCount": 158,
+      "fileCount": 159,
       "files": [
         "server/__tests__/api-json-guard.test.ts",
         "server/__tests__/auth-guard.test.ts",
@@ -164,7 +164,8 @@
         "tests/contractor-welcome-email-static.test.ts",
         "tests/company-branding.test.ts",
         "tests/company-logo-forms.test.ts",
-        "tests/proposal-actions-mobile-static.test.ts"
+        "tests/proposal-actions-mobile-static.test.ts",
+        "tests/company-signin-static.test.ts"
       ]
     },
     "db": {
@@ -173,7 +174,7 @@
       "prerequisites": [
         "TEST_DATABASE_URL (disposable database only)"
       ],
-      "fileCount": 66,
+      "fileCount": 67,
       "files": [
         "tests/contractor-invoice-exactly-once-db.test.ts",
         "tests/vendor-expense-cut-check-db.test.ts",
@@ -240,7 +241,8 @@
         "tests/company-branding-db.test.ts",
         "tests/check-icon-and-date-render-db.test.ts",
         "tests/w9-company-authorization-db.test.ts",
-        "tests/cross-company-contract-signer-db.test.ts"
+        "tests/cross-company-contract-signer-db.test.ts",
+        "tests/company-signin-db.test.ts"
       ]
     },
     "e2e": {

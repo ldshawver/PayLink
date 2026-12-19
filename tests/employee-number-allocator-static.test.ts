@@ -60,7 +60,10 @@ t("POST /api/workers allocates inside the insert transaction and no longer scans
 });
 
 t("contractor access approval allocates with the same helper", () => {
-  assert.match(access, /allocateEmployeeNumber\(tx as any, companyId\)/);
+  assert.match(access, /createWorkerAllocatingNumber\(\{/);
+  const signin = fs.readFileSync("server/employee-signin.ts", "utf8");
+  assert.match(signin, /import \{ allocateEmployeeNumber \} from "\.\/employee-numbers"/);
+  assert.match(signin, /db\.transaction\(async \(tx\) => \{[\s\S]*allocateEmployeeNumber\(tx, values\.companyId, now\)[\s\S]*tx\.insert\(workers\)/);
   assert.doesNotMatch(access, /1001/);
 });
 

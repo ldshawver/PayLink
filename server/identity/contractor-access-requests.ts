@@ -12,7 +12,8 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { allocateEmployeeNumber, EmployeeNumberExhaustedError, isEmployeeNumberConflict, EMPLOYEE_NUMBER_CONFLICT_MESSAGE } from "../employee-numbers";
+import { EmployeeNumberExhaustedError, isEmployeeNumberConflict, EMPLOYEE_NUMBER_CONFLICT_MESSAGE } from "../employee-numbers";
+import { createWorkerAllocatingNumber } from "../employee-signin";
 import {
   createOrRefreshInvite,
   findLinkableUserByEmail,
@@ -286,16 +287,14 @@ export async function approveAccessRequest(
       LIMIT 1
     `));
     if (!worker?.id) {
-      // Same per-company YYNN allocator as POST /api/workers. The counter
-      // update commits in its own transaction; the insert below stays in
-      // this approve flow.
-      const employeeNumber = await db.transaction(async (tx) => allocateEmployeeNumber(tx as any, companyId));
-      worker = firstRow<{ id: string }>(await db.execute(sql`
-        INSERT INTO workers (company_id, first_name, last_name, email, phone, worker_type, contractor_type, worker_group, employee_number, pay_rate, status, is_active)
-        VALUES (${companyId}, ${row.first_name}, ${row.last_name}, ${email}, ${row.phone ?? null},
-                'contractor', 'invoice', 'invoiced_contractor', ${employeeNumber}, '0', 'active', TRUE)
-        RETURNING id
-      `));
+      // Employee number: uses the existing organization-scoped YYNN allocator in the same
+      // real transaction as the worker insert (server/employee-signin.ts).
+      const created = await createWorkerAllocatingNumber({
+        companyId, firstName: row.first_name, lastName: row.last_name, email, phone: row.phone ?? null,
+        workerType: "contractor", contractorType: "invoice", workerGroup: "invoiced_contractor",
+        payRate: "0", status: "active", isActive: true,
+      });
+      worker = { id: created.id };
     }
     const workerId = worker!.id;
 

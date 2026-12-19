@@ -86,6 +86,7 @@ const postWorkers = routes.slice(routes.indexOf('app.post("/api/workers"'), rout
 ok("employee number is allocated for the target company inside the insert transaction",
   /allocateEmployeeNumber\(tx as any, values\.companyId\)/.test(postWorkers)
   && /tx\.insert\(workers\)/.test(postWorkers));
+ok("worker creation normalizes PIN fields before the insert", /preparePinFields\(req\.body\)/.test(postWorkers));
 ok("no unbounded storage.getWorkers() in the create path",
   !/storage\.getWorkers\(\)\s*;/.test(postWorkers) && !/await storage\.getWorkers\(\)\s*\n/.test(postWorkers));
 ok("does not scan the company roster or fall back to 1001",
