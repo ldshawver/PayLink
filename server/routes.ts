@@ -35764,6 +35764,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
 
   app.post("/api/admin/smtp-config/test",
     requireRole(...CHANNEL_CONFIG_ROLES),
+    blockDemoWrites,
     async (req, res) => {
       try {
         const user = await storage.getUser(req.session!.userId!);
@@ -35954,6 +35955,7 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
 
   app.post("/api/admin/sms-config/test",
     requireRole(...CHANNEL_CONFIG_ROLES),
+    blockDemoWrites,
     async (req, res) => {
       let actorCompanyId: string | null = null;
       try {
