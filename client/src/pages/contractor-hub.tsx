@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useTrial } from "@/hooks/use-trial";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8307,12 +8308,26 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     refetchInterval: 30000,
   });
 
-  const { data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
+  const { isDemo } = useTrial();
+  const {
+    data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded, isError: onboardingCompaniesFailed,
+  } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
     queryKey: ["/api/contractor-onboarding/companies"],
     enabled: isAdmin && createOpen,
+    retry: false,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
   });
   const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
+  // One eligible company: choose it. Several: the administrator picks. The server
+  // re-checks the choice on create either way.
+  useEffect(() => {
+    if (!createOpen || !onboardingCompaniesLoaded) return;
+    if (onboardingCompanies.length === 1 && fullForm.companyId !== onboardingCompanies[0].id) {
+      setFullForm((f) => ({ ...f, companyId: onboardingCompanies[0].id }));
+    } else if (fullForm.companyId && !onboardingCompanies.some((c) => c.id === fullForm.companyId)) {
+      setFullForm((f) => ({ ...f, companyId: "" }));
+    }
+  }, [createOpen, onboardingCompaniesLoaded, onboardingCompanies, fullForm.companyId]);
 
   const fullMutation = useMutation({
     mutationFn: async (body: typeof emptyFull) => {
@@ -8528,7 +8543,17 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                       ))}
                     </SelectContent>
                   </Select>
-                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && (
+                  {onboardingCompaniesFailed && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-onboarding-companies-forbidden">
+                      Only a company administrator, owner or HR administrator can start a contractor onboarding. Ask one of them to add the contractor.
+                    </p>
+                  )}
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && isDemo && (
+                    <p className="text-xs text-amber-600 mt-1" data-testid="text-demo-onboarding-disabled">
+                      Demo companies can't start a contractor onboarding: it would email a real W-9, agreement and account invitation.
+                    </p>
+                  )}
+                  {onboardingCompaniesLoaded && onboardingCompanies.length === 0 && !isDemo && (
                     <p className="text-xs text-amber-600 mt-1" data-testid="text-no-onboarding-companies">
                       Your account doesn't administer any company yet, so there is nothing to choose. Ask a company owner or a platform administrator to give you admin access to the company.
                     </p>

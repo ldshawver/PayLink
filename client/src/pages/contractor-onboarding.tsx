@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { getCsrfToken, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { canAdministerContractorOnboarding } from "@/lib/roles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
@@ -40,18 +42,44 @@ const STATUS_LABEL: Record<string, string> = {
 export default function ContractorOnboardingPage() {
   const { toast } = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
+  // Owners, tenant admins, delegated HR admins and platform administrators too —
+  // not only the literal "admin" role. The server authorizes every company.
+  const isAdmin = canAdministerContractorOnboarding(user?.role);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "" });
   const [error, setError] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery<Row[]>({ queryKey: ["/api/contractor-onboarding"] });
+  // Company this page works in. One eligible company: chosen automatically.
+  // Several (company grants, platform administrators): a selector. Managers use
+  // their own company (the server's default).
+  const { data: companies = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ["/api/contractor-onboarding/companies"], enabled: isAdmin, retry: false,
+    select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
+  });
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  useEffect(() => {
+    if (companyId && companies.some((c) => c.id === companyId)) return;
+    const home = companies.find((c) => c.id === user?.companyId);
+    const next = companies.length === 1 ? companies[0].id : home ? home.id : null;
+    if (next !== companyId) setCompanyId(next);
+  }, [companies, companyId, user?.companyId]);
+  const needsCompany = isAdmin && companies.length > 1 && !companyId;
+  const scoped = (path: string) => (companyId ? `${path}?companyId=${encodeURIComponent(companyId)}` : path);
+  const getScoped = async (path: string) => {
+    const res = await fetch(scoped(path), { credentials: "include", cache: "no-store" });
+    if (!res.ok) throw new Error(`${res.status}`);
+    return res.json();
+  };
+
+  const { data, isLoading } = useQuery<Row[]>({
+    queryKey: ["/api/contractor-onboarding", companyId], queryFn: () => getScoped("/api/contractor-onboarding"), enabled: !needsCompany,
+  });
 
   const create = useMutation({
     mutationFn: async () => {
       const res = await fetch("/api/contractor-onboarding", {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, ...(companyId ? { companyId } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.message || "Could not add the contractor.");
@@ -89,7 +117,8 @@ export default function ContractorOnboardingPage() {
   });
 
   const { data: esignState } = useQuery<Record<string, Partial<Record<"contractor_agreement" | "w9", string>>>>({
-    queryKey: ["/api/contractor-onboarding/esign-state"],
+    queryKey: ["/api/contractor-onboarding/esign-state", companyId], queryFn: () => getScoped("/api/contractor-onboarding/esign-state"),
+    enabled: !needsCompany,
   });
   const esign = useMutation({
     mutationFn: async ({ onboardingId, kind }: { onboardingId: string; kind: "contractor_agreement" | "w9" }) => {
@@ -151,11 +180,26 @@ export default function ContractorOnboardingPage() {
         </p>
       </div>
 
-      {isAdmin && (
+      {isAdmin && companies.length > 1 && (
+        <div className="flex items-center gap-3" data-testid="company-picker">
+          <Label className="text-sm">Company</Label>
+          <Select value={companyId ?? undefined} onValueChange={(v) => setCompanyId(v)}>
+            <SelectTrigger className="w-72" data-testid="select-onboarding-company"><SelectValue placeholder="Choose a company…" /></SelectTrigger>
+            <SelectContent>
+              {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {needsCompany && (
+        <p className="text-sm text-muted-foreground" data-testid="text-choose-company">Choose a company to see and manage its contractor onboarding.</p>
+      )}
+
+      {isAdmin && !needsCompany && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Add a contractor</CardTitle>
-            <CardDescription>They are added to your company and get the next employee number automatically.</CardDescription>
+            <CardDescription>They are added to {companies.find((c) => c.id === companyId)?.name ?? "your company"} and get the next employee number automatically.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={submit} className="grid gap-4 sm:grid-cols-3" noValidate>
@@ -262,9 +306,9 @@ export default function ContractorOnboardingPage() {
         </CardContent>
       </Card>
 
-      <ReviewQueueCard canApprove={isAdmin} />
+      {!needsCompany && <ReviewQueueCard canApprove={isAdmin} companyId={companyId} />}
 
-      {isAdmin && <EsignTemplatesCard />}
+      {isAdmin && !needsCompany && <EsignTemplatesCard companyId={companyId} />}
     </div>
   );
 }
