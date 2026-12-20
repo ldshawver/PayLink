@@ -185,6 +185,7 @@ async function main() {
       adminA = await login("adminA"); admin2A = await login("admin2A"); adminB = await login("adminB"); platform = await login("platform");
     };
     await boot();
+    for (const k of ["adminA", "admin2A"]) await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co.A, UID[k]]);
     const state = async (dev: Device, onb: string, kind: string, company = co.A) =>
       (await dev.req("GET", `/api/contractor-onboarding/esign-state?companyId=${company}`)).body?.[onb]?.[kind];
 
@@ -309,8 +310,9 @@ async function main() {
     check("…agreement status: failed (provider_rejected), Send again offered", agr?.state === "failed" && agr.code === "provider_rejected" && agr.canSend === true, agr);
     standIn.rejectTemplate.delete(101);
     await pool.query(`UPDATE users SET is_active = false WHERE id = $1`, [UID.admin2A]);
+    await pool.query(`UPDATE company_signing_authority SET revoked_at = now() WHERE user_id = $1`, [UID.adminA]);
     r = await adminA.req("POST", `/api/contractor-onboarding/${onb2}/esign/contractor_agreement`);
-    check("retry while its company signer is inactive → 409 countersigner_not_configured", r.status === 409 && r.body.code === "countersigner_not_configured", r.body);
+    check("retry while its only authorized signer is inactive → 409 countersigner_not_configured", r.status === 409 && r.body.code === "countersigner_not_configured", r.body);
     agr = await state(adminA, onb2, "contractor_agreement");
     check("…that outcome is stored and shown (not just a toast)", agr?.state === "failed" && agr.code === "countersigner_not_configured", agr);
     await pool.query(`UPDATE users SET is_active = true WHERE id = $1`, [UID.admin2A]);

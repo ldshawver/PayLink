@@ -66,7 +66,7 @@ export function EsignTemplatesCard({ companyId = null }: { companyId?: string | 
         {serverReady && readiness && (
           readiness.ready ? (
             <p className="text-sm text-emerald-700 dark:text-emerald-400" data-testid="text-esign-ready">
-              Both documents are ready to send: templates checked in Documenso, and you can sign the agreement for this company.
+              Both documents are ready to send: templates checked in Documenso, and an authorized signer can sign the agreement for this company.
             </p>
           ) : (
             <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="text-esign-not-ready">

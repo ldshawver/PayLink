@@ -172,6 +172,8 @@ async function main() {
     await mkUser("tadminD", "tenant_admin", co.D, `tadmind-${sfx}@example.test`);
     await pool.query(`INSERT INTO company_user_access (user_id, company_id, role, is_active) VALUES ($1,$2,'admin',true), ($1,$3,'employee',true)`, [UID.adminA, co.C, co.D]);
     server = await startTestServer(url);
+    // An administrator signs for the company only with signing authority.
+    await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co.A, UID.adminA]);
     const adminA = await login("adminA"), adminB = await login("adminB"), repA = await login("repA");
 
     console.log("\n— settings: company signer —");

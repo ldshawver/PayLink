@@ -213,20 +213,26 @@ async function main() {
     r = await S.adminT2.req("GET", "/api/contractor-onboarding/companies");
     check("other tenant's admin: only their own company", r.status === 200 && same(ids(r), [co.T2]), r.body);
 
+    // Everyone else in this suite who sends an agreement holds signing authority where they do so.
+    for (const [who, c] of [["ownerA", "A"], ["adminA", "C"]] as const) await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co[c], UID[who]]);
+
     console.log("\n— platform administrator creates a W-9 request in company B —");
     const pc = person("Plat");
     const usesBefore = templateUses().length;
     r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
-    // Readiness first: a platform account with no grant for B cannot sign the agreement for B,
+    // Readiness first: a platform account without signing authority for B cannot sign the agreement for B,
     // so nothing is created (no contractor whose agreement can never go out).
-    check("platform account without a grant for B → 409 documents_not_ready (countersigner), clear message",
+    check("platform account without signing authority for B → 409 documents_not_ready (countersigner), clear message",
       r.status === 409 && r.body.code === "documents_not_ready" && r.body.documents?.contractor_agreement?.code === "countersigner_not_configured"
-      && /platform administrator needs an admin grant/.test(r.body.documents.contractor_agreement.message) && r.body.documents?.w9?.ready === true, r.body);
+      && /company owner must give signing authority/.test(r.body.documents.contractor_agreement.message) && r.body.documents?.w9?.ready === true, r.body);
     check("…no contractor created and nothing sent", (await pool.query(`SELECT count(*)::int n FROM workers WHERE lower(email)=$1`, [pc.email])).rows[0].n === 0
       && templateUses().length === usesBefore);
     await grant("platform", "B", "admin");
     r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
-    check("201: with an admin grant for B, contractor created in B", r.status === 201 && r.body.companyId === co.B, r.body);
+    check("an admin grant for B is still not signing authority → 409", r.status === 409 && r.body.documents?.contractor_agreement?.code === "countersigner_not_configured", r.body);
+    await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co.B, UID.platform]);
+    r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
+    check("201: with signing authority for B, contractor created in B", r.status === 201 && r.body.companyId === co.B, r.body);
     const onbP = r.body?.onboardingId as string;
     check("W-9 sent", r.body?.documents?.w9?.outcome === "sent", r.body?.documents);
     check("agreement sent, the platform administrator signs first for B", r.body?.documents?.contractor_agreement?.outcome === "sent"

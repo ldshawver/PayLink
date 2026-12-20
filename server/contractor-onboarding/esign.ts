@@ -32,7 +32,7 @@
  * or signing tokens. Never logged or audited: names, emails, URLs, field values.
  */
 import { sql } from "drizzle-orm";
-import { COUNTERSIGN_GRANT_ROLES, COUNTERSIGN_HOME_ROLES, roleList } from "./roles";
+import { NO_SIGNER_MESSAGE, chooseSigner, type Signer } from "./signing-authority";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
 import {
@@ -246,23 +246,6 @@ async function checkMappingInDocumenso(companyId: string, kind: EsignKind, input
 class MappingError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 
 // ── Countersigner + readiness ────────────────────────────────────────────────
-/**
- * The company representative who signs the agreement first: an active user of
- * the company (home admin/manager role, or an admin/manager grant for it) with
- * an email address. Same rule for the readiness check and the send.
- */
-export async function findCountersigner(q: { execute: (x: any) => Promise<any> }, userId: string | null, companyId: string): Promise<{ userId: string; name: string; email: string } | null> {
-  if (!userId) return null;
-  const rep = firstRow<any>(await q.execute(sql`
-    SELECT u.id, u.email, u.first_name, u.last_name, u.username FROM users u
-     WHERE u.id = ${userId} AND COALESCE(u.is_active, true) AND u.email IS NOT NULL
-       AND ((u.company_id = ${companyId} AND u.role IN (${roleList(COUNTERSIGN_HOME_ROLES)}))
-            OR EXISTS (SELECT 1 FROM company_user_access a WHERE a.user_id = u.id AND a.company_id = ${companyId}
-                         AND a.is_active AND a.role IN (${roleList(COUNTERSIGN_GRANT_ROLES)})))`));
-  if (!rep) return null;
-  return { userId: rep.id, email: rep.email, name: [rep.first_name, rep.last_name].filter(Boolean).join(" ") || rep.username || rep.email };
-}
-
 export type DocReadiness = { ready: boolean; code: string | null; message: string | null };
 export type DeliveryReadiness = { ready: boolean; documents: Record<EsignKind, DocReadiness> };
 const READY: DocReadiness = { ready: true, code: null, message: null };
@@ -291,8 +274,8 @@ export function templateSetupProblem(kind: EsignKind, setup: DocumensoTemplateSe
 /**
  * Can both onboarding documents be sent for this company right now?
  * Checked before a full onboarding creates anything, and shown to
- * administrators. `representativeUserId` is who would countersign the
- * agreement (the person creating the onboarding). With `live`, each template is
+ * administrators. `representativeUserId` is who creates the onboarding: they
+ * countersign if they have signing authority (signing-authority.ts). With `live`, each template is
  * also checked in Documenso (exists, recipient slots, sequential order).
  */
 export async function checkDeliveryReadiness(args: {
@@ -316,8 +299,8 @@ export async function checkDeliveryReadiness(args: {
     if (!m.template_recipient_id) { documents[kind] = notReady("recipient_not_configured", `Set the contractor's recipient ID for the ${label.toLowerCase()} template.`); continue; }
     if (kind === "contractor_agreement") {
       if (!has0048 || !m.countersigner_recipient_id) { documents[kind] = notReady("countersigner_slot_missing", "Set the company signer's recipient ID for the agreement template, so the company representative signs first."); continue; }
-      if (!(await findCountersigner(db, args.representativeUserId, args.companyId))) {
-        documents[kind] = notReady("countersigner_not_configured", "The person who creates this onboarding signs the agreement first for the company, so they must be an active administrator or manager of this company with an email address. A platform administrator needs an admin grant for the company to countersign.");
+      if (!(await chooseSigner(db, args.companyId, [args.representativeUserId]))) {
+        documents[kind] = notReady("countersigner_not_configured", NO_SIGNER_MESSAGE);
         continue;
       }
     }
@@ -424,15 +407,15 @@ async function sendOnboardingSignature(args: {
        WHERE company_id = ${o.company_id} AND document_kind = ${args.kind} AND enabled AND approved_at IS NOT NULL`));
     if (!tpl) return { done: fail(409, "template_not_configured", `No approved Documenso template is set for the ${k.label.toLowerCase()}. An administrator must add and enable it in onboarding settings.`) };
     // Agreement countersigning (0048): the company representative signs first.
-    let countersigner: { userId: string; name: string; email: string } | null = null;
+    let countersigner: Signer | null = null;
     if (args.kind === "contractor_agreement" && (await captureTablesReady())) {
       const cs = firstRow<any>(await tx.execute(sql`
         SELECT countersigner_recipient_id FROM contractor_onboarding_esign_templates WHERE id = ${tpl.id}`));
       if (cs?.countersigner_recipient_id) {
-        // The company representative is whoever created the onboarding (owner decision); an admin re-send falls back to that admin.
-        const repId: string | null = o.created_by_user_id || (args.actor.type === "admin" ? args.actor.userId : null);
-        const rep = await findCountersigner(tx, repId, o.company_id);
-        if (!rep) return { done: fail(409, "countersigner_not_configured", "The person who created this onboarding signs the agreement first for the company, so they must be an active administrator or manager of this company with an email address. A platform administrator needs an admin grant for the company to countersign.") };
+        // The onboarding's creator signs (owner decision) if a company owner gave them signing authority;
+        // else the administrator sending it, else the company's only authorized signer.
+        const rep = await chooseSigner(tx, o.company_id, [o.created_by_user_id, args.actor.type === "admin" ? args.actor.userId : null]);
+        if (!rep) return { done: fail(409, "countersigner_not_configured", NO_SIGNER_MESSAGE) };
         if (String(rep.email).toLowerCase() === String(o.email || "").toLowerCase()) {
           return { done: fail(409, "countersigner_is_contractor", "The company representative and the contractor cannot be the same person.") };
         }
@@ -461,7 +444,7 @@ async function sendOnboardingSignature(args: {
     await tx.execute(sql`
       INSERT INTO worker_onboarding_documents (company_id, worker_id, onboarding_id, step_id, document_type, document_status, template_id, metadata_json)
       VALUES (${o.company_id}, ${o.worker_id}, ${o.id}, ${step.id}, ${args.kind}, 'pending', ${tpl.id},
-              ${JSON.stringify({ signatureRequestId: req.id, templateId: tpl.template_id, ...(countersigner ? { countersignerUserId: countersigner.userId } : {}), progress: { roles, signed: [] } })})`);
+              ${JSON.stringify({ signatureRequestId: req.id, templateId: tpl.template_id, ...(countersigner ? { countersignerUserId: countersigner.userId, signingAuthorityId: countersigner.authorityId } : {}), progress: { roles, signed: [] } })})`);
     return { o, stepId: step.id as string, tpl, requestId: req.id, countersigner };
   });
   if ("done" in claim) return claim.done as StartOutcome;
