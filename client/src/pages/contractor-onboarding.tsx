@@ -22,6 +22,16 @@ type Row = {
   employeeNumber: string | null; status: string; createdAt: string; steps: Step[];
 };
 
+/** Server-derived delivery status of one onboarding document (esign.ts deriveDeliveryStatus). */
+type DeliveryStatus = { state: string; code: string | null; message: string | null; sentAt: string | null; updatedAt: string | null; canSend: boolean; canCheck: boolean };
+const DELIVERY_LABEL: Record<string, string> = {
+  not_sent: "Not sent", pending_creation: "Being created", distributed: "Sent",
+  awaiting_company_signature: "Awaiting company signature", awaiting_contractor_signature: "Awaiting contractor signature",
+  verifying: "Signed, verifying", completed: "Completed", failed: "Failed",
+};
+const DELIVERY_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  completed: "default", failed: "destructive", not_sent: "outline",
+};
 const STATUS_LABEL: Record<string, string> = {
   invite_pending: "Invitation not sent",
   invite_sending: "Sending invitation…",
@@ -116,9 +126,10 @@ export default function ContractorOnboardingPage() {
     },
   });
 
-  const { data: esignState } = useQuery<Record<string, Partial<Record<"contractor_agreement" | "w9", string>>>>({
+  const { data: esignState } = useQuery<Record<string, Partial<Record<"contractor_agreement" | "w9", DeliveryStatus>>>>({
     queryKey: ["/api/contractor-onboarding/esign-state", companyId], queryFn: () => getScoped("/api/contractor-onboarding/esign-state"),
     enabled: !needsCompany,
+    refetchInterval: 60000,
   });
   const esign = useMutation({
     mutationFn: async ({ onboardingId, kind }: { onboardingId: string; kind: "contractor_agreement" | "w9" }) => {
@@ -132,9 +143,17 @@ export default function ContractorOnboardingPage() {
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
-      toast({ title: r.outcome === "sent" ? "Sent for signature" : "Already sent", description: r.outcome === "sent" ? "Documenso emailed the contractor a signing link." : "No second document was created." });
+      toast({
+        title: r.outcome === "sent" ? "Sent for signature" : r.outcome === "in_progress" ? "Being created" : "Already sent",
+        description: r.outcome === "sent" ? "Documenso emailed the first signer a signing link."
+          : r.outcome === "in_progress" ? "Documenso is still creating this document. Its status updates on this page." : "No second document was created.",
+      });
     },
-    onError: (e: Error) => toast({ title: "Document not sent", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => {
+      // The outcome is also stored and shown in the row, not just here.
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
+      toast({ title: "Document not sent", description: e.message, variant: "destructive" });
+    },
   });
 
   const REFRESH_TEXT: Record<string, string> = {
@@ -268,32 +287,38 @@ export default function ContractorOnboardingPage() {
                             {r.steps.some((s) => s.key === "government_id" && (s.status === "submitted" || s.status === "completed")) && (
                               <div className="mb-1.5"><PrivateDocsButton onboardingId={r.onboardingId} /></div>
                             )}
-                            {r.steps.some((s) => s.key === "account_setup" && s.status === "completed") && (
-                              <div className="flex flex-col gap-1.5">
-                                {([["contractor_agreement", "Agreement"], ["w9", "W-9"]] as const).map(([kind, label]) => {
-                                  const st = esignState?.[r.onboardingId]?.[kind];
-                                  const stepDone = r.steps.some((s) => s.key === kind && s.status === "completed");
-                                  if (stepDone) return <span key={kind} className="text-xs text-muted-foreground">{label}: signed</span>;
-                                  if (st) return (
-                                    <span key={kind} className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid={`text-esign-${kind}-${r.onboardingId}`}>
-                                      {label}: {st === "creating" ? "sending…" : "sent"}
-                                      {st === "sent_for_signature" && (
+                            <div className="flex flex-col gap-1.5">
+                              {([["contractor_agreement", "Agreement"], ["w9", "W-9"]] as const).map(([kind, label]) => {
+                                const st = esignState?.[r.onboardingId]?.[kind];
+                                const stepDone = r.steps.some((s) => s.key === kind && s.status === "completed");
+                                const state = stepDone ? "completed" : st?.state ?? "not_sent";
+                                return (
+                                  <div key={kind} className="text-xs" data-testid={`esign-status-${kind}-${r.onboardingId}`} data-state={state}>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-medium">{label}:</span>
+                                      <Badge variant={DELIVERY_VARIANT[state] ?? "secondary"} className="text-[11px] px-1.5 py-0">{DELIVERY_LABEL[state] ?? state}</Badge>
+                                      {st?.canCheck && (
                                         <Button size="sm" variant="ghost" className="h-6 px-2" disabled={refreshEsign.isPending}
                                           data-testid={`button-esign-refresh-${kind}-${r.onboardingId}`}
                                           onClick={() => refreshEsign.mutate({ onboardingId: r.onboardingId, kind })}>Check status</Button>
                                       )}
-                                    </span>
-                                  );
-                                  return (
-                                    <Button key={kind} size="sm" variant="outline" disabled={esign.isPending}
-                                      data-testid={`button-esign-${kind}-${r.onboardingId}`}
-                                      onClick={() => esign.mutate({ onboardingId: r.onboardingId, kind })}>
-                                      <FileSignature className="h-4 w-4 mr-1.5" />Send {label}
-                                    </Button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                      {!stepDone && st?.canSend && (
+                                        <Button size="sm" variant="outline" className="h-6 px-2" disabled={esign.isPending}
+                                          data-testid={`button-esign-${kind}-${r.onboardingId}`}
+                                          onClick={() => esign.mutate({ onboardingId: r.onboardingId, kind })}>
+                                          <FileSignature className="h-3.5 w-3.5 mr-1" />{state === "failed" ? "Send again" : `Send ${label}`}
+                                        </Button>
+                                      )}
+                                    </div>
+                                    {!stepDone && st?.message && (
+                                      <p className={state === "failed" ? "text-destructive mt-0.5" : "text-muted-foreground mt-0.5"} data-testid={`text-esign-${kind}-${r.onboardingId}`}>
+                                        {st.message}{st.code && state === "failed" ? ` (${st.code})` : ""}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
