@@ -1930,6 +1930,11 @@ app.use(createRequestLogger(log));
       updated_at TIMESTAMP DEFAULT NOW()
     )`);
 
+    // Columns the schema has but the CREATE TABLEs above lacked: databases created by this startup
+    // path never got them, so completing any onboarding step (account setup, signatures, review) failed.
+    await run("worker_onboarding.agreement_template_id", sql`ALTER TABLE worker_onboarding ADD COLUMN IF NOT EXISTS agreement_template_id VARCHAR`);
+    await run("onboarding_steps.completed_at", sql`ALTER TABLE onboarding_steps ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP`);
+
     await run("worker_onboarding_documents table", sql`CREATE TABLE IF NOT EXISTS worker_onboarding_documents (
       id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
       company_id VARCHAR NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
