@@ -121,7 +121,7 @@ import {
 import { sendSetupInvite, completeAccountSetupStep as completeContractorAccountSetupStep } from "./contractor-onboarding/invite";
 import {
   isEsignKind, listTemplateMappings, normalizeMappingInput, setTemplateMapping, startOnboardingSignature,
-  getOwnSigningLink, esignServerStatus, listEsignState, findOwnContractorOnboardingId,
+  getOwnSigningLink, esignServerStatus, listDeliveryStatus, checkDeliveryReadiness, findOwnContractorOnboardingId,
 } from "./contractor-onboarding/esign";
 import {
   UPLOADABLE_KINDS, listWorkerPrivateDocs, storePrivateDocument, openPrivateDocument, ownOnboardingSummary,
@@ -130,7 +130,7 @@ import {
 import { PRIVATE_DOC_MAX_BYTES } from "./private-documents/store";
 import { issueTaxForm, listOwnTaxForms, openOwnTaxForm, TAX_FORM_MAX_BYTES } from "./private-documents/tax-forms";
 import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
-import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep } from "./contractor-onboarding/esign-complete";
+import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep, onboardingRequestForEvent, sweepOnboardingSignatures } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
 import { resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
@@ -3929,6 +3929,9 @@ function hashSigningToken(token: string): string {
         if (result.code === "duplicate_email") {
           return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId });
         }
+        if (result.code === "documents_not_ready") {
+          return res.status(409).json({ code: result.code, message: result.message, documents: result.documents });
+        }
         return res.status(result.status).json({ code: result.code, message: result.message });
       }
       res.status(201).json(result);
@@ -4047,10 +4050,26 @@ function hashSigningToken(token: string): string {
       const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "view");
       if (!scope.ok) return res.status(404).json({ message: "Company not found." });
       const companyId = scope.companyId;
-      res.json(companyId ? await listEsignState(companyId) : {});
+      res.json(companyId ? await listDeliveryStatus(companyId) : {});
     } catch (e) {
       console.error("GET /api/contractor-onboarding/esign-state failed:", (e as Error)?.message);
       res.status(500).json({ message: "Failed to load signature status" });
+    }
+  });
+
+  // Can both documents go out for this company now, with the acting admin as the
+  // agreement's company signer? Checks each template in Documenso too. Codes only.
+  app.get("/api/contractor-onboarding/esign-readiness", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok || !actingUser) return res.status(404).json({ message: "Company not found." });
+      if (!scope.companyId) return res.status(400).json({ message: "Choose a company." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await checkDeliveryReadiness({ companyId: scope.companyId, representativeUserId: actingUser.id, live: true }));
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/esign-readiness failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not check document readiness." });
     }
   });
 
@@ -31775,6 +31794,12 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
     const signatureValid = verifyWebhookSecret(req.headers as any, raw);
     if (!signatureValid) return res.status(401).json({ message: "Invalid Documenso webhook secret" });
     const payload = req.body || {};
+    // Contractor onboarding documents (W-9, agreement) go to their own verified path,
+    // BEFORE anything is stored: their payloads are never written to webhook_events.
+    if (await onboardingRequestForEvent(payload).catch(() => null)) {
+      const r = await handleOnboardingWebhook({ headers: req.headers as any, rawBody: raw });
+      return res.status(r.status).json(r.body);
+    }
     const eventType = String(payload?.event || payload?.type || payload?.eventType || "documenso.event");
     const documensoDocumentId = extractDocumensoDocumentId(payload);
     let webhookEventId: string | null = null;
@@ -44111,6 +44136,13 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
       if (reconciled > 0) console.log(`[DocumensoReconcile] reconciled ${reconciled}/${ids.length} contract(s)`);
     } catch (e) {
       console.warn("[DocumensoReconcile] loop failed:", e instanceof Error ? e.message : String(e));
+    }
+    // Contractor onboarding W-9s and agreements: settle unanswered sends, pick up signatures.
+    try {
+      const ob = await sweepOnboardingSignatures();
+      if (ob.reconciled || ob.completed) console.log(`[DocumensoReconcile] onboarding: ${ob.reconciled} send(s) settled, ${ob.completed}/${ob.checked} completed`);
+    } catch (e) {
+      console.warn("[DocumensoReconcile] onboarding sweep failed:", e instanceof Error ? e.message : String(e));
     }
   };
   // First pass 90s after boot, then every 15 minutes.

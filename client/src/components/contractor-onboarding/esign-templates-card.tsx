@@ -32,6 +32,17 @@ export function EsignTemplatesCard({ companyId = null }: { companyId?: string | 
       return res.json();
     },
   });
+  const serverReady = !!data && data.server.tablesReady && data.server.sendingEnabled && data.server.documensoConfigured;
+  // Live check (templates in Documenso, signing order, who signs for the company). Codes and fixed text only.
+  const { data: readiness } = useQuery<{ ready: boolean; documents: Record<Kind, { ready: boolean; code: string | null; message: string | null }> }>({
+    queryKey: ["/api/contractor-onboarding/esign-readiness", companyId],
+    enabled: serverReady,
+    queryFn: async () => {
+      const res = await fetch(`/api/contractor-onboarding/esign-readiness${qs}`, { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
+    },
+  });
   if (isLoading || !data) return null;
   const s = data.server;
   const blockers = [
@@ -51,6 +62,22 @@ export function EsignTemplatesCard({ companyId = null }: { companyId?: string | 
             <div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4" />Documents cannot be sent yet</div>
             <ul className="mt-1 list-disc pl-6">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
           </div>
+        )}
+        {serverReady && readiness && (
+          readiness.ready ? (
+            <p className="text-sm text-emerald-700 dark:text-emerald-400" data-testid="text-esign-ready">
+              Both documents are ready to send: templates checked in Documenso, and you can sign the agreement for this company.
+            </p>
+          ) : (
+            <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="text-esign-not-ready">
+              <div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4" />Full onboarding is blocked until this is fixed</div>
+              <ul className="mt-1 list-disc pl-6">
+                {(Object.keys(readiness.documents) as Kind[]).filter((k) => !readiness.documents[k].ready).map((k) => (
+                  <li key={k}>{k === "w9" ? "W-9" : "Agreement"}: {readiness.documents[k].message}</li>
+                ))}
+              </ul>
+            </div>
+          )
         )}
         {data.templates.map((m) => <TemplateRow key={m.kind} mapping={m} disabled={!s.tablesReady} qs={qs} />)}
       </CardContent>
@@ -85,6 +112,7 @@ function TemplateRow({ mapping, disabled, qs }: { mapping: Mapping; disabled: bo
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-templates"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-readiness"] });
       toast({ title: `${mapping.label} saved`, description: enabled ? "Template approved and turned on." : "Template saved and turned off." });
     },
     onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
