@@ -102,7 +102,8 @@ import { createContractorNotification } from "./contractor-notification-helper";
 import { runContractorReminderScheduler } from "./contractor-scheduler";
 import { resolveDocStyle, renderDocHeader, renderTotalsBlock } from "./contractor-pdf-style";
 import { reconcileProposalContractor, resolveContractorSignerIdentity, isValidUuid } from "./contractor-proposal-identity";
-import { loadWorkerSignerIdentity, loadWorkerAccountStates, loadWorkerAccountState, createOrRefreshInvite, getLiveInviteByToken, findLinkableUserByEmail, upsertIdentityLink, acceptInviteWithUser, setWorkerAccountEnabled } from "./identity/identity-db";
+import { loadWorkerSignerIdentity, loadWorkerAccountStates, loadWorkerAccountState, createOrRefreshInvite, revokeUndeliveredInvite, getLiveInviteByToken, findLinkableUserByEmail, upsertIdentityLink, acceptInviteWithUser, setWorkerAccountEnabled } from "./identity/identity-db";
+import type { WorkerAccountSummary } from "@shared/worker-account-status";
 import { normalizeEmail } from "./identity/identity-resolver";
 import { normalizeAccessRequestInput, isRateLimited, submitAccessRequest, listAccessRequestsForCompany, approveAccessRequest, rejectAccessRequest } from "./identity/contractor-access-requests";
 import {
@@ -276,16 +277,17 @@ async function sendAccountInviteEmail(
   email: string,
   recipientName: string,
   rawToken: string,
-): Promise<void> {
+): Promise<boolean> {
   const url = `${getAppBaseUrl(req)}/accept-invite?token=${encodeURIComponent(rawToken)}`;
   const { sendGenericNotificationEmail } = await import("./notifications.js");
-  await sendGenericNotificationEmail({
+  const result = await sendGenericNotificationEmail({
     recipientName: recipientName || "there",
     email,
     title: "You've been invited to MyPayLink",
     body: "Your organization created an account for you. Click below to set your password and sign in. This link expires in 14 days.",
     actionUrl: url,
   });
+  return result.sent;
 }
 
 
@@ -3437,7 +3439,11 @@ function hashSigningToken(token: string): string {
       const qCompany = queryStr(req.query.companyId);
       let companyIds: string[];
       if (isPlatformUser(actingUser?.role)) {
-        companyIds = qCompany && qCompany !== "all" ? [qCompany] : [];
+        // "All companies" used to resolve to an empty list here, so every
+        // employee read as "No login" for a platform administrator.
+        companyIds = qCompany && qCompany !== "all"
+          ? [qCompany]
+          : (((await db.execute(sql`SELECT DISTINCT company_id FROM workers`)).rows ?? []) as any[]).map((r) => r.company_id as string);
       } else {
         // Same company set as GET /api/workers, so every listed row gets a status chip.
         const adminCompanies = actingUser && isEmployeeAdminRole(actingUser.role) ? await resolveEmployeeAdminCompanyIds(actingUser) : [];
@@ -3448,11 +3454,14 @@ function hashSigningToken(token: string): string {
           companyIds = adminCompanies;
         }
       }
-      const out: Record<string, { status: string; username: string | null; inviteId: string | null; inviteEmail: string | null }> = {};
+      const out: Record<string, WorkerAccountSummary> = {};
       for (const companyId of companyIds) {
         const map = await loadWorkerAccountStates(companyId);
         for (const [workerId, s] of map) {
-          out[workerId] = { status: s.status, username: s.username, inviteId: s.inviteId, inviteEmail: s.inviteEmail };
+          out[workerId] = {
+            status: s.status, issue: s.issue, username: s.username, inviteId: s.inviteId, inviteEmail: s.inviteEmail,
+            inviteExpiresAt: s.inviteExpiresAt ? s.inviteExpiresAt.toISOString() : null,
+          };
         }
       }
       res.json(out);
@@ -3603,12 +3612,15 @@ function hashSigningToken(token: string): string {
               companyId: worker.companyId, email: targetEmail, relationshipKind: relKind,
               relationshipId: worker.id, role: grantRole, invitedByUserId: req.session.userId!,
             });
-            await sendAccountInviteEmail(req, targetEmail, `${worker.firstName} ${worker.lastName}`.trim(), inv.rawToken).catch(() => {});
+            const sent = await sendAccountInviteEmail(req, targetEmail, `${worker.firstName} ${worker.lastName}`.trim(), inv.rawToken).catch(() => false);
+            if (!sent) await revokeUndeliveredInvite(inv.id);
             await writeAuditLog({
-              actorUserId: req.session.userId!, targetResource: "account_invites", changeType: "account_invite_sent",
-              afterValue: targetEmail, note: `Invite for ${relKind} ${worker.id}`, companyId: worker.companyId, targetUserId: worker.id,
+              actorUserId: req.session.userId!, targetResource: "account_invites", changeType: sent ? "account_invite_sent" : "account_invite_failed",
+              afterValue: sent ? targetEmail : null, note: `Invite for ${relKind} ${worker.id}`, companyId: worker.companyId, targetUserId: worker.id,
             });
-            account = { mode: "invite", status: "invited", email: targetEmail, expiresAt: inv.expiresAt };
+            account = sent
+              ? { mode: "invite", status: "invited", email: targetEmail, expiresAt: inv.expiresAt }
+              : { mode: "invite", status: "error", reason: "The invitation email could not be sent; the employee was still created. Send it again from the employee's row." };
           }
         } else if (accountReq?.mode === "link") {
           const lookup = await findLinkableUserByEmail(targetEmail, worker.companyId);
@@ -3678,6 +3690,7 @@ function hashSigningToken(token: string): string {
       const state = await loadWorkerAccountState(ctx.worker.id, ctx.companyId);
       res.json({
         status: state.status,
+        issue: state.issue,
         userId: state.userId,
         username: state.username,
         inviteId: state.inviteId,
@@ -3696,6 +3709,9 @@ function hashSigningToken(token: string): string {
       const ctx = await loadWorkerForAccountRoute(req, res);
       if (!ctx) return;
       const state = await loadWorkerAccountState(ctx.worker.id, ctx.companyId);
+      if (state.status === "configuration_error") {
+        return res.status(409).json({ message: `Fix this account before inviting: ${state.issue}` });
+      }
       if (state.status === "active" || state.status === "suspended") {
         return res.status(409).json({ message: "This employee already has a login account." });
       }
@@ -3706,7 +3722,15 @@ function hashSigningToken(token: string): string {
         companyId: ctx.companyId, email, relationshipKind: relKind, relationshipId: ctx.worker.id,
         role: relKind === "contractor" ? "contractor" : "employee", invitedByUserId: req.session.userId!,
       });
-      await sendAccountInviteEmail(req, email, `${ctx.worker.firstName} ${ctx.worker.lastName}`.trim(), inv.rawToken).catch(() => {});
+      const sent = await sendAccountInviteEmail(req, email, `${ctx.worker.firstName} ${ctx.worker.lastName}`.trim(), inv.rawToken).catch(() => false);
+      if (!sent) {
+        await revokeUndeliveredInvite(inv.id);
+        await writeAuditLog({
+          actorUserId: req.session.userId!, targetResource: "account_invites", changeType: "account_invite_failed",
+          note: `Invite email not delivered for ${relKind} ${ctx.worker.id}`, companyId: ctx.companyId, targetUserId: ctx.worker.id,
+        });
+        return res.status(502).json({ message: "The invitation email could not be sent. Nothing was delivered; you can try again." });
+      }
       await writeAuditLog({
         actorUserId: req.session.userId!, targetResource: "account_invites", changeType: "account_invite_resent",
         afterValue: email, note: `Resent invite for ${relKind} ${ctx.worker.id}`, companyId: ctx.companyId, targetUserId: ctx.worker.id,
@@ -3726,6 +3750,7 @@ function hashSigningToken(token: string): string {
       if (!ctx) return;
       const result = await setWorkerAccountEnabled(ctx.worker.id, ctx.companyId, action === "enable");
       if (result === null) return res.status(409).json({ message: "This employee has no login account." });
+      if (result === "configuration_error") return res.status(409).json({ message: "This account has a configuration error. Fix it before re-enabling access." });
       await writeAuditLog({
         actorUserId: req.session.userId!, targetResource: "users", changeType: action === "enable" ? "account_access_enabled" : "account_access_disabled",
         afterValue: result, note: `Worker ${ctx.worker.id}`, companyId: ctx.companyId, targetUserId: ctx.worker.id,
@@ -25238,6 +25263,15 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     }
   });
 
+  // A company login may only be linked to an employee of that same company: the
+  // self-service routes read the linked employee's data, so a login in company A
+  // linked to an employee of company B would cross the tenant boundary.
+  const LOGIN_WORKER_COMPANY_MESSAGE = "Choose an employee who belongs to the same company as this login.";
+  async function loginMatchesWorkerCompany(workerId: string, companyId: string | null): Promise<boolean> {
+    const worker = await storage.getWorker(String(workerId));
+    return !!worker && !!companyId && worker.companyId === companyId;
+  }
+
   app.post("/api/users", requireRole("admin"), async (req, res) => {
     try {
       const { username, password, role, companyId, workerId } = req.body;
@@ -25272,6 +25306,10 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       });
       if (!decision.allowed) {
         return res.status(decision.status ?? 403).json({ message: decision.message });
+      }
+
+      if (workerId && !isPlatformUser(desiredRole) && !(await loginMatchesWorkerCompany(workerId, effectiveCompanyId))) {
+        return res.status(400).json({ message: LOGIN_WORKER_COMPANY_MESSAGE });
       }
 
       const existing = await storage.getUserByUsername(username);
@@ -25350,6 +25388,17 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       });
       if (!decision.allowed) {
         return res.status(decision.status ?? 403).json({ message: decision.message });
+      }
+
+      // Only when the link or company is being changed, so an account that is
+      // already wrong can still be disabled or have its password reset.
+      const linkChanged = ("workerId" in updateData && updateData.workerId !== target.workerId)
+        || ("companyId" in updateData && updateData.companyId !== target.companyId);
+      const finalWorkerId = "workerId" in updateData ? updateData.workerId : target.workerId;
+      const finalCompanyId = "companyId" in updateData ? updateData.companyId : target.companyId;
+      if (linkChanged && finalWorkerId && !isPlatformUser(updateData.role ?? target.role)
+          && !(await loginMatchesWorkerCompany(finalWorkerId, finalCompanyId))) {
+        return res.status(400).json({ message: LOGIN_WORKER_COMPANY_MESSAGE });
       }
 
       const user = await storage.updateUser(req.params.id, updateData);
