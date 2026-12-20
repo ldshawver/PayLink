@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { buildWorkerCreatedConfirmation } from "@/lib/worker-created-confirmation";
 import { normalizeWorkerPayRate } from "@shared/worker-pay-rate-rules";
 import { asList, selectableOptions } from "@/lib/employee-lookup-guards";
+import { ACCOUNT_STATUS_META, canSendInvite, displayedAccountStatus, type DisplayedAccountStatus, type WorkerAccountSummary } from "@shared/worker-account-status";
 import type {
   Worker, Company, EmployeeContact, PayMethod,
   EmployeeTitle, EmployeeGroup, WageHistory, NewHireDefault,
@@ -108,13 +109,38 @@ function getStatusBadgeVariant(status: string | null | undefined): "default" | "
   return "secondary";
 }
 
-/** PR 1 — how a worker's login/access status reads in the Employee list. */
-const ACCOUNT_STATUS_META: Record<string, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
-  no_login: { label: "No login", variant: "outline" },
-  invited: { label: "Invited", variant: "secondary" },
-  active: { label: "Active", variant: "default" },
-  suspended: { label: "Suspended", variant: "destructive" },
-};
+/** Login/access status for every employee in scope. A failed request stays an error — never "Not provisioned". */
+function useAccountStatuses(companyFilter: string) {
+  return useQuery<Record<string, WorkerAccountSummary>>({
+    queryKey: ["/api/workers/accounts", companyFilter],
+    queryFn: async () => {
+      const url = companyFilter !== "all" ? `/api/workers/accounts?companyId=${companyFilter}` : "/api/workers/accounts";
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error(`Account statuses failed to load (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+function AccountStatusBadge({ status, issue, testId }: { status: DisplayedAccountStatus; issue?: string | null; testId: string }) {
+  const meta = ACCOUNT_STATUS_META[status];
+  return (
+    <div>
+      <Badge variant={meta.variant} className="text-xs whitespace-nowrap" data-testid={testId}>{meta.label}</Badge>
+      {issue && <p className="mt-1 text-xs text-muted-foreground">{issue}</p>}
+    </div>
+  );
+}
+
+function AccountStatusError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/50 p-3 text-sm" data-testid="alert-account-status-failed">
+      <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
+      <span>Login statuses couldn't be loaded, so they're shown as unavailable.</span>
+      <Button size="sm" variant="outline" onClick={onRetry} data-testid="button-retry-account-status">Try again</Button>
+    </div>
+  );
+}
 
 function EmployeeTab() {
   const { toast } = useToast();
@@ -197,17 +223,7 @@ function EmployeeTab() {
   const policyGroupsQuery = useQuery<PolicyGroup[]>({ queryKey: ["/api/policy-groups"] });
   const payPeriodSchedulesQuery = useQuery<PayPeriodSchedule[]>({ queryKey: ["/api/pay-period-schedules"] });
   // PR 1 — per-worker login/access status, one query for the whole list.
-  type AccountState = { status: "no_login" | "invited" | "active" | "suspended"; username: string | null; inviteId: string | null; inviteEmail: string | null };
-  const accountsQuery = useQuery<Record<string, AccountState>>({
-    queryKey: ["/api/workers/accounts", companyFilter],
-    queryFn: async () => {
-      const url = companyFilter !== "all" ? `/api/workers/accounts?companyId=${companyFilter}` : "/api/workers/accounts";
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) return {};
-      return res.json();
-    },
-  });
-  const accounts = (accountsQuery.data && typeof accountsQuery.data === "object") ? accountsQuery.data : {};
+  const accountsQuery = useAccountStatuses(companyFilter);
 
   const accountAction = useMutation({
     mutationFn: async ({ workerId, action }: { workerId: string; action: "resend-invite" | "disable" | "enable" }) => {
@@ -890,6 +906,8 @@ function EmployeeTab() {
         </Dialog>
       </div>
 
+      {accountsQuery.isError && <AccountStatusError onRetry={() => accountsQuery.refetch()} />}
+
       {workersQuery.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
@@ -937,11 +955,8 @@ function EmployeeTab() {
                     <TableCell>{w.department || "—"}</TableCell>
                     <TableCell>${w.payRate}</TableCell>
                     <TableCell>
-                      {(() => {
-                        const st = accounts[w.id]?.status || "no_login";
-                        const meta = ACCOUNT_STATUS_META[st] || ACCOUNT_STATUS_META.no_login;
-                        return <Badge variant={meta.variant} className="text-xs" data-testid={`badge-access-${w.id}`}>{meta.label}</Badge>;
-                      })()}
+                      <AccountStatusBadge status={displayedAccountStatus(accountsQuery, w.id)}
+                        issue={accountsQuery.data?.[w.id]?.issue} testId={`badge-access-${w.id}`} />
                     </TableCell>
                     <TableCell>
                       <DropdownMenu>
@@ -955,9 +970,10 @@ function EmployeeTab() {
                             <Pencil className="mr-2 h-4 w-4" /> Edit
                           </DropdownMenuItem>
                           {(() => {
-                            const st = accounts[w.id]?.status || "no_login";
+                            const st = displayedAccountStatus(accountsQuery, w.id);
                             const email = (w.email || (w as any).workEmail || "").trim();
-                            if (st === "no_login") {
+                            if (st === "loading" || st === "unavailable") return null;
+                            if (st === "not_provisioned") {
                               return (
                                 <DropdownMenuItem
                                   data-testid={`button-invite-${w.id}`}
@@ -968,7 +984,7 @@ function EmployeeTab() {
                                 </DropdownMenuItem>
                               );
                             }
-                            if (st === "invited") {
+                            if (st === "invitation_pending" || st === "invitation_expired") {
                               return (
                                 <DropdownMenuItem
                                   data-testid={`button-resend-invite-${w.id}`}
@@ -979,7 +995,7 @@ function EmployeeTab() {
                                 </DropdownMenuItem>
                               );
                             }
-                            if (st === "active") {
+                            if (st === "active" || (st === "configuration_error" && accountsQuery.data?.[w.id]?.username)) {
                               return (
                                 <DropdownMenuItem
                                   data-testid={`button-disable-access-${w.id}`}
@@ -991,6 +1007,7 @@ function EmployeeTab() {
                                 </DropdownMenuItem>
                               );
                             }
+                            if (st !== "suspended") return null;
                             return (
                               <DropdownMenuItem
                                 data-testid={`button-enable-access-${w.id}`}
@@ -3337,9 +3354,21 @@ function UserAccountsTab() {
   const defaultForm = { username: "", password: "", role: "employee", companyId: "", workerId: "", isActive: true };
   const [form, setForm] = useState(defaultForm);
 
-  const { data: userAccounts, isLoading } = useQuery<UserAccount[]>({ queryKey: ["/api/users"] });
-  const { data: allWorkers } = useQuery<Worker[]>({ queryKey: ["/api/workers"] });
+  const { data: userAccounts, isLoading, isError: usersFailed, refetch: refetchUsers } = useQuery<UserAccount[]>({ queryKey: ["/api/users"] });
+  const { data: allWorkers, isError: workersFailed } = useQuery<Worker[]>({ queryKey: ["/api/workers"] });
   const { data: companies } = useQuery<Company[]>({ queryKey: ["/api/companies"] });
+  const accountsQuery = useAccountStatuses("all");
+
+  const inviteMutation = useMutation({
+    mutationFn: async (workerId: string) => { await apiRequest("POST", `/api/workers/${workerId}/resend-invite`, {}); },
+    onSuccess: () => toast({ title: "Invitation sent" }),
+    onError: (err: Error) => toast({ title: "Invitation not sent", description: err.message, variant: "destructive" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["/api/workers/accounts"] }),
+  });
+
+  /** An employee/contractor login that no employee record claims cannot open anyone's portal. */
+  const isUnlinked = (u: UserAccount) =>
+    (u.role === "employee" || u.role === "contractor") && (!u.workerId || (!!allWorkers && !allWorkers.some(w => w.id === u.workerId)));
 
   const mutation = useMutation({
     mutationFn: async (data: typeof form) => {
@@ -3455,7 +3484,7 @@ function UserAccountsTab() {
               </div>
               <div className="grid gap-2">
                 <Label>Company</Label>
-                <Select value={form.companyId} onValueChange={v => setForm(f => ({ ...f, companyId: v }))}>
+                <Select value={form.companyId} onValueChange={v => setForm(f => ({ ...f, companyId: v, workerId: allWorkers?.find(w => w.id === f.workerId)?.companyId === v ? f.workerId : "" }))}>
                   <SelectTrigger data-testid="select-user-company"><SelectValue placeholder="Select company" /></SelectTrigger>
                   <SelectContent>
                     {companies?.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
@@ -3468,8 +3497,8 @@ function UserAccountsTab() {
                   <SelectTrigger data-testid="select-user-worker"><SelectValue placeholder="Select worker (optional)" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No linked worker</SelectItem>
-                    {allWorkers?.filter(w => w.isActive).map(w => (
-                      <SelectItem key={w.id} value={w.id}>{w.firstName} {w.lastName} ({w.employeeNumber || "no #"})</SelectItem>
+                    {allWorkers?.filter(w => !form.companyId || w.companyId === form.companyId).map(w => (
+                      <SelectItem key={w.id} value={w.id}>{w.firstName} {w.lastName} ({w.employeeNumber || "no #"}){w.isActive ? "" : " — inactive"}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -3485,6 +3514,9 @@ function UserAccountsTab() {
                 if (!editItem && !form.password) return toast({ title: "Password is required", variant: "destructive" });
                 const submitData = { ...form };
                 if (submitData.workerId === "none") submitData.workerId = "";
+                if (!editItem && submitData.role === "employee" && !submitData.workerId) {
+                  return toast({ title: "Choose the employee this login is for", description: "An employee login without an employee record can't open a portal.", variant: "destructive" });
+                }
                 mutation.mutate(submitData);
               }}>
                 {mutation.isPending ? "Saving..." : editItem ? "Update Account" : "Create Account"}
@@ -3494,8 +3526,60 @@ function UserAccountsTab() {
         </Dialog>
       </div>
 
+      {accountsQuery.isError && <AccountStatusError onRetry={() => accountsQuery.refetch()} />}
+      <Card data-testid="card-employee-access">
+        <CardHeader className="pb-2"><CardTitle className="text-base">Account Access</CardTitle></CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Employee</TableHead>
+                <TableHead>Employee #</TableHead>
+                <TableHead>Company</TableHead>
+                <TableHead>Username</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!allWorkers?.length ? (
+                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">
+                  {workersFailed ? "Employees couldn't be loaded. Reload the page to try again." : allWorkers ? "No employees found" : "Loading…"}
+                </TableCell></TableRow>
+              ) : allWorkers.map(w => {
+                const st = displayedAccountStatus(accountsQuery, w.id);
+                const acct = accountsQuery.data?.[w.id];
+                return (
+                  <TableRow key={w.id} data-testid={`row-account-${w.id}`}>
+                    <TableCell className="font-medium">{w.firstName} {w.lastName}</TableCell>
+                    <TableCell>{w.employeeNumber || "—"}</TableCell>
+                    <TableCell>{getCompanyName(w.companyId)}</TableCell>
+                    <TableCell>{acct?.username || "—"}</TableCell>
+                    <TableCell><AccountStatusBadge status={st} issue={acct?.issue} testId={`badge-account-${w.id}`} /></TableCell>
+                    <TableCell className="text-right">
+                      {canSendInvite(st) && (
+                        <Button size="sm" variant="outline" disabled={inviteMutation.isPending || !(w.email || w.workEmail)}
+                          onClick={() => inviteMutation.mutate(w.id)} data-testid={`button-account-invite-${w.id}`}>
+                          {!(w.email || w.workEmail) ? "Add an email to invite" : st === "not_provisioned" ? "Send invitation" : "Send new invitation"}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <h4 className="text-base font-semibold">Login accounts</h4>
       {isLoading ? (
         <div className="space-y-2">{[1,2,3].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
+      ) : usersFailed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/50 p-3 text-sm">
+          <span>Login accounts couldn't be loaded.</span>
+          <Button size="sm" variant="outline" onClick={() => refetchUsers()}>Try again</Button>
+        </div>
       ) : (
         <Card>
           <CardContent className="p-0 overflow-x-auto">
@@ -3527,6 +3611,9 @@ function UserAccountsTab() {
                       <Badge variant={u.isActive !== false ? "default" : "destructive"}>
                         {u.isActive !== false ? "Active" : "Disabled"}
                       </Badge>
+                      {isUnlinked(u) && (
+                        <p className="mt-1 text-xs text-destructive" data-testid={`text-user-unlinked-${u.id}`}>Configuration error: not linked to an employee</p>
+                      )}
                     </TableCell>
                     <TableCell>
                       <DropdownMenu>
