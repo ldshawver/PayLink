@@ -133,6 +133,7 @@ import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } 
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep, onboardingRequestForEvent, sweepOnboardingSignatures } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
 import { resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
+import { assignSigningAuthority, canManageSigningAuthority, revokeSigningAuthority, signingAuthorityOverview } from "./contractor-onboarding/signing-authority";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
@@ -4072,6 +4073,46 @@ function hashSigningToken(token: string): string {
       res.status(500).json({ message: "Could not check document readiness." });
     }
   });
+
+  // Company signing authority: administrators may see it; only a company owner (never a
+  // platform account) may change it, after re-entering their password. Audited.
+  app.get("/api/contractor-onboarding/signing-authority", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok || !scope.companyId) return res.status(404).json({ message: "Company not found." });
+      const canManage = await canManageSigningAuthority(actingUser, scope.companyId);
+      const o = await signingAuthorityOverview(scope.companyId);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ canManage, authorities: o.authorities, candidates: canManage ? o.candidates : [] });
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/signing-authority failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Failed to load signing authority." });
+    }
+  });
+
+  const changeSigningAuthority = async (req: Request, res: Response, authorityId: string | null) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok || !scope.companyId || !actingUser) return res.status(404).json({ message: "Company not found." });
+      if (!(await canManageSigningAuthority(actingUser, scope.companyId))) {
+        return res.status(403).json({ code: "owner_required", message: "Only an owner of this company can change who may sign for it." });
+      }
+      const re = await reauthenticateReviewer(actingUser.id, (req.body as any)?.currentPassword);
+      if (re === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Wait 15 minutes and try again." });
+      if (re !== "ok") return res.status(403).json({ code: "reauth_required", message: "Re-enter your password to continue." });
+      const args = { companyId: scope.companyId, actorUserId: actingUser.id, body: req.body };
+      const r = authorityId ? await revokeSigningAuthority({ ...args, authorityId }) : await assignSigningAuthority(args);
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
+      res.json(r);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/signing-authority failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not change signing authority." });
+    }
+  };
+  app.post("/api/contractor-onboarding/signing-authority", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, (req, res) => changeSigningAuthority(req, res, null));
+  app.post("/api/contractor-onboarding/signing-authority/:authorityId/revoke", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, (req, res) => changeSigningAuthority(req, res, String(req.params.authorityId)));
 
   app.post("/api/contractor-onboarding/:id/esign/:kind", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {

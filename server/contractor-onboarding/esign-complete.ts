@@ -27,6 +27,7 @@ import { getDocumensoDocument, getDocumensoDocumentFields, downloadCompletedDocu
 import { storePrivateDocument, privateDocsUnavailable, type PrivateDocKind } from "../private-documents/service";
 import { ESIGN_KINDS, type EsignKind, isEsignSendingEnabled, reconcileUncertainSend, requestIdFromExternalId, ESIGN_CREATING_STALE_MS } from "./esign";
 import { validateDocumensoConfig } from "../services/documenso";
+import { authorityCoveredSignature } from "./signing-authority";
 import { captureCompletedFields, type FieldsClient } from "./capture";
 
 export const WEBHOOK_MAX_AGE_MS = 15 * 60 * 1000;
@@ -36,7 +37,7 @@ const HANDLED_EVENTS = new Set(["DOCUMENT_COMPLETED", "DOCUMENT_SIGNED", "DOCUME
 const SIGNED_KIND: Record<EsignKind, PrivateDocKind> = { contractor_agreement: "signed_contractor_agreement", w9: "signed_w9" };
 const SYSTEM_ACTOR = { id: "system:documenso", role: "system", companyId: null, workerId: null };
 
-export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ id?: string | null; email: string; status: string }> };
+export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ id?: string | null; email: string; status: string; signedAt?: string | null }> };
 export type CompletionClient = {
   get(documentId: string): Promise<RemoteDoc>; downloadPdf(documentId: string): Promise<Buffer | null>;
   /** Labelled field values of the completed document (structured capture). Optional: absent → nothing captured. */
@@ -51,7 +52,7 @@ export const realCompletionClient: CompletionClient = {
       id: String(d.id), status: String(raw.status ?? d.status ?? "").toUpperCase(),
       templateId: tpl == null ? null : String(tpl),
       recipients: (raw.recipients || []).map((r: any) => ({
-        id: r.id != null ? String(r.id) : null, email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase(),
+        id: r.id != null ? String(r.id) : null, email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase(), signedAt: r.signedAt ?? null,
       })),
     };
   },
@@ -110,10 +111,12 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
   if (!step) { await release("error"); return { outcome: "verification_failed", reason: "step_not_found" }; }
   let expectedTemplate: string | null = null;
   let countersignerUserId: string | null = null;
+  let signingAuthorityId: string | null = null;
   try {
     const meta = step.meta ? JSON.parse(step.meta) : null;
     expectedTemplate = meta ? String(meta.templateId ?? "") || null : null;
     countersignerUserId = meta?.countersignerUserId ? String(meta.countersignerUserId) : null;
+    signingAuthorityId = meta?.signingAuthorityId ? String(meta.signingAuthorityId) : null;
   } catch { expectedTemplate = null; }
   expectedTemplate ??= step.mapping_template_id ?? null;
 
@@ -159,6 +162,11 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
     const rep = firstRow<any>(await db.execute(sql`SELECT email FROM users WHERE id = ${countersignerUserId}`));
     const repEmail = String(rep?.email || "").toLowerCase();
     if (!repEmail || !signedBy(repEmail)) return fail("countersigner_mismatch");
+    // Their signing authority must have been in force when they signed (agreements sent before 2026-12 carry none).
+    if (signingAuthorityId) {
+      const at = doc.recipients.find((r) => r.email.toLowerCase() === repEmail)?.signedAt;
+      if (!(await authorityCoveredSignature(signingAuthorityId, step.company_id, countersignerUserId, at ? new Date(at) : null))) return fail("signer_authority_revoked");
+    }
   }
 
   // 4) The signed PDF must exist, be a PDF, and be stored privately.
