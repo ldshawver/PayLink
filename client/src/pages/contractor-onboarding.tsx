@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { canAdministerContractorOnboarding } from "@/lib/roles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SigningAuthorityCard } from "@/components/contractor-onboarding/signing-authority-card";
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
@@ -332,6 +333,8 @@ export default function ContractorOnboardingPage() {
       </Card>
 
       {!needsCompany && <ReviewQueueCard canApprove={isAdmin} companyId={companyId} />}
+
+      {isAdmin && !needsCompany && <SigningAuthorityCard companyId={companyId} />}
 
       {isAdmin && !needsCompany && <EsignTemplatesCard companyId={companyId} />}
     </div>
