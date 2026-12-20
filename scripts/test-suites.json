@@ -165,7 +165,8 @@
         "tests/company-branding.test.ts",
         "tests/company-logo-forms.test.ts",
         "tests/proposal-actions-mobile-static.test.ts",
-        "tests/onboarding-esign-delivery-static.test.ts"
+        "tests/onboarding-esign-delivery-static.test.ts",
+        "tests/onboarding-startup-schema-static.test.ts"
       ]
     },
     "db": {
