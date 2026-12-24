@@ -38,6 +38,7 @@ import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/compon
 import { InvoiceAdminActions } from "@/components/contractor-hub/invoice-admin-actions";
 import { MyContractorRequirementsCard, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
+import ContractorOnboardingPage from "@/pages/contractor-onboarding";
 
 // ─── Error Boundary ──────────────────────────────────────────────────────────
 class ProposalErrorBoundary extends Component<
@@ -9618,7 +9619,7 @@ export default function ContractorHubPage() {
             {section === "signatures" && <SignaturesSection />}
 
             {/* Onboarding */}
-            {section === "onboarding" && <OnboardingSection isAdmin={isAdmin} />}
+            {section === "onboarding" && (isAdmin ? <ContractorOnboardingPage /> : <OnboardingSection isAdmin={isAdmin} />)}
 
             {/* Payments */}
             {section === "payments" && <PaymentsSection invoices={invoices} />}

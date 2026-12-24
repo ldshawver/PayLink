@@ -15,7 +15,8 @@ import { SigningAuthorityCard } from "@/components/contractor-onboarding/signing
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
-import { ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
+import { ContractorAccessPanel, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FileSignature, Loader2, Mail, UserPlus } from "lucide-react";
 
 type Step = { key: string; title: string; status: string; assignedToRole: string };
@@ -53,6 +54,7 @@ const STATUS_LABEL: Record<string, string> = {
  */
 export default function ContractorOnboardingPage() {
   const { toast } = useToast();
+  const [accessFor, setAccessFor] = useState<{ workerId: string; name: string; number: string | null } | null>(null);
   const { user } = useAuth();
   // Owners, tenant admins, delegated HR admins and platform administrators too —
   // not only the literal "admin" role. The server authorizes every company.
@@ -288,6 +290,8 @@ export default function ContractorOnboardingPage() {
                         </TableCell>
                         {isAdmin && (
                           <TableCell>
+                            <Button size="sm" className="mb-1.5" onClick={() => setAccessFor({ workerId: r.workerId, name: `${r.firstName} ${r.lastName}`, number: r.employeeNumber })}
+                              data-testid={`button-continue-${r.onboardingId}`}>Continue onboarding</Button>
                             {["invite_pending", "invite_failed", "invited"].includes(r.status) && (
                               <Button size="sm" variant="outline" disabled={invite.isPending} data-testid={`button-invite-${r.onboardingId}`}
                                 onClick={() => invite.mutate(r.onboardingId)}>
@@ -341,7 +345,13 @@ export default function ContractorOnboardingPage() {
         </CardContent>
       </Card>
 
-      {!needsCompany && <ReviewQueueCard canApprove={isAdmin} companyId={companyId} />}
+      {!needsCompany && <ReviewQueueCard canApprove={isAdmin} companyId={companyId} onContinue={isAdmin ? (r) => setAccessFor({ workerId: r.workerId, name: `${r.firstName} ${r.lastName}`, number: r.employeeNumber }) : undefined} />}
+      <Dialog open={!!accessFor} onOpenChange={(o) => { if (!o) setAccessFor(null); }}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Continue onboarding — {accessFor?.name}{accessFor?.number ? ` (#${accessFor.number})` : ""}</DialogTitle></DialogHeader>
+          {accessFor && <ContractorAccessPanel workerId={accessFor.workerId} />}
+        </DialogContent>
+      </Dialog>
 
       {isAdmin && !needsCompany && <SigningAuthorityCard companyId={companyId} />}
 

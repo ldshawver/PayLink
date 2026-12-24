@@ -15,7 +15,7 @@ import { PrivateDocsButton } from "./private-docs-dialog";
 import { CapturedValues } from "./captured-values";
 
 type Counts = { blocking: number; review: number; info: number };
-type QueueRow = { onboardingId: string; firstName: string; lastName: string; employeeNumber: string | null; status: string; ready: boolean; counts: Counts };
+type QueueRow = { onboardingId: string; workerId: string; firstName: string; lastName: string; employeeNumber: string | null; status: string; ready: boolean; counts: Counts };
 type Finding = { code: string; severity: "blocking" | "review" | "info"; step: string | null; message: string; guidance: string };
 type Assessment = { ready: boolean; verified: boolean; findings: Finding[]; counts: Counts };
 
@@ -25,7 +25,7 @@ const SEV_ICON = { blocking: AlertTriangle, review: ShieldCheck, info: Info } as
 const SEV_CLASS = { blocking: "text-destructive", review: "text-amber-700", info: "text-muted-foreground" } as const;
 
 /** ADI checklist + review queue. ADI is rule-based; it never sends anything to an AI service. */
-export function ReviewQueueCard({ canApprove, companyId = null }: { canApprove: boolean; companyId?: string | null }) {
+export function ReviewQueueCard({ canApprove, companyId = null, onContinue }: { canApprove: boolean; companyId?: string | null; onContinue?: (row: { workerId: string; firstName: string; lastName: string; employeeNumber: string | null }) => void }) {
   const { data, isLoading } = useQuery<QueueRow[]>({
     queryKey: ["/api/contractor-onboarding/review-queue", companyId],
     queryFn: async () => {
@@ -56,9 +56,14 @@ export function ReviewQueueCard({ canApprove, companyId = null }: { canApprove: 
                     {r.status === "changes_requested" && " · changes requested"}
                   </div>
                 </div>
-                <Button size="sm" variant={r.ready ? "default" : "outline"} onClick={() => setOpen(r)} data-testid={`button-review-${r.onboardingId}`}>
-                  {r.ready ? "Review" : "Details"}
-                </Button>
+                <div className="flex flex-wrap gap-1.5 justify-end">
+                  {onContinue && (
+                    <Button size="sm" variant={r.ready ? "outline" : "default"} onClick={() => onContinue(r)} data-testid={`button-continue-queue-${r.onboardingId}`}>Continue onboarding</Button>
+                  )}
+                  <Button size="sm" variant={r.ready ? "default" : "outline"} onClick={() => setOpen(r)} data-testid={`button-review-${r.onboardingId}`}>
+                    {r.ready ? "Review and approve" : "Review details"}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
