@@ -37,6 +37,8 @@ export interface Eligibility {
   applicable: true; workerId: string; companyId: string; employeeNumber: string | null;
   classification: { workerType: string; contractorType: string | null; label: string };
   activation: { active: boolean; status: string | null };
+  lifecycle?: { state: string; label: string; closed: boolean; mergedInto: { workerId: string; employeeNumber: string | null } | null };
+  identity?: { email: string | null; companyName: string | null; loginUsername: string | null; loginHasEmail: boolean; loginEmailMatchesWorker: boolean };
   account: { state: "active" | "disabled" | "none"; hasEmail: boolean; loginRole?: string | null; roleMismatch?: boolean };
   onboarding: { state: string; onboardingId: string | null; legacyExempt: boolean };
   requirements: Requirement[]; deliveries: DocumentDelivery[];
@@ -174,9 +176,32 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
 
   return (
     <div className="space-y-4 text-sm" data-testid="panel-contractor-access">
+      {e.lifecycle?.closed && (
+        <div className="rounded-md border border-red-300 bg-red-50 p-2 dark:bg-red-950/30" role="alert" data-testid="ca-closed">
+          <p className="font-medium">{e.lifecycle.mergedInto ? "This is an archived duplicate record." : "This contractor record is terminated."}</p>
+          <p>{e.lifecycle.mergedInto
+            ? "It was merged into another record. Nothing can be sent, verified or approved here; use the surviving record."
+            : "Nothing can be sent, verified or approved. Reactivate the worker record first if this contractor is returning."}</p>
+          {e.lifecycle.mergedInto && (
+            <Button size="sm" variant="outline" className="mt-2" asChild data-testid="button-ca-open-survivor">
+              <Link href={`/app/employee?tab=employee&worker=${encodeURIComponent(e.lifecycle.mergedInto.workerId)}`}>
+                Open surviving record{e.lifecycle.mergedInto.employeeNumber ? ` #${e.lifecycle.mergedInto.employeeNumber}` : ""}
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
       <div>
-        <Row label="Account activation" testId="ca-activation" value={yesNo(e.activation.active, "Active", `Not active (${e.activation.status ?? "unknown"})`)} />
-        <Row label="Sign-in" testId="ca-account" value={e.account.state === "active" ? "Active" : e.account.state === "disabled" ? "Disabled" : "None"} />
+        <Row label="Worker number" testId="ca-number" value={e.employeeNumber ? `#${e.employeeNumber}` : "Not assigned yet"} />
+        {e.identity && <Row label="Company" testId="ca-company" value={e.identity.companyName ?? "—"} />}
+        {e.identity && <Row label="Email" testId="ca-email" value={e.identity.email ?? <span className="text-amber-700">None on file</span>} />}
+        <Row label="Status" testId="ca-activation" value={e.lifecycle
+          ? (e.lifecycle.state === "active" ? yesNo(true, e.lifecycle.label, "")
+            : e.lifecycle.closed ? yesNo(false, "", e.lifecycle.label)
+            : <span className="inline-flex items-center gap-1 text-amber-700"><Clock className="h-3.5 w-3.5" />{e.lifecycle.label}</span>)
+          : yesNo(e.activation.active, "Active", `Not active (${e.activation.status ?? "unknown"})`)} />
+        <Row label="Sign-in" testId="ca-account" value={e.account.state === "none" ? "None"
+          : `${e.account.state === "active" ? "Active" : "Disabled"}${e.identity?.loginUsername ? ` — username ${e.identity.loginUsername}` : ""}${e.identity && !e.identity.loginHasEmail ? " (no email on login)" : e.identity && !e.identity.loginEmailMatchesWorker ? " (login email differs from worker email)" : ""}`} />
         {e.account.roleMismatch && (
           <Row label="Sign-in role" testId="ca-login-role" value={e.onboarding.state === "verified"
             ? <span className="inline-flex items-center gap-2 text-amber-700">Employee (should be Contractor)
@@ -256,7 +281,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
               </div>
               <div className="grid gap-1"><Label>What you checked</Label><Textarea value={verify.note} maxLength={500} onChange={(ev) => setVerify((f) => ({ ...f, note: ev.target.value }))} data-testid="input-ca-verify-note" /></div>
               <label className="flex items-center gap-2"><Checkbox checked={verify.confirmSigned} onCheckedChange={(v) => setVerify((f) => ({ ...f, confirmSigned: !!v }))} data-testid="checkbox-ca-verify-confirm" />I opened this document and it is complete and signed by the contractor.</label>
-              <div className="grid gap-1"><Label>Your password</Label><Input type="password" autoComplete="current-password" value={verify.currentPassword} onChange={(ev) => setVerify((f) => ({ ...f, currentPassword: ev.target.value }))} data-testid="input-ca-verify-password" /></div>
+              <div className="grid gap-1"><Label>Your sign-in password or PIN</Label><p className="text-xs text-muted-foreground">Enter what you type to sign in. If you sign in with your worker number and PIN, enter your PIN — not a saved browser password.</p><Input type="password" autoComplete="off" value={verify.currentPassword} onChange={(ev) => setVerify((f) => ({ ...f, currentPassword: ev.target.value }))} data-testid="input-ca-verify-password" /></div>
               <Button type="button" size="sm" disabled={verifyMut.isPending || !verify.step || !verify.workerDocumentId || !verify.note.trim() || !verify.confirmSigned || !verify.currentPassword}
                 onClick={() => verifyMut.mutate()} data-testid="button-ca-verify-existing">Verify signed copy</Button>
               <p className="text-xs text-muted-foreground">The file is copied into encrypted private storage. The W-9 is still reviewed during approval.</p>
@@ -277,7 +302,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
 export interface ExistingWorkerSummary {
   workerId: string; firstName: string | null; lastName: string | null; employeeNumber: string | null;
   workerType: string | null; onboardingId: string | null; onboardingStatus: string | null;
-  nextAction: "start" | "resume" | "verified" | "employee";
+  nextAction: "start" | "resume" | "verified" | "employee" | "closed";
 }
 
 /**
@@ -293,6 +318,7 @@ export function ExistingWorkerNotice({ worker, onDismiss }: { worker: ExistingWo
   const line = worker.nextAction === "start" ? "They have no contractor onboarding yet. Start it for this existing record; their number, documents, contracts, invoices and payments are kept."
     : worker.nextAction === "resume" ? "Their contractor onboarding is already open. Resume it to see what is outstanding."
     : worker.nextAction === "verified" ? "Their contractor onboarding is already approved."
+    : worker.nextAction === "closed" ? "That record is terminated, so no new onboarding can be started on it. Open it to review or reactivate it; do not create another record."
     : "They are on file as an employee, so contractor onboarding does not apply. Open their record to change their classification first.";
   return (
     <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm space-y-2" role="status" data-testid="notice-existing-worker">

@@ -367,6 +367,55 @@ async function main() {
       r = await adminA.req("POST", `/api/workers/${ex}/contractor-onboarding/start`, { confirmEndsLegacyExemption: true });
       check("…and starts once confirmed", r.status === 201, r.body);
     } else check("(legacy exemptions table absent in this database — skipped)", true);
+
+    console.log("\n— merged duplicate record + cancelled onboarding (lifecycle) —");
+    const surv = crypto.randomUUID(), dupW = crypto.randomUUID();
+    const survEmail = `zz-surv-${sfx}@example.test`, dupEmail = `zz-dup-${sfx}@example.test`;
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, worker_type, contractor_type, status, is_active, employee_number, work_email)
+                      VALUES ($1,$2,'ZZ','Merge${sfx}','contractor','invoice','active',true,'2790',$3)`, [surv, co.A, survEmail]);
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, worker_type, contractor_type, status, is_active, email)
+                      VALUES ($1,$2,'ZZ','Merge${sfx}','contractor','invoice','terminated',false,$3)`, [dupW, co.A, dupEmail]);
+    const dupOnb = (await pool.query(`INSERT INTO worker_onboarding (company_id, worker_id, worker_type, package_key, status, started_at)
+                      VALUES ($1,$2,'contractor','contractor_hub_v2','cancelled',NOW()) RETURNING id`, [co.A, dupW])).rows[0].id as string;
+    await pool.query(`INSERT INTO onboarding_steps (onboarding_id, company_id, worker_id, step_key, step_type, title, sequence, required, status, assigned_to_role)
+                      VALUES ($1,$2,$3,'w9','document','W-9',1,true,'not_started','worker'), ($1,$2,$3,'contractor_agreement','document','Agreement',2,true,'not_started','worker')`, [dupOnb, co.A, dupW]);
+    await pool.query(`INSERT INTO onboarding_audit_log (company_id, worker_id, onboarding_id, actor_type, event_type, after_json)
+                      VALUES ($1,$2,$3,'system','worker_records_merged',$4)`, [co.A, dupW, dupOnb, JSON.stringify({ survivorWorkerId: surv, archivedWorkerId: dupW })]);
+    r = await adminA.req("GET", `/api/workers/${dupW}/contractor-eligibility`);
+    check("archived duplicate: lifecycle archived_duplicate naming the surviving worker number", r.body?.lifecycle?.state === "archived_duplicate" && r.body.lifecycle.closed === true
+      && r.body.lifecycle.mergedInto?.workerId === surv && r.body.lifecycle.mergedInto?.employeeNumber === "2790", r.body?.lifecycle);
+    check("archived duplicate: cancelled onboarding is not shown as in progress", r.body?.onboarding?.state === "not_started" && r.body.onboarding.onboardingId === null, r.body?.onboarding);
+    check("archived duplicate: only action is to open the surviving record; nothing sendable",
+      JSON.stringify(r.body?.adminActions) === JSON.stringify(["open_surviving_record"]) && r.body.deliveries.every((d: any) => d.canSend === false), r.body?.adminActions);
+    r = await adminA.req("POST", `/api/workers/${dupW}/contractor-onboarding/start`, {});
+    check("archived duplicate: start onboarding refused (409 archived_duplicate), nothing created",
+      r.status === 409 && r.body?.code === "archived_duplicate" && await count(`SELECT count(*)::int n FROM worker_onboarding WHERE worker_id=$1`, [dupW]) === 1, r.body);
+    for (const [label, path, body] of [
+      ["send W-9", `/api/contractor-onboarding/${dupOnb}/esign/w9`, {}],
+      ["send invite", `/api/contractor-onboarding/${dupOnb}/invite`, {}],
+      ["verify existing copy", `/api/contractor-onboarding/${dupOnb}/verify-existing-document`, { step: "w9", workerDocumentId: crypto.randomUUID(), note: "x", confirmSigned: true, currentPassword: pw }],
+      ["approve", `/api/contractor-onboarding/${dupOnb}/review`, { decision: "approve", currentPassword: pw }],
+    ] as [string, string, unknown][]) {
+      r = await adminA.req("POST", path, body);
+      check(`cancelled onboarding: ${label} refused with 409 onboarding_closed`, r.status === 409 && r.body?.code === "onboarding_closed", { status: r.status, body: r.body });
+    }
+    check("archived duplicate stays terminated (never reactivated)", (await pool.query(`SELECT status::text s, is_active a FROM workers WHERE id=$1`, [dupW])).rows[0].s === "terminated");
+    r = await adminA.req("GET", `/api/contractor-onboarding?companyId=${co.A}`);
+    const listed = JSON.stringify(r.body ?? "");
+    check("onboarding list omits the cancelled onboarding", r.status === 200 && !listed.includes(dupOnb), r.status);
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "ZZ", lastName: `Merge${sfx}`, email: dupEmail });
+    check("re-adding with the archived duplicate's email points at the surviving record, no new worker",
+      r.status === 409 && r.body?.existingWorker?.workerId === surv && r.body.existingWorker.nextAction === "start"
+      && await count(`SELECT count(*)::int n FROM workers WHERE company_id=$1 AND last_name=$2`, [co.A, `Merge${sfx}`]) === 2, r.body);
+    r = await adminA.req("GET", `/api/workers/${surv}/contractor-eligibility`);
+    check("surviving record: active lifecycle, email + company shown, start offered",
+      r.body?.lifecycle?.state === "active" && r.body.identity?.email === survEmail && /ZZ ELIG A /.test(r.body.identity?.companyName ?? "") && r.body.adminActions.includes("start_onboarding"), { l: r.body?.lifecycle, i: r.body?.identity });
+    r = await adminB.req("GET", `/api/workers/${dupW}/contractor-eligibility`);
+    check("other company cannot read the archived record", r.status === 404 || r.status === 403, r.status);
+    const fresh = crypto.randomUUID();
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, worker_type, contractor_type, status, is_active) VALUES ($1,$2,'ZZ','Fresh${sfx}','contractor','hourly','inactive_temporary',false)`, [fresh, co.A]);
+    r = await adminA.req("GET", `/api/workers/${fresh}/contractor-eligibility`);
+    check("new contractor awaiting onboarding shows pending onboarding, not terminated", r.body?.lifecycle?.state === "pending_onboarding" && r.body.lifecycle.closed === false, r.body?.lifecycle);
   } finally {
     if (server) await server.stop();
     const workers = (await pool.query(`SELECT id FROM workers WHERE company_id = ANY($1)`, [companyIds])).rows.map((x: any) => x.id);

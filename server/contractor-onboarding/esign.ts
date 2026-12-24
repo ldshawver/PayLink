@@ -32,6 +32,7 @@
  * or signing tokens. Never logged or audited: names, emails, URLs, field values.
  */
 import { sql } from "drizzle-orm";
+import { openOnboarding } from "./worker-lifecycle";
 import { NO_SIGNER_MESSAGE, chooseSigner, type Signer } from "./signing-authority";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
@@ -736,7 +737,9 @@ export async function listDeliveryStatus(companyId: string): Promise<Record<stri
 /** The contractor's own onboarding id (same company, same worker), or null. */
 export async function findOwnContractorOnboardingId(companyId: string, workerId: string): Promise<string | null> {
   const r = firstRow<{ id: string }>(await db.execute(sql`
-    SELECT id FROM worker_onboarding WHERE company_id = ${companyId} AND worker_id = ${workerId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
-     ORDER BY created_at DESC LIMIT 1`));
+    SELECT o.id FROM worker_onboarding o JOIN workers w ON w.id = o.worker_id AND w.company_id = o.company_id
+     WHERE o.company_id = ${companyId} AND o.worker_id = ${workerId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
+       AND ${openOnboarding("o")} AND w.status::text <> 'terminated'
+     ORDER BY o.created_at DESC LIMIT 1`));
   return r?.id ?? null;
 }
