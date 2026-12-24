@@ -174,7 +174,8 @@ const welcomeQueue = read("server/contractor-onboarding/welcome-queue.ts");
 const ui = read("client/src/components/contractor-onboarding/review-queue.tsx");
 const routes = read("server/routes.ts");
 for (const [file, src, opts] of [
-  ["server/contractor-onboarding/adi.ts", adi, { allowImports: /^(drizzle-orm|\.\/create)$/ }],
+  ["server/contractor-onboarding/adi.ts", adi, { allowImports: /^(drizzle-orm|\.\/create|\.\/evidence)$/ }],
+  ["server/contractor-onboarding/evidence.ts", read("server/contractor-onboarding/evidence.ts"), { allowImports: /^drizzle-orm$/ }],
   ["server/contractor-onboarding/review.ts", rev, { allowImports: SERVER_ALLOW }],
   // PR 9: the approval transaction queues the welcome email through a database-only module.
   ["server/contractor-onboarding/welcome-queue.ts", welcomeQueue, { allowImports: /^drizzle-orm$/ }],

@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/components/contractor-hub/job-board";
+import { MyContractorRequirementsCard } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
 
 // ─── Error Boundary ──────────────────────────────────────────────────────────
@@ -9026,6 +9027,7 @@ export default function ContractorHubPage() {
             )}
 
             {/* Jobs (job board) */}
+            {section === "jobs" && !isAdmin && <div className="mb-4"><MyContractorRequirementsCard context="jobs" /></div>}
             {section === "jobs" && (
               <JobBoardSection user={user} initialJobId={deepLinkJobId} onNavigate={(s, id) => handleSectionChange(s, id)} />
             )}
@@ -9285,6 +9287,7 @@ export default function ContractorHubPage() {
             {/* Invoices */}
             {section === "invoices" && (
               <div className="space-y-4">
+                {!isAdmin && <MyContractorRequirementsCard context="invoices" />}
                 <div className="flex items-center gap-2 flex-wrap">
                   <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search invoices..." className="h-8 max-w-xs" data-testid="input-search-invoices" />
                   <Select value={statusFilter} onValueChange={setStatusFilter}>

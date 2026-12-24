@@ -18,6 +18,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ContractorAccessPanel } from "@/components/contractor-hub/contractor-requirements";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -1054,6 +1055,12 @@ function EmployeeTab() {
           <DialogHeader><DialogTitle>Edit Employee</DialogTitle></DialogHeader>
           <EmployeeDialogBoundary onClose={() => { setEditOpen(false); setEditWorker(null); resetForm(); }}>
             {renderForm(true)}
+            {editWorker?.workerType === "contractor" && (
+              <Card className="mt-4" data-testid="card-edit-contractor-access">
+                <CardHeader className="pb-2"><CardTitle className="text-base">Contractor access</CardTitle></CardHeader>
+                <CardContent><ContractorAccessPanel workerId={editWorker.id} /></CardContent>
+              </Card>
+            )}
           </EmployeeDialogBoundary>
         </DialogContent>
       </Dialog>
@@ -3351,6 +3358,7 @@ function UserAccountsTab() {
   const [open, setOpen] = useState(false);
   const [editItem, setEditItem] = useState<UserAccount | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [contractorAccessId, setContractorAccessId] = useState<string | null>(null);
   const defaultForm = { username: "", password: "", role: "employee", companyId: "", workerId: "", isActive: true };
   const [form, setForm] = useState(defaultForm);
 
@@ -3556,7 +3564,10 @@ function UserAccountsTab() {
                     <TableCell>{getCompanyName(w.companyId)}</TableCell>
                     <TableCell>{acct?.username || "—"}</TableCell>
                     <TableCell><AccountStatusBadge status={st} issue={acct?.issue} testId={`badge-account-${w.id}`} /></TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-2 whitespace-nowrap">
+                      {w.workerType === "contractor" && (
+                        <Button size="sm" variant="outline" onClick={() => setContractorAccessId(w.id)} data-testid={`button-contractor-access-${w.id}`}>Contractor access</Button>
+                      )}
                       {canSendInvite(st) && (
                         <Button size="sm" variant="outline" disabled={inviteMutation.isPending || !(w.email || w.workEmail)}
                           onClick={() => inviteMutation.mutate(w.id)} data-testid={`button-account-invite-${w.id}`}>
@@ -3571,6 +3582,13 @@ function UserAccountsTab() {
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={!!contractorAccessId} onOpenChange={(o) => { if (!o) setContractorAccessId(null); }}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Contractor access{(() => { const cw = allWorkers?.find((x) => x.id === contractorAccessId); return cw ? ` — ${cw.firstName} ${cw.lastName}` : ""; })()}</DialogTitle></DialogHeader>
+          {contractorAccessId && <ContractorAccessPanel workerId={contractorAccessId} />}
+        </DialogContent>
+      </Dialog>
 
       <h4 className="text-base font-semibold">Login accounts</h4>
       {isLoading ? (

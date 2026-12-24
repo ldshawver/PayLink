@@ -133,10 +133,11 @@ import { issueTaxForm, listOwnTaxForms, openOwnTaxForm, TAX_FORM_MAX_BYTES } fro
 import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } from "./contractor-onboarding/emergency-contact";
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep, onboardingRequestForEvent, sweepOnboardingSignatures } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
-import { resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
+import { onboardingCompanyAllowed, resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
 import { assignSigningAuthority, canManageSigningAuthority, revokeSigningAuthority, signingAuthorityOverview } from "./contractor-onboarding/signing-authority";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
+import { describeContractorEligibility, listVerifiableDocuments, normalizeVerifyExistingInput, startExistingContractorOnboarding, verifyExistingSignedDocument } from "./contractor-onboarding/eligibility";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
 import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
 import { notifyStaffWhenReadySafe } from "./contractor-onboarding/completion";
@@ -3649,7 +3650,22 @@ function hashSigningToken(token: string): string {
         account = { mode: accountReq?.mode || "none", status: "error", reason: "Account step failed; the employee was still created." };
       }
 
-      res.status(201).json({ ...worker, account });
+      // A contractor added here gets the Contractor Hub onboarding checklist for
+      // THIS worker (W-9, agreement, ID, emergency contact, approval), so the
+      // marketplace gate shows specific requirements instead of "not started".
+      // Never fails the creation; an administrator can start it later.
+      let contractorOnboarding: { onboardingId: string } | { error: string } | null = null;
+      if (worker.workerType === "contractor") {
+        try {
+          const started = await startExistingContractorOnboarding({ companyId: worker.companyId, workerId: worker.id, actorUserId: req.session.userId! });
+          contractorOnboarding = started.ok ? { onboardingId: started.onboardingId } : { error: started.message };
+        } catch (obErr) {
+          console.error("[worker contractor onboarding]", (obErr as Error)?.message);
+          contractorOnboarding = { error: "Contractor onboarding could not be started; start it from Account Access." };
+        }
+      }
+
+      res.status(201).json({ ...worker, account, ...(contractorOnboarding ? { contractorOnboarding } : {}) });
     } catch (error: any) {
       console.error("Failed to create worker:", error);
       if (error instanceof EmployeeNumberExhaustedError) {
@@ -4266,9 +4282,14 @@ function hashSigningToken(token: string): string {
 
   // The contractor's own documents: start (same idempotent path) and fetch the
   // live signing link. Company and worker come from the session, never the request.
+  // The session's own contractor worker. Contractors created on the Workers page
+  // (or given a PIN login) often have an 'employee'-role login; the worker
+  // record — a contractor in the login's own company — is what decides.
   const ownContractor = async (req: any) => {
     const u = await storage.getUser(req.session.userId!);
-    if (!u || u.role !== "contractor" || !u.workerId || !u.companyId) return null;
+    if (!u || (u.role !== "contractor" && u.role !== "employee") || !u.workerId || !u.companyId) return null;
+    const w = await storage.getWorker(u.workerId);
+    if (!w || w.workerType !== "contractor" || w.companyId !== u.companyId) return null;
     return { userId: u.id, workerId: u.workerId as string, companyId: u.companyId as string };
   };
   app.post("/api/my-onboarding/esign/:kind", requireAuth, requireCsrfToken, async (req, res) => {
@@ -4296,6 +4317,8 @@ function hashSigningToken(token: string): string {
     try {
       const me = await ownContractor(req);
       if (!me) return res.status(404).json({ message: "Onboarding record not found." });
+      // Signed in with their own linked login (PIN or password): account setup is done.
+      await db.transaction((tx) => completeContractorAccountSetupStep(tx, me));
       const summary = await ownOnboardingSummary(me.companyId, me.workerId);
       if (!summary) return res.status(404).json({ message: "Onboarding record not found." });
       res.setHeader("Cache-Control", "no-store");
@@ -4432,6 +4455,88 @@ function hashSigningToken(token: string): string {
     } catch (e) {
       console.error("GET /api/my-onboarding/esign/:kind/link failed:", (e as Error)?.message);
       res.status(500).json({ message: "Could not load the signing link." });
+    }
+  });
+
+  // ── Contractor eligibility: exactly what a contractor may do, and why not ──
+  // Read-only explanation (contractor-onboarding/eligibility.ts). The gate stays
+  // the only authorization for gated actions; nothing here grants access.
+  app.get("/api/my-contractor-eligibility", requireAuth, async (req, res) => {
+    try {
+      const me = await ownContractor(req);
+      if (!me) return res.status(404).json({ message: "No contractor record is linked to this sign-in." });
+      // The contractor is signed in with their own linked login: account setup is done.
+      await db.transaction((tx) => completeContractorAccountSetupStep(tx, me));
+      const e = await describeContractorEligibility(db, me.workerId);
+      if (!e || !e.applicable) return res.status(404).json({ message: "No contractor record is linked to this sign-in." });
+      res.setHeader("Cache-Control", "no-store");
+      const { adminActions: _hidden, ...own } = e;
+      res.json(own);
+    } catch (e) {
+      console.error("GET /api/my-contractor-eligibility failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not load your requirements." });
+    }
+  });
+
+  const eligibilityWorkerCompany = async (req: any, mode: "view" | "manage") => {
+    const actingUser = await storage.getUser(req.session.userId!);
+    const id = String(req.params.id || "");
+    if (!actingUser || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const w = await storage.getWorker(id);
+    if (!w?.companyId || !(await onboardingCompanyAllowed(actingUser, w.companyId, mode))) return null;
+    return { actingUser, workerId: w.id, companyId: w.companyId };
+  };
+
+  app.get("/api/workers/:id/contractor-eligibility", requireAuth, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const scope = await eligibilityWorkerCompany(req, "view");
+      if (!scope) return res.status(404).json({ message: "Worker not found." });
+      const e = await describeContractorEligibility(db, scope.workerId);
+      if (!e) return res.status(404).json({ message: "Worker not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(e.applicable ? { ...e, documentsOnFile: await listVerifiableDocuments(scope.companyId, scope.workerId) } : e);
+    } catch (e) {
+      console.error("GET /api/workers/:id/contractor-eligibility failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not load contractor requirements." });
+    }
+  });
+
+  // Start Contractor Hub onboarding for an EXISTING contractor (never creates a worker or login).
+  app.post("/api/workers/:id/contractor-onboarding/start", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const scope = await eligibilityWorkerCompany(req, "manage");
+      if (!scope) return res.status(404).json({ message: "Worker not found." });
+      const r = await startExistingContractorOnboarding({ companyId: scope.companyId, workerId: scope.workerId, actorUserId: scope.actingUser.id,
+        confirmEndsLegacyExemption: req.body?.confirmEndsLegacyExemption === true });
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
+      await notifyStaffWhenReadySafe(r.onboardingId);
+      res.status(r.outcome === "started" ? 201 : 200).json(r);
+    } catch (e) {
+      console.error("POST /api/workers/:id/contractor-onboarding/start failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not start contractor onboarding." });
+    }
+  });
+
+  // Verify an already-signed agreement or W-9 that is on file in the worker's Documents.
+  // Administrator only, after re-entering their password; audited; the W-9 still
+  // needs the normal approval review.
+  app.post("/api/contractor-onboarding/:id/verify-existing-document", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
+      if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      const parsed = normalizeVerifyExistingInput(req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+      const auth = await reauthenticateReviewer(actingUser.id, req.body?.currentPassword);
+      if (auth === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Try again later." });
+      if (auth !== "ok") return res.status(403).json({ code: "reauth_failed", message: "Your password is incorrect." });
+      const r = await verifyExistingSignedDocument({ companyId, onboardingId: String(req.params.id), actor: privateActor(actingUser), input: parsed.value, uploadDir: resolvedUploadDir });
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
+      await notifyStaffWhenReadySafe(String(req.params.id));
+      res.json(r);
+    } catch (e) {
+      console.error("POST /api/contractor-onboarding/:id/verify-existing-document failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not verify the document." });
     }
   });
 
