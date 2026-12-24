@@ -5,6 +5,7 @@
  * from environment/Replit Secrets and are never returned to the browser.
  */
 import crypto from "crypto";
+import { assertNotDemo } from "../demo-guard";
 
 function normalizeBaseUrl(url: string): string {
   return url.replace(/\/+$/, "");
@@ -98,6 +99,7 @@ export function serializeDocumensoError(error: any) {
 /** A Documenso call that hangs longer than this fails; for a create, the caller must treat that as "outcome unknown". */
 export const DOCUMENSO_TIMEOUT_MS = 30_000;
 async function apiJson<T = any>(method: string, endpoint: string, body?: any): Promise<T> {
+  assertNotDemo("E-signature (Documenso)");
   const res = await fetch(`${getBaseUrl()}${endpoint}`, {
     method,
     signal: AbortSignal.timeout(DOCUMENSO_TIMEOUT_MS),
@@ -273,6 +275,7 @@ export async function createDocumensoDocument({
   form.append("payload", JSON.stringify(payload));
   form.append("files", new Blob([pdfBuffer], { type: "application/pdf" }), `${title.replace(/[^a-z0-9._-]+/gi, "-") || "document"}.pdf`);
 
+  assertNotDemo("E-signature (Documenso)");
   const createRes = await fetch(`${getBaseUrl()}/envelope/create`, {
     method: "POST",
     headers: { Authorization: getApiKey(), Accept: "application/json" },
