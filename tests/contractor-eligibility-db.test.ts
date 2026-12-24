@@ -416,6 +416,22 @@ async function main() {
     await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, worker_type, contractor_type, status, is_active) VALUES ($1,$2,'ZZ','Fresh${sfx}','contractor','hourly','inactive_temporary',false)`, [fresh, co.A]);
     r = await adminA.req("GET", `/api/workers/${fresh}/contractor-eligibility`);
     check("new contractor awaiting onboarding shows pending onboarding, not terminated", r.body?.lifecycle?.state === "pending_onboarding" && r.body.lifecycle.closed === false, r.body?.lifecycle);
+
+    console.log("\n— PIN sign-in on a worker linked to a platform account and a company login —");
+    const pinW = crypto.randomUUID(), pin = String(crypto.randomInt(100000, 999999));
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, worker_type, status, is_active, employee_number, pin)
+                      VALUES ($1,$2,'ZZ','Pin${sfx}','employee','active',true,'2791',$3)`, [pinW, co.A, pin]);
+    const platU = crypto.randomUUID(), coU = crypto.randomUUID(); userIds.push(platU, coU);
+    await pool.query(`INSERT INTO users (id, username, password, role, company_id, worker_id, is_active, created_at) VALUES ($1,$2,$3,'platform_super_admin',NULL,$4,true, NOW() - interval '1 day')`, [platU, `zz_plat_${sfx}`, await bcrypt.hash(`other-${sfx}`, 10), pinW]);
+    await pool.query(`INSERT INTO users (id, username, password, role, company_id, worker_id, is_active) VALUES ($1,$2,$3,'admin',$4,$5,true)`, [coU, `zz_pinco_${sfx}`, await bcrypt.hash(pin, 10), co.A, pinW]);
+    const pd = new Device(server!.baseUrl);
+    r = await pd.req("POST", "/api/auth/pin-login", { employeeNumber: "2791", pin });
+    check("PIN sign-in opens the company login, never the platform account", r.status === 200 && r.body?.id === coU && r.body.role === "admin", { status: r.status, id: r.body?.id === platU ? "PLATFORM" : r.body?.id });
+    await pool.query(`UPDATE users SET is_active = false WHERE id = $1`, [coU]);
+    await pool.query(`UPDATE users SET worker_id = NULL WHERE id = $1`, [coU]);
+    r = await new Device(server!.baseUrl).req("POST", "/api/auth/pin-login", { employeeNumber: "2791", pin });
+    check("worker linked only to a platform account: PIN sign-in refused (403), no login created",
+      r.status === 403 && await count(`SELECT count(*)::int n FROM users WHERE worker_id=$1`, [pinW]) === 1, { status: r.status, body: r.body });
   } finally {
     if (server) await server.stop();
     const workers = (await pool.query(`SELECT id FROM workers WHERE company_id = ANY($1)`, [companyIds])).rows.map((x: any) => x.id);

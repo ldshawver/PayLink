@@ -71,6 +71,7 @@ import {
   type EndpointReproResult,
 } from "./app-doctor/revalidation-logic";
 import { evaluateUserProvisioning } from "./auth/user-provisioning-guard.js";
+import { choosePinLoginUser } from "./auth/pin-login-user";
 import { evaluateScheduleAccess } from "./auth/schedule-access-guard.js";
 import {
   isPlatformCompanyBypassRole, isPlatformOrgAdminRole, normalizeRequestedCompanyId,
@@ -2799,7 +2800,11 @@ function hashSigningToken(token: string): string {
       if (!worker.isActive) {
         return res.status(403).json({ message: "This employee account is inactive" });
       }
-      let user = await storage.getUserByWorkerId(worker.id);
+      const pinChoice = await choosePinLoginUser(db, { id: worker.id, companyId: worker.companyId ?? null });
+      if (pinChoice.kind === "platform_only") {
+        return res.status(403).json({ message: "This account signs in with a username and password, not a PIN." });
+      }
+      let user = pinChoice.kind === "user" ? await storage.getUser(pinChoice.userId) : undefined;
       if (!user) {
         const hashedPassword = await bcrypt.hash(pin, 10);
         user = await storage.createUser({
@@ -4933,7 +4938,11 @@ function hashSigningToken(token: string): string {
       if (!worker.isActive) {
         return res.status(403).json({ message: "This employee account is inactive" });
       }
-      let user = await storage.getUserByWorkerId(worker.id);
+      const pinChoice = await choosePinLoginUser(db, { id: worker.id, companyId: worker.companyId ?? null });
+      if (pinChoice.kind === "platform_only") {
+        return res.status(403).json({ message: "This account signs in with a username and password, not a PIN." });
+      }
+      let user = pinChoice.kind === "user" ? await storage.getUser(pinChoice.userId) : undefined;
       if (!user) {
         const hashedPassword = await bcrypt.hash(pin, 10);
         user = await storage.createUser({
