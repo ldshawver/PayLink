@@ -5,7 +5,7 @@
       "description": "Deterministic unit/static tests. No database, no network, no external service, no live server. Safe to run on every PR with zero configuration. This is the GitHub Actions required check.",
       "blocksMerge": true,
       "prerequisites": [],
-      "fileCount": 159,
+      "fileCount": 163,
       "files": [
         "server/__tests__/api-json-guard.test.ts",
         "server/__tests__/auth-guard.test.ts",
@@ -19,6 +19,7 @@
         "server/__tests__/schedule-access-guard.test.ts",
         "server/__tests__/schedule-copy-week.test.ts",
         "server/__tests__/user-provisioning-guard.test.ts",
+        "tests/worker-account-status.test.ts",
         "tests/app-doctor-operational-hub-static.test.ts",
         "tests/app-doctor-revalidation.test.ts",
         "tests/check-micr-render.test.ts",
@@ -165,6 +166,9 @@
         "tests/company-branding.test.ts",
         "tests/company-logo-forms.test.ts",
         "tests/proposal-actions-mobile-static.test.ts",
+        "tests/onboarding-esign-delivery-static.test.ts",
+        "tests/onboarding-startup-schema-static.test.ts",
+        "tests/private-documents-backup-static.test.ts",
         "server/__tests__/saas-metrics.test.ts"
       ]
     },
@@ -174,7 +178,7 @@
       "prerequisites": [
         "TEST_DATABASE_URL (disposable database only)"
       ],
-      "fileCount": 66,
+      "fileCount": 69,
       "files": [
         "tests/contractor-invoice-exactly-once-db.test.ts",
         "tests/vendor-expense-cut-check-db.test.ts",
@@ -185,6 +189,7 @@
         "tests/dashboard-exceptions-messages-workers-db.test.ts",
         "tests/messages-send-tenant-scope-db.test.ts",
         "tests/multi-company-employee-admin-db.test.ts",
+        "tests/worker-account-access-db.test.ts",
         "tests/contractor-contract-email-projection-db.test.ts",
         "tests/proposal-send-idempotency-db.test.ts",
         "tests/worker-create-invoiced-contractor-http.test.ts",
@@ -234,6 +239,8 @@
         "tests/contractor-onboarding-esign-complete-db.test.ts",
         "tests/contractor-onboarding-review-db.test.ts",
         "tests/contractor-onboarding-gate-db.test.ts",
+        "tests/contractor-eligibility-db.test.ts",
+        "tests/contractor-invoice-admin-lifecycle-db.test.ts",
         "tests/contractor-full-onboarding-db.test.ts",
         "tests/contractor-easy-onboarding-db.test.ts",
         "tests/contractor-tax-forms-db.test.ts",
@@ -241,7 +248,9 @@
         "tests/company-branding-db.test.ts",
         "tests/check-icon-and-date-render-db.test.ts",
         "tests/w9-company-authorization-db.test.ts",
-        "tests/cross-company-contract-signer-db.test.ts"
+        "tests/cross-company-contract-signer-db.test.ts",
+        "tests/onboarding-esign-delivery-db.test.ts",
+        "tests/company-signing-authority-db.test.ts"
       ]
     },
     "e2e": {

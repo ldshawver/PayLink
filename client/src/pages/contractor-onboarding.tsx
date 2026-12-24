@@ -11,9 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { canAdministerContractorOnboarding } from "@/lib/roles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SigningAuthorityCard } from "@/components/contractor-onboarding/signing-authority-card";
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
+import { ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { FileSignature, Loader2, Mail, UserPlus } from "lucide-react";
 
 type Step = { key: string; title: string; status: string; assignedToRole: string };
@@ -22,6 +24,16 @@ type Row = {
   employeeNumber: string | null; status: string; createdAt: string; steps: Step[];
 };
 
+/** Server-derived delivery status of one onboarding document (esign.ts deriveDeliveryStatus). */
+type DeliveryStatus = { state: string; code: string | null; message: string | null; sentAt: string | null; updatedAt: string | null; canSend: boolean; canCheck: boolean };
+const DELIVERY_LABEL: Record<string, string> = {
+  not_sent: "Not sent", pending_creation: "Being created", distributed: "Sent",
+  awaiting_company_signature: "Awaiting company signature", awaiting_contractor_signature: "Awaiting contractor signature",
+  verifying: "Signed, verifying", completed: "Completed", failed: "Failed",
+};
+const DELIVERY_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  completed: "default", failed: "destructive", not_sent: "outline",
+};
 const STATUS_LABEL: Record<string, string> = {
   invite_pending: "Invitation not sent",
   invite_sending: "Sending invitation…",
@@ -47,6 +59,7 @@ export default function ContractorOnboardingPage() {
   const isAdmin = canAdministerContractorOnboarding(user?.role);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "" });
   const [error, setError] = useState<string | null>(null);
+  const [existingWorker, setExistingWorker] = useState<ExistingWorkerSummary | null>(null);
 
   // Company this page works in. One eligible company: chosen automatically.
   // Several (company grants, platform administrators): a selector. Managers use
@@ -75,6 +88,7 @@ export default function ContractorOnboardingPage() {
   });
 
   const create = useMutation({
+    onMutate: () => { setExistingWorker(null); setError(null); },
     mutationFn: async () => {
       const res = await fetch("/api/contractor-onboarding", {
         method: "POST", credentials: "include",
@@ -82,16 +96,21 @@ export default function ContractorOnboardingPage() {
         body: JSON.stringify({ ...form, ...(companyId ? { companyId } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
+      if (res.status === 409 && body?.code === "duplicate_email" && body?.existingWorker) {
+        setExistingWorker(body.existingWorker);
+        throw new Error("");
+      }
       if (!res.ok) throw new Error(body?.message || "Could not add the contractor.");
       return body as { employeeNumber: string };
     },
     onSuccess: (r) => {
       setError(null);
+      setExistingWorker(null);
       setForm({ firstName: "", lastName: "", email: "" });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
       toast({ title: "Contractor added", description: `Employee number ${r.employeeNumber}. No email has been sent yet.` });
     },
-    onError: (e: Error) => setError(e.message),
+    onError: (e: Error) => setError(e.message || null),
   });
 
   const invite = useMutation({
@@ -116,9 +135,10 @@ export default function ContractorOnboardingPage() {
     },
   });
 
-  const { data: esignState } = useQuery<Record<string, Partial<Record<"contractor_agreement" | "w9", string>>>>({
+  const { data: esignState } = useQuery<Record<string, Partial<Record<"contractor_agreement" | "w9", DeliveryStatus>>>>({
     queryKey: ["/api/contractor-onboarding/esign-state", companyId], queryFn: () => getScoped("/api/contractor-onboarding/esign-state"),
     enabled: !needsCompany,
+    refetchInterval: 60000,
   });
   const esign = useMutation({
     mutationFn: async ({ onboardingId, kind }: { onboardingId: string; kind: "contractor_agreement" | "w9" }) => {
@@ -132,9 +152,17 @@ export default function ContractorOnboardingPage() {
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
-      toast({ title: r.outcome === "sent" ? "Sent for signature" : "Already sent", description: r.outcome === "sent" ? "Documenso emailed the contractor a signing link." : "No second document was created." });
+      toast({
+        title: r.outcome === "sent" ? "Sent for signature" : r.outcome === "in_progress" ? "Being created" : "Already sent",
+        description: r.outcome === "sent" ? "Documenso emailed the first signer a signing link."
+          : r.outcome === "in_progress" ? "Documenso is still creating this document. Its status updates on this page." : "No second document was created.",
+      });
     },
-    onError: (e: Error) => toast({ title: "Document not sent", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => {
+      // The outcome is also stored and shown in the row, not just here.
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
+      toast({ title: "Document not sent", description: e.message, variant: "destructive" });
+    },
   });
 
   const REFRESH_TEXT: Record<string, string> = {
@@ -219,6 +247,7 @@ export default function ContractorOnboardingPage() {
                   onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               {error && <p role="alert" className="sm:col-span-3 text-sm text-destructive" data-testid="text-create-error">{error}</p>}
+              {existingWorker && <div className="sm:col-span-3"><ExistingWorkerNotice worker={existingWorker} onDismiss={() => setExistingWorker(null)} /></div>}
               <div className="sm:col-span-3">
                 <Button type="submit" disabled={create.isPending} data-testid="button-add-contractor">
                   {create.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <UserPlus className="h-4 w-4 mr-2" />}
@@ -268,32 +297,38 @@ export default function ContractorOnboardingPage() {
                             {r.steps.some((s) => s.key === "government_id" && (s.status === "submitted" || s.status === "completed")) && (
                               <div className="mb-1.5"><PrivateDocsButton onboardingId={r.onboardingId} /></div>
                             )}
-                            {r.steps.some((s) => s.key === "account_setup" && s.status === "completed") && (
-                              <div className="flex flex-col gap-1.5">
-                                {([["contractor_agreement", "Agreement"], ["w9", "W-9"]] as const).map(([kind, label]) => {
-                                  const st = esignState?.[r.onboardingId]?.[kind];
-                                  const stepDone = r.steps.some((s) => s.key === kind && s.status === "completed");
-                                  if (stepDone) return <span key={kind} className="text-xs text-muted-foreground">{label}: signed</span>;
-                                  if (st) return (
-                                    <span key={kind} className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid={`text-esign-${kind}-${r.onboardingId}`}>
-                                      {label}: {st === "creating" ? "sending…" : "sent"}
-                                      {st === "sent_for_signature" && (
+                            <div className="flex flex-col gap-1.5">
+                              {([["contractor_agreement", "Agreement"], ["w9", "W-9"]] as const).map(([kind, label]) => {
+                                const st = esignState?.[r.onboardingId]?.[kind];
+                                const stepDone = r.steps.some((s) => s.key === kind && s.status === "completed");
+                                const state = stepDone ? "completed" : st?.state ?? "not_sent";
+                                return (
+                                  <div key={kind} className="text-xs" data-testid={`esign-status-${kind}-${r.onboardingId}`} data-state={state}>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-medium">{label}:</span>
+                                      <Badge variant={DELIVERY_VARIANT[state] ?? "secondary"} className="text-[11px] px-1.5 py-0">{DELIVERY_LABEL[state] ?? state}</Badge>
+                                      {st?.canCheck && (
                                         <Button size="sm" variant="ghost" className="h-6 px-2" disabled={refreshEsign.isPending}
                                           data-testid={`button-esign-refresh-${kind}-${r.onboardingId}`}
                                           onClick={() => refreshEsign.mutate({ onboardingId: r.onboardingId, kind })}>Check status</Button>
                                       )}
-                                    </span>
-                                  );
-                                  return (
-                                    <Button key={kind} size="sm" variant="outline" disabled={esign.isPending}
-                                      data-testid={`button-esign-${kind}-${r.onboardingId}`}
-                                      onClick={() => esign.mutate({ onboardingId: r.onboardingId, kind })}>
-                                      <FileSignature className="h-4 w-4 mr-1.5" />Send {label}
-                                    </Button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                      {!stepDone && st?.canSend && (
+                                        <Button size="sm" variant="outline" className="h-6 px-2" disabled={esign.isPending}
+                                          data-testid={`button-esign-${kind}-${r.onboardingId}`}
+                                          onClick={() => esign.mutate({ onboardingId: r.onboardingId, kind })}>
+                                          <FileSignature className="h-3.5 w-3.5 mr-1" />{state === "failed" ? "Send again" : `Send ${label}`}
+                                        </Button>
+                                      )}
+                                    </div>
+                                    {!stepDone && st?.message && (
+                                      <p className={state === "failed" ? "text-destructive mt-0.5" : "text-muted-foreground mt-0.5"} data-testid={`text-esign-${kind}-${r.onboardingId}`}>
+                                        {st.message}{st.code && state === "failed" ? ` (${st.code})` : ""}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
@@ -307,6 +342,8 @@ export default function ContractorOnboardingPage() {
       </Card>
 
       {!needsCompany && <ReviewQueueCard canApprove={isAdmin} companyId={companyId} />}
+
+      {isAdmin && !needsCompany && <SigningAuthorityCard companyId={companyId} />}
 
       {isAdmin && !needsCompany && <EsignTemplatesCard companyId={companyId} />}
     </div>
