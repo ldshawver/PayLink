@@ -14,6 +14,7 @@ import {
   type ResolvedSignerEmail,
   normalizeEmail,
 } from "./identity-resolver";
+import { deriveWorkerAccountStatus, type WorkerAccountStatus } from "@shared/worker-account-status";
 
 function firstRow<T = any>(res: any): T | undefined {
   return (res?.rows?.[0] as T | undefined) ?? undefined;
@@ -292,11 +293,12 @@ export async function upsertIdentityLink(input: UpsertIdentityLinkInput): Promis
 
 // ── Worker account status (for the employee profile) ────────────────────────
 
-export type WorkerAccountStatus = "no_login" | "invited" | "active" | "suspended";
+export type { WorkerAccountStatus };
 
 export interface WorkerAccountState {
   workerId: string;
   status: WorkerAccountStatus;
+  issue: string | null;
   userId: string | null;
   username: string | null;
   inviteId: string | null;
@@ -305,53 +307,57 @@ export interface WorkerAccountState {
 }
 
 /**
- * Derive account/access status for every worker in a company in one query.
- * Returned as a map keyed by worker id. A worker with a linked, active `users`
- * row is `active`; linked but `is_active = false` is `suspended`; a pending
- * invite (and no user yet) is `invited`; otherwise `no_login`.
+ * Account/access status for EVERY worker in a company, keyed by worker id —
+ * including workers with no login, so a caller can tell "no login" apart from
+ * "status missing". Employee and contractor invitations both count (contractor
+ * invitations used to be ignored, so an invited contractor read as "No login").
+ * Platform accounts linked to a worker are not that company's login and are
+ * left out. The status rules are in shared/worker-account-status.ts.
  */
 export async function loadWorkerAccountStates(companyId: string): Promise<Map<string, WorkerAccountState>> {
   const map = new Map<string, WorkerAccountState>();
   if (!companyId) return map;
 
-  const users = await db.execute(sql`
-    SELECT w.id AS worker_id, u.id AS user_id, u.username AS username, u.is_active AS is_active
-    FROM workers w
-    JOIN users u ON u.worker_id = w.id
-    WHERE w.company_id = ${companyId}
-  `);
-  for (const r of (users.rows || []) as any[]) {
+  const rows = ((await db.execute(sql`
+    SELECT w.id AS worker_id,
+           COALESCE((SELECT json_agg(json_build_object('id', u.id, 'username', u.username, 'companyId', u.company_id, 'isActive', u.is_active IS NOT FALSE)
+                                     ORDER BY (u.is_active IS NOT FALSE) DESC, u.last_login_at DESC NULLS LAST, u.created_at)
+                       FROM users u WHERE u.worker_id = w.id AND COALESCE(u.role, '') NOT LIKE 'platform\\_%'), '[]'::json) AS logins,
+           EXISTS (SELECT 1 FROM identity_links il WHERE il.subject_type = 'worker' AND il.subject_id = w.id AND il.link_status = 'pending_review') AS needs_review,
+           i.id AS invite_id, i.email AS invite_email, i.expires_at AS invite_expires_at
+      FROM workers w
+      LEFT JOIN LATERAL (
+        SELECT id, email, expires_at FROM account_invites
+         WHERE company_id = w.company_id AND relationship_id = w.id
+           AND relationship_kind IN ('employee', 'contractor') AND status = 'pending'
+         ORDER BY expires_at DESC LIMIT 1) i ON TRUE
+     WHERE w.company_id = ${companyId}
+  `)).rows || []) as any[];
+
+  for (const r of rows) {
+    const logins = (r.logins || []) as { id: string; username: string; companyId: string | null; isActive: boolean }[];
+    const inviteExpiresAt = r.invite_expires_at ? new Date(r.invite_expires_at) : null;
+    const { status, issue } = deriveWorkerAccountStatus({
+      workerCompanyId: companyId, logins, linkNeedsReview: r.needs_review === true,
+      hasPendingInvite: !!r.invite_id, pendingInviteExpiresAt: inviteExpiresAt,
+    });
+    // An existing account wins over a stale invite.
+    const invite = logins.length === 0 && r.invite_id ? r : null;
     map.set(r.worker_id, {
-      workerId: r.worker_id,
-      status: r.is_active === false ? "suspended" : "active",
-      userId: r.user_id,
-      username: r.username ?? null,
-      inviteId: null,
-      inviteEmail: null,
-      inviteExpiresAt: null,
+      workerId: r.worker_id, status, issue,
+      userId: logins[0]?.id ?? null,
+      username: logins[0]?.username ?? null,
+      inviteId: invite?.invite_id ?? null,
+      inviteEmail: invite?.invite_email ?? null,
+      inviteExpiresAt: invite ? inviteExpiresAt : null,
     });
   }
-
-  const invites = await db.execute(sql`
-    SELECT relationship_id AS worker_id, id, email, expires_at
-    FROM account_invites
-    WHERE company_id = ${companyId} AND relationship_kind = 'employee'
-      AND status = 'pending' AND relationship_id IS NOT NULL
-  `);
-  for (const r of (invites.rows || []) as any[]) {
-    if (map.has(r.worker_id)) continue; // an existing account wins over a stale invite
-    map.set(r.worker_id, {
-      workerId: r.worker_id,
-      status: "invited",
-      userId: null,
-      username: null,
-      inviteId: r.id,
-      inviteEmail: r.email ?? null,
-      inviteExpiresAt: r.expires_at ? new Date(r.expires_at) : null,
-    });
-  }
-
   return map;
+}
+
+/** Kill an invitation whose email was not delivered, so it does not read as "pending". */
+export async function revokeUndeliveredInvite(inviteId: string): Promise<void> {
+  await db.execute(sql`UPDATE account_invites SET status = 'revoked', revoked_at = NOW() WHERE id = ${inviteId} AND status = 'pending'`);
 }
 
 /** Account/access status for one worker, company-scoped. */
@@ -360,7 +366,7 @@ export async function loadWorkerAccountState(
   companyId: string,
 ): Promise<WorkerAccountState> {
   const none: WorkerAccountState = {
-    workerId, status: "no_login", userId: null, username: null,
+    workerId, status: "not_provisioned", issue: null, userId: null, username: null,
     inviteId: null, inviteEmail: null, inviteExpiresAt: null,
   };
   if (!workerId || !companyId) return none;
@@ -456,11 +462,12 @@ export async function acceptInviteWithUser(
 }
 
 /**
- * Enable / disable a worker's login account (company-scoped). "Disable" flips
- * the linked users row to is_active = false — the existing login and requireAuth
- * checks already reject an inactive account, so no new enforcement path is
- * introduced. Also stamps invite_status for the profile display. Returns the
- * resulting status, or null if the worker has no linked account.
+ * Enable / disable a worker's login access (company-scoped). "Disable" flips
+ * EVERY company login linked to the worker to is_active = false, so a duplicate
+ * login cannot keep working after access was disabled; the existing login and
+ * requireAuth checks already reject an inactive account. "Enable" is refused
+ * while the account has a configuration error — that must be resolved first.
+ * Returns the resulting status, or null if the worker has no linked account.
  */
 export async function setWorkerAccountEnabled(
   workerId: string,
@@ -469,10 +476,15 @@ export async function setWorkerAccountEnabled(
 ): Promise<WorkerAccountStatus | null> {
   const state = await loadWorkerAccountState(workerId, companyId);
   if (!state.userId) return null;
-  await db.execute(sql`
+  if (enabled && state.status === "configuration_error") return "configuration_error";
+  const onlyUser = enabled ? state.userId : null;
+  const updated = await db.execute(sql`
     UPDATE users
     SET is_active = ${enabled}, invite_status = ${enabled ? "active" : "suspended"}
-    WHERE id = ${state.userId} AND company_id = ${companyId}
+    WHERE worker_id = ${workerId} AND company_id = ${companyId} AND COALESCE(role, '') NOT LIKE 'platform\\_%'
+      AND (${onlyUser}::varchar IS NULL OR id = ${onlyUser}::varchar)
+    RETURNING id
   `);
+  if (!updated.rows?.length) return null;
   return enabled ? "active" : "suspended";
 }

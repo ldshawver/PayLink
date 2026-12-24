@@ -15,7 +15,8 @@
  *                        must still be their own company
  *   tenant_access      — both companies resolve to the same tenant
  *   contractor_agreement — step completed, Documenso request completed with its
- *                        signed PDF, and the signed copy active in private storage
+ *                        signed PDF (or an administrator-verified existing signed
+ *                        copy, evidence.ts), and the signed copy active in private storage
  *   w9                 — same evidence as the agreement, and reviewed by an admin
  *   government_id      — ID file active in private storage, step completed and reviewed
  *   emergency_contact  — step completed and a stored emergency contact
@@ -41,6 +42,7 @@ import type { NextFunction, Request, Response } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
+import { hasVerifiedExistingDocument, loadVerifiedCopyRecords } from "./evidence";
 
 type Exec = { execute: (q: any) => Promise<any> };
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
@@ -59,7 +61,7 @@ export const GATE_GUIDANCE: Record<GateCode, string> = {
   worker_status: "The contractor account is not active yet.",
   company_access: "This contractor does not belong to this company.",
   tenant_access: "This contractor does not belong to this organization.",
-  onboarding_not_started: "Contractor onboarding has not been started. An administrator must add the contractor through Contractor Onboarding.",
+  onboarding_not_started: "Contractor onboarding has not been started. An administrator must start it from the contractor's Account Access panel.",
   contractor_agreement: "The independent-contractor agreement must be signed and verified.",
   w9: "The W-9 must be signed, verified and reviewed.",
   government_id: "A government ID must be uploaded and approved.",
@@ -121,8 +123,9 @@ export async function evaluateContractorGate(exec: Exec, args: { workerId: strin
   const steps = new Map<string, any>(((await exec.execute(sql`
     SELECT step_key, status, reviewed_by FROM onboarding_steps WHERE onboarding_id = ${o.id} AND company_id = ${w.company_id}`)).rows ?? []).map((s: any) => [s.step_key, s]));
   const hasPrivate = !!firstRow<any>(await exec.execute(sql`SELECT to_regclass('public.private_personnel_documents') IS NOT NULL AS ok`))?.ok;
-  const docs = new Set<string>(hasPrivate ? ((await exec.execute(sql`
-    SELECT document_kind FROM private_personnel_documents WHERE company_id = ${w.company_id} AND worker_id = ${w.id} AND status = 'active'`)).rows ?? []).map((d: any) => d.document_kind) : []);
+  const activeDocs = new Map<string, string>(hasPrivate ? ((await exec.execute(sql`
+    SELECT id, document_kind FROM private_personnel_documents WHERE company_id = ${w.company_id} AND worker_id = ${w.id} AND status = 'active'`)).rows ?? []).map((d: any) => [d.document_kind, d.id]) : []);
+  const docs = new Set<string>(activeDocs.keys());
   const signed = new Map<string, any>(((await exec.execute(sql`
     SELECT r.document_type, r.completed_pdf_file_id
       FROM documenso_signature_requests r JOIN onboarding_steps s ON s.id = r.related_record_id AND s.company_id = r.company_id
@@ -132,8 +135,12 @@ export async function evaluateContractorGate(exec: Exec, args: { workerId: strin
 
   const done = (k: string) => steps.get(k)?.status === "completed";
   const reviewed = (k: string) => done(k) && !!steps.get(k)?.reviewed_by;
-  if (!done("contractor_agreement") || !signed.has("contractor_onboarding_agreement") || !docs.has("signed_contractor_agreement")) missing.add("contractor_agreement");
-  if (!reviewed("w9") || !signed.has("contractor_onboarding_w9") || !docs.has("signed_w9")) missing.add("w9");
+  // Signed evidence: a completed Documenso request, or an administrator-verified
+  // existing signed copy that is the active private document (evidence.ts).
+  const copies = await loadVerifiedCopyRecords(exec, o.id, w.company_id);
+  const signedOrVerified = (k: string, docType: string) => signed.has(docType) || hasVerifiedExistingDocument(k, copies, activeDocs);
+  if (!done("contractor_agreement") || !signedOrVerified("contractor_agreement", "contractor_onboarding_agreement") || !docs.has("signed_contractor_agreement")) missing.add("contractor_agreement");
+  if (!reviewed("w9") || !signedOrVerified("w9", "contractor_onboarding_w9") || !docs.has("signed_w9")) missing.add("w9");
   if (!reviewed("government_id") || !docs.has("government_id_front")) missing.add("government_id");
   if (!done("emergency_contact") || !contact) missing.add("emergency_contact");
   if (o.status === "changes_requested") missing.add("review_pending");

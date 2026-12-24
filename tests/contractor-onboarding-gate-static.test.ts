@@ -76,6 +76,7 @@ const EXEMPT: Record<string, string> = {
   "POST /api/contractor-contracts/:id/archive": REVERSAL, "POST /api/contractor-contracts/:id/void": REVERSAL,
   "POST /api/contractor-invoices/:id/archive": REVERSAL, "POST /api/contractor-invoices/:id/void": REVERSAL,
   "POST /api/contractor-invoices/:id/reject": REVERSAL, "POST /api/contractor-invoices/:id/mark-duplicate": REVERSAL,
+  "POST /api/contractor-invoices/:id/return-to-draft": "moves a submitted invoice back to draft for corrections; finalizing it again is gated (invoice_submit)",
   "POST /api/contractor-payments/:id/void": REVERSAL,
   "POST /api/contractor-job-bids/:bidId/withdraw": REVERSAL, "POST /api/contractor-job-bids/:bidId/reject": REVERSAL,
   "POST /api/contractor-job-bids/:bidId/request-revision": REVERSAL,
