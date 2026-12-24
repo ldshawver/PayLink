@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/components/contractor-hub/job-board";
+import { InvoiceAdminActions } from "@/components/contractor-hub/invoice-admin-actions";
+import { MyContractorRequirementsCard, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
 
 // ─── Error Boundary ──────────────────────────────────────────────────────────
@@ -4241,6 +4243,15 @@ function InvoiceDetailPanel({
 
           <ScrollArea className="flex-1">
             <TabsContent value="summary" className="m-0 p-6 space-y-4">
+              {isAdmin && (invoice.status === "draft" || invoice.status === "submitted") && (
+                <div className="rounded-lg border p-4 space-y-2" data-testid="panel-invoice-admin-status">
+                  <p className="text-sm font-medium">{invoice.status === "draft" ? "Draft: finalize it for the contractor" : "Submitted: review and approve"}</p>
+                  <InvoiceAdminActions invoice={invoice} onDone={onClose} />
+                </div>
+              )}
+              {isAdmin && invoice.status === "approved" && (
+                <p className="text-xs text-muted-foreground" data-testid="text-invoice-approved-next">Approved. Record payment or cut a check from the Payments tab.</p>
+              )}
               {!isAdmin && invoice.status === "draft" && !proposalBlocked && (
                 <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
                   <p className="text-sm font-medium mb-1">Ready to submit?</p>
@@ -8302,10 +8313,22 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "", contractorKind: "" };
   const [fullForm, setFullForm] = useState(emptyFull);
   const [fullError, setFullError] = useState<string | null>(null);
+  const [fullExisting, setFullExisting] = useState<ExistingWorkerSummary | null>(null);
 
-  const { data: onboardings = [], isLoading } = useQuery<any[]>({
-    queryKey: ["/api/worker-onboarding"],
+  // Which company's onboardings to list. "" = the server's default (the admin's own company).
+  // An administrator with no company of their own (platform administrator) must pick one,
+  // and one with several can switch: the list is never silently empty.
+  const [listCompanyId, setListCompanyId] = useState("");
+  const { data: onboardings = [], isLoading, error: onboardingsError } = useQuery<any[]>({
+    queryKey: ["/api/worker-onboarding", listCompanyId],
     enabled: isAdmin,
+    queryFn: async () => {
+      const qs = listCompanyId ? `?companyId=${encodeURIComponent(listCompanyId)}` : "";
+      const res = await fetch(`/api/worker-onboarding${qs}`, { credentials: "include" });
+      if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status });
+      return res.json();
+    },
+    retry: false,
     select: (d: any) => snakeToCamel(Array.isArray(d) ? d : []),
     refetchInterval: 30000,
   });
@@ -8315,11 +8338,20 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
     data: onboardingCompanies = [], isSuccess: onboardingCompaniesLoaded, isError: onboardingCompaniesFailed,
   } = useQuery<{ id: string; name: string; hasAddress: boolean }[]>({
     queryKey: ["/api/contractor-onboarding/companies"],
-    enabled: isAdmin && createOpen,
+    enabled: isAdmin,
     retry: false,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
   });
   const selectedCompany = onboardingCompanies.find((c) => c.id === fullForm.companyId);
+  // No default company (the server answered 400): show the first company this admin can onboard for.
+  useEffect(() => {
+    if (!listCompanyId && (onboardingsError as any)?.status === 400 && onboardingCompanies.length > 0) setListCompanyId(onboardingCompanies[0].id);
+  }, [listCompanyId, onboardingsError, onboardingCompanies]);
+  const [fullResult, setFullResult] = useState<null | {
+    companyId: string;
+    documents: Record<"w9" | "contractor_agreement", { outcome: string; code?: string; message?: string }>;
+    invite: { outcome: string; message?: string } | null;
+  }>(null);
   // One eligible company: choose it. Several: the administrator picks. The server
   // re-checks the choice on create either way.
   useEffect(() => {
@@ -8332,6 +8364,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   }, [createOpen, onboardingCompaniesLoaded, onboardingCompanies, fullForm.companyId]);
 
   const fullMutation = useMutation({
+    onMutate: () => { setFullExisting(null); setFullError(null); },
     mutationFn: async (body: typeof emptyFull) => {
       const res = await fetch("/api/contractor-onboarding/full", {
         method: "POST", credentials: "include",
@@ -8339,34 +8372,45 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
         body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.message || "Could not create the onboarding.");
+      if (res.status === 409 && json?.code === "duplicate_email" && json?.existingWorker) {
+        setFullExisting(json.existingWorker);
+        throw new Error("");
+      }
+      if (!res.ok) {
+        // Not ready: nothing was created; say why for each document.
+        const docs = json?.code === "documents_not_ready" && json?.documents ? json.documents : null;
+        const reasons = docs
+          ? (["w9", "contractor_agreement"] as const).filter((k) => docs[k] && !docs[k].ready)
+              .map((k) => `${k === "w9" ? "W-9" : "Agreement"}: ${docs[k].message}`)
+          : [];
+        throw new Error(docs
+          ? `The W-9 and agreement can't be sent for this company yet, so the contractor was not added. ${reasons.join(" ")}`
+          : json?.message || "Could not create the onboarding.");
+      }
       return json as {
-        employeeNumber: string | null;
-        documents: Record<"w9" | "contractor_agreement", { outcome: string; message?: string }>;
+        employeeNumber: string | null; companyId: string;
+        documents: Record<"w9" | "contractor_agreement", { outcome: string; code?: string; message?: string }>;
         invite: { outcome: string; message?: string } | null;
       };
     },
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/worker-onboarding"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
-      const sent = (d?: { outcome: string }) => d && d.outcome !== "not_sent";
-      const problems = [
-        !sent(r.documents.w9) && `W-9: ${r.documents.w9?.message ?? "not sent"}`,
-        !sent(r.documents.contractor_agreement) && `Agreement: ${r.documents.contractor_agreement?.message ?? "not sent"}`,
-        r.invite && !sent(r.invite) && `Account invitation: ${r.invite.message ?? "not sent"}`,
-      ].filter(Boolean) as string[];
-      toast({
-        title: problems.length ? "Contractor added — some items were not sent" : "Contractor added",
-        description: problems.length
-          ? `${problems.join(" ")} You can send them again from Contractor Onboarding.`
-          : "The W-9 went to the contractor, and the agreement went to you to sign first. You'll get a notification when they finish; approving issues their contractor number and PIN.",
-        variant: problems.length ? "destructive" : undefined,
-      });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
+      // Only a confirmed send counts as sent; "being created" is not delivered yet.
+      const sent = (d?: { outcome: string }) => !!d && (d.outcome === "sent" || d.outcome === "already_sent");
+      const allSent = sent(r.documents.w9) && sent(r.documents.contractor_agreement) && (!r.invite || sent(r.invite));
       setFullForm(emptyFull);
       setFullError(null);
-      setCreateOpen(false);
+      if (allSent) {
+        toast({ title: "Contractor added", description: "The W-9 went to the contractor, and the agreement went to you to sign first. You'll get a notification when they finish; approving issues their contractor number and PIN." });
+        setCreateOpen(false);
+        return;
+      }
+      // Something did not go out: keep the result on screen (it is also stored and shown on Contractor Onboarding).
+      setFullResult({ companyId: r.companyId, documents: r.documents, invite: r.invite });
     },
-    onError: (e: Error) => setFullError(e.message),
+    onError: (e: Error) => setFullError(e.message || null),
   });
 
 
@@ -8418,6 +8462,14 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
+        {onboardingCompanies.length > 1 && (
+          <Select value={listCompanyId || undefined} onValueChange={setListCompanyId}>
+            <SelectTrigger className="h-8 w-48" data-testid="select-onboarding-list-company"><SelectValue placeholder="Your company" /></SelectTrigger>
+            <SelectContent>
+              {onboardingCompanies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
         <Input
           value={search}
           onChange={e => setSearch(e.target.value)}
@@ -8506,11 +8558,39 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
       )}
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(v) => { setCreateOpen(v); if (!v) setFullResult(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New Contractor Onboarding</DialogTitle>
+            <DialogTitle>{fullResult ? "Contractor added — not everything was sent" : "New Contractor Onboarding"}</DialogTitle>
           </DialogHeader>
+          {fullResult ? (
+            <div className="space-y-3 py-2 text-sm" data-testid="panel-full-result">
+              <p className="text-muted-foreground">The contractor record was created and kept. What happened to each item:</p>
+              <ul className="space-y-2">
+                {([["w9", "W-9"], ["contractor_agreement", "Agreement"]] as const).map(([k, label]) => {
+                  const d = fullResult.documents[k];
+                  const ok = d?.outcome === "sent" || d?.outcome === "already_sent";
+                  return (
+                    <li key={k} data-testid={`text-full-result-${k}`} data-outcome={d?.outcome}>
+                      <span className="font-medium">{label}: </span>
+                      {ok ? "Sent through Documenso." : d?.outcome === "in_progress" ? "Being created in Documenso — check its status on Contractor Onboarding."
+                        : <span className="text-destructive">{d?.message ?? "Not sent."}{d?.code ? ` (${d.code})` : ""}</span>}
+                    </li>
+                  );
+                })}
+                {fullResult.invite && (
+                  <li data-testid="text-full-result-invite">
+                    <span className="font-medium">Account invitation: </span>
+                    {fullResult.invite.outcome === "not_sent" ? <span className="text-destructive">{fullResult.invite.message ?? "Not sent."}</span> : "Sent."}
+                  </li>
+                )}
+              </ul>
+              <p className="text-muted-foreground">
+                Each item's status stays on <a className="underline" href="/app/contractor-hub/onboarding" data-testid="link-full-result-onboarding">Contractor Onboarding</a>,
+                where you can send it again without creating a second contractor.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-4 py-2">
             <div className="space-y-3" data-testid="form-full-contractor">
                 <div className="grid grid-cols-2 gap-3">
@@ -8583,9 +8663,14 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                   issues their contractor number and PIN and emails their sign-in details.
                 </p>
                 {fullError && <p className="text-xs text-destructive" role="alert" data-testid="text-full-error">{fullError}</p>}
+                {fullExisting && <ExistingWorkerNotice worker={fullExisting} onDismiss={() => setFullExisting(null)} />}
             </div>
           </div>
+          )}
           <DialogFooter>
+            {fullResult ? (
+              <Button onClick={() => { setCreateOpen(false); setFullResult(null); }} data-testid="btn-full-result-close">Close</Button>
+            ) : (<>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
               disabled={fullMutation.isPending || !fullForm.firstName.trim() || !fullForm.lastName.trim() || !fullForm.email.trim()
@@ -8596,6 +8681,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
               {fullMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Onboarding
             </Button>
+            </>)}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -8958,6 +9044,7 @@ export default function ContractorHubPage() {
             )}
 
             {/* Jobs (job board) */}
+            {section === "jobs" && !isAdmin && <div className="mb-4"><MyContractorRequirementsCard context="jobs" /></div>}
             {section === "jobs" && (
               <JobBoardSection user={user} initialJobId={deepLinkJobId} onNavigate={(s, id) => handleSectionChange(s, id)} />
             )}
@@ -9217,6 +9304,7 @@ export default function ContractorHubPage() {
             {/* Invoices */}
             {section === "invoices" && (
               <div className="space-y-4">
+                {!isAdmin && <MyContractorRequirementsCard context="invoices" />}
                 <div className="flex items-center gap-2 flex-wrap">
                   <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search invoices..." className="h-8 max-w-xs" data-testid="input-search-invoices" />
                   <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -9308,6 +9396,7 @@ export default function ContractorHubPage() {
                               {!isAdmin && invoice.status === "draft" && isBlocked && (
                                 <span className="text-xs text-muted-foreground italic">Awaiting proposal approval</span>
                               )}
+                              {isAdmin && <InvoiceAdminActions invoice={invoice} compact />}
                               <a href={`/api/contractor-invoices/${invoice.id}/download`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} data-testid={`btn-download-invoice-${invoice.id}`}>
                                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Download invoice">
                                   <Download className="h-3.5 w-3.5 text-muted-foreground" />

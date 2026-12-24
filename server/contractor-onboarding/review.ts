@@ -28,6 +28,7 @@ import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
 import { assessOnboarding, type Assessment, type Finding } from "./adi";
 import { queueWelcomeEmail } from "./welcome-queue";
 import { issueNumberAndPin } from "./completion";
+import { correctContractorLoginRole } from "./login-role";
 import { EmployeeNumberExhaustedError } from "../employee-numbers";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
@@ -131,6 +132,8 @@ export async function reviewOnboarding(args: { companyId: string; onboardingId: 
          WHERE id = ${onboardingId} AND company_id = ${companyId}`);
       await audit("onboarding_verified", { acknowledged: a.findings.filter((x) => x.severity === "review").map((x) => x.code),
         employeeNumber: issued.employeeNumber, pinIssued: issued.pinIssued });
+      // A contractor whose sign-in was linked with the employee role gets the contractor role now.
+      await correctContractorLoginRole(tx as any, { companyId, workerId: locked.worker_id, onboardingId, actorUserId });
       // Same transaction: the one welcome message is queued exactly when 'verified' commits.
       await queueWelcomeEmail(tx, { companyId, workerId: locked.worker_id, onboardingId, actorUserId });
       return { ok: true as const, outcome: "verified" as const };
