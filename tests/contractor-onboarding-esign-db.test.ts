@@ -30,10 +30,17 @@ function check(name: string, ok: boolean, detail?: unknown) {
 }
 
 type Captured = { method: string; path: string; auth: string | undefined; body: any };
-/** Documenso v2 stand-in: /template/use and /envelope/:id. mode "fail" → 500; delayMs slows /template/use. */
-function startDocumensoStandIn(): Promise<{ url: string; calls: Captured[]; setMode(m: "ok" | "fail"): void; setDelay(ms: number): void; close(): Promise<void> }> {
+/** Template slots: company signer 1 then contractor 2 (sequential); 7 = a single-signer slot. */
+const TEMPLATE_SETUP = { templateMeta: { signingOrder: "SEQUENTIAL" }, recipients: [{ id: 1, role: "SIGNER", signingOrder: 1 }, { id: 2, role: "SIGNER", signingOrder: 2 }, { id: 7, role: "SIGNER", signingOrder: 3 }] };
+/**
+ * Documenso v2 stand-in: /template/use, /envelope/:id, GET /document (list by template, with externalId).
+ * mode "fail" → 500 and nothing created; "fail_after_create" → creates the document, then answers 500
+ * (a lost answer); "reject" → 400. delayMs slows /template/use.
+ */
+type Mode = "ok" | "fail" | "fail_after_create" | "reject";
+function startDocumensoStandIn(): Promise<{ url: string; calls: Captured[]; docs: Map<string, any>; setMode(m: Mode): void; setDelay(ms: number): void; close(): Promise<void> }> {
   return new Promise((resolve) => {
-    const calls: Captured[] = []; let mode: "ok" | "fail" = "ok"; let delayMs = 0; let n = 0;
+    const calls: Captured[] = []; let mode: Mode = "ok"; let delayMs = 0; let n = 0;
     const docs = new Map<string, any>();
     const server = http.createServer((req, res) => {
       let raw = ""; req.on("data", (c) => (raw += c));
@@ -42,12 +49,23 @@ function startDocumensoStandIn(): Promise<{ url: string; calls: Captured[]; setM
         let body: any; try { body = raw ? JSON.parse(raw) : undefined; } catch { body = raw; }
         calls.push({ method: req.method!, path: p, auth: req.headers.authorization, body });
         const send = (s: number, j: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
+        const tm = /^\/template\/([A-Za-z0-9_-]+)$/.exec(p);
+        if (req.method === "GET" && tm) return send(200, { id: Number(tm[1]), fields: [], ...TEMPLATE_SETUP });
         if (req.method === "POST" && p === "/template/use") {
           if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
           if (mode === "fail") return send(500, { message: `boom for ${body?.recipients?.[0]?.email}` });
+          if (mode === "reject") return send(400, { message: `bad recipient ${body?.recipients?.[0]?.email}` });
           const id = `env_${++n}`;
           const doc = { id, status: "PENDING", recipients: (body.recipients || []).map((r: any, i: number) => ({ id: 900 + i, email: r.email, name: r.name, token: `tok${n}x${i}` })) };
-          docs.set(id, doc); return send(200, doc);
+          docs.set(id, { ...doc, templateId: body.templateId, externalId: body.externalId ?? null, createdAt: new Date().toISOString() });
+          if (mode === "fail_after_create") return send(500, { message: "gateway timeout after create" });
+          return send(200, doc);
+        }
+        if (req.method === "GET" && p.startsWith("/document?")) {
+          const q = new URLSearchParams(p.slice("/document?".length));
+          const data = [...docs.values()].filter((d) => String(d.templateId) === q.get("templateId")).reverse()
+            .map((d, i) => ({ id: 5000 + i, envelopeId: d.id, externalId: d.externalId, templateId: d.templateId, createdAt: d.createdAt }));
+          return send(200, { data, count: data.length, currentPage: 1, perPage: 50, totalPages: 1 });
         }
         const m = /^\/envelope\/([^/]+)$/.exec(p);
         if (req.method === "GET" && m && docs.has(m[1])) return send(200, docs.get(m[1]));
@@ -56,7 +74,7 @@ function startDocumensoStandIn(): Promise<{ url: string; calls: Captured[]; setM
     });
     server.listen(0, "127.0.0.1", () => {
       const port = (server.address() as any).port;
-      resolve({ url: `http://127.0.0.1:${port}`, calls, setMode: (m) => { mode = m; }, setDelay: (ms) => { delayMs = ms; }, close: () => new Promise((r) => server.close(() => r())) });
+      resolve({ url: `http://127.0.0.1:${port}`, calls, docs, setMode: (m) => { mode = m; }, setDelay: (ms) => { delayMs = ms; }, close: () => new Promise((r) => server.close(() => r())) });
     });
   });
 }
@@ -150,7 +168,7 @@ async function main() {
     await completeSetup(c1.onboardingId);
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/contractor_agreement`);
     check("send → 503 esign_not_configured naming migration 0042", r.status === 503 && r.body?.code === "esign_not_configured" && /0042/.test(r.body?.message), r.body);
-    r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", enabled: true });
+    r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "7", enabled: true });
     check("saving a template → 503 (no table yet)", r.status === 503, r.status);
     r = await adminA.req("GET", "/api/contractor-onboarding/esign-templates");
     check("settings report tablesReady=false", r.status === 200 && r.body.server.tablesReady === false && r.body.templates.length === 2, r.body);
@@ -186,9 +204,9 @@ async function main() {
     adminA = await login("adminA"); const adminB = await login("adminB"); const mgrA = await login("mgrA");
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/contractor_agreement`);
     check("no mapping → 409 template_not_configured, nothing sent", r.status === 409 && r.body?.code === "template_not_configured" && templateCalls().length === 0, r.body);
-    r = await mgrA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", enabled: true });
+    r = await mgrA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "7", enabled: true });
     check("manager cannot change templates → 403", r.status === 403, r.status);
-    r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", enabled: true }, { csrf: false });
+    r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "7", enabled: true }, { csrf: false });
     check("no CSRF → 403", r.status === 403, r.status);
     for (const bad of [{ templateId: "1 OR 1=1", enabled: true }, { templateId: "", enabled: true }, { templateId: "101" }, { templateId: "101", templateRecipientId: "../x", enabled: true }]) {
       r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", bad);
@@ -233,7 +251,10 @@ async function main() {
     check("…exactly one Documenso document created", templateCalls().length === 1, templateCalls().length);
     const call = templateCalls()[0];
     check("request uses the CONFIGURED template + recipient slot, API key header", call.body.templateId === 101 && call.body.recipients[0].id === 7 && call.auth === API_KEY && call.body.distributeDocument === true, call.body);
-    check("request carries only name + email for the signer (no tax/SSN/field values)", JSON.stringify(Object.keys(call.body.recipients[0]).sort()) === JSON.stringify(["email", "id", "name"]) && Object.keys(call.body).sort().join() === "distributeDocument,recipients,templateId", call.body);
+    check("request carries only name + email for the signer (no tax/SSN/field values), plus our reference",
+      JSON.stringify(Object.keys(call.body.recipients[0]).sort()) === JSON.stringify(["email", "id", "name"]) && Object.keys(call.body).sort().join() === "distributeDocument,externalId,recipients,templateId", call.body);
+    const reqId1 = (await pool.query(`SELECT id FROM documenso_signature_requests WHERE company_id=$1 AND document_type='contractor_onboarding_agreement'`, [co.A])).rows[0]?.id;
+    check("externalId = paylink-onboarding:<our request id> (no personal data)", call.body.externalId === `paylink-onboarding:${reqId1}`, call.body.externalId);
     const reqs = (await pool.query(`SELECT * FROM documenso_signature_requests WHERE company_id=$1 AND document_type='contractor_onboarding_agreement'`, [co.A])).rows;
     check("one request row, status sent_for_signature, document id stored", reqs.length === 1 && reqs[0].status === "sent_for_signature" && reqs[0].documenso_document_id === "env_1", reqs.map((x: any) => x.status));
     check("raw Documenso response / signing token / signer email NOT stored", !reqs[0].raw_response && !reqs[0].documenso_signing_url && !reqs[0].signer_email && !JSON.stringify(reqs[0]).includes("tok1x0"), reqs[0]);
@@ -247,20 +268,62 @@ async function main() {
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/contractor_agreement`);
     check("repeat send → 202 already_sent, no new document", r.status === 202 && r.body?.outcome === "already_sent" && templateCalls().length === 1, r.body);
     r = await adminA.req("GET", "/api/contractor-onboarding/esign-state");
-    check("admin list state shows the agreement as sent (no ids/URLs)", r.body?.[c1.onboardingId]?.contractor_agreement === "sent_for_signature" && !r.text.includes("env_1") && !r.text.includes("/sign/"), r.body);
+    check("admin list shows the agreement as awaiting the contractor, checkable, not re-sendable (no ids/URLs)",
+      r.body?.[c1.onboardingId]?.contractor_agreement?.state === "awaiting_contractor_signature" && r.body[c1.onboardingId].contractor_agreement.canCheck === true
+      && r.body[c1.onboardingId].contractor_agreement.canSend === false && !r.text.includes("env_1") && !r.text.includes("/sign/"), r.body);
 
     console.log("\n— phase 4: failure + retry —");
-    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", enabled: true });
+    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", templateRecipientId: "7", enabled: true });
+    const w9Rows = () => pool.query(`SELECT status FROM documenso_signature_requests WHERE company_id=$1 AND document_type='contractor_onboarding_w9'
+      AND related_record_id = (SELECT id FROM onboarding_steps WHERE onboarding_id=$2 AND step_key='w9') ORDER BY created_at`, [co.A, c1.onboardingId]).then((x) => x.rows.map((y: any) => y.status));
+    const state = async (onb: string, kind: string) => (await adminA.req("GET", "/api/contractor-onboarding/esign-state")).body?.[onb]?.[kind];
     standIn.setMode("fail");
+    let usesBefore = templateCalls().length;
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/w9`);
-    check("Documenso 500 → 502 send_failed with a retry message", r.status === 502 && r.body?.code === "send_failed", r.body);
+    check("Documenso 500 → 502 provider_uncertain (outcome unknown, not 'failed')", r.status === 502 && r.body?.code === "provider_uncertain", r.body);
     check("…error does not echo the signer's email", !r.text.includes(`ana-${sfx}`), r.text);
-    const w9err = (await pool.query(`SELECT status FROM documenso_signature_requests WHERE company_id=$1 AND document_type='contractor_onboarding_w9'`, [co.A])).rows;
-    check("…request marked error (retryable), no document row", w9err.length === 1 && w9err[0].status === "error" && (await pool.query(`SELECT count(*)::int n FROM worker_onboarding_documents WHERE onboarding_id=$1 AND document_type='w9'`, [c1.onboardingId])).rows[0].n === 0, w9err);
+    check("…request kept live as 'uncertain' (blocks a blind second send), document row pending", JSON.stringify(await w9Rows()) === '["uncertain"]'
+      && (await pool.query(`SELECT document_status FROM worker_onboarding_documents WHERE onboarding_id=$1 AND document_type='w9'`, [c1.onboardingId])).rows.map((x: any) => x.document_status).join() === "pending");
+    let st = await state(c1.onboardingId, "w9");
+    check("…status: pending creation (provider_uncertain), no send button", st?.state === "pending_creation" && st.code === "provider_uncertain" && st.canSend === false, st);
     standIn.setMode("ok");
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/w9`);
-    check("immediate retry succeeds → 200 sent", r.status === 200 && r.body?.outcome === "sent", r.body);
-    check("…W-9 used ITS template (202), not the agreement's", templateCalls().at(-1)?.body.templateId === 202 && !("id" in templateCalls().at(-1)!.body.recipients[0]), templateCalls().at(-1)?.body);
+    check("immediate retry → reconciled first: Documenso has nothing yet, so 409 provider_uncertain and NO second create",
+      r.status === 409 && r.body?.code === "provider_uncertain" && templateCalls().length === usesBefore + 1, { body: r.body, uses: templateCalls().length - usesBefore });
+    check("…the reconcile asked Documenso by template + our reference", standIn.calls.some((c) => c.method === "GET" && c.path.startsWith("/document?") && c.path.includes("templateId=202")));
+    await pool.query(`UPDATE documenso_signature_requests SET updated_at = now() - interval '3 minutes' WHERE status='uncertain' AND company_id=$1`, [co.A]);
+    r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/w9`);
+    check("after the settle window Documenso still has none → closed as not created, then sent once: 200", r.status === 200 && r.body?.outcome === "sent" && templateCalls().length === usesBefore + 2, r.body);
+    check("…request history: error (not created) then sent_for_signature", JSON.stringify(await w9Rows()) === '["error","sent_for_signature"]', await w9Rows());
+    check("…W-9 used ITS template (202) and its recipient slot", templateCalls().at(-1)?.body.templateId === 202 && templateCalls().at(-1)!.body.recipients[0].id === 7, templateCalls().at(-1)?.body);
+
+    console.log("\n— phase 4: lost answer (created, then 500) —");
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Lu", lastName: "Lost", email: `lu-${sfx}@example.test` });
+    const c4 = r.body as { workerId: string; onboardingId: string }; await completeSetup(c4.onboardingId);
+    standIn.setMode("fail_after_create");
+    usesBefore = templateCalls().length;
+    r = await adminA.req("POST", `/api/contractor-onboarding/${c4.onboardingId}/esign/w9`);
+    check("Documenso created the W-9 but the answer was a 500 → provider_uncertain", r.status === 502 && r.body?.code === "provider_uncertain", r.body);
+    standIn.setMode("ok");
+    r = await adminA.req("POST", `/api/contractor-onboarding/${c4.onboardingId}/esign/w9`);
+    check("retry finds the existing document by our reference → 202 already_sent, NO duplicate", r.status === 202 && r.body?.outcome === "already_sent" && templateCalls().length === usesBefore + 1, r.body);
+    const c4req = (await pool.query(`SELECT r.status, r.documenso_document_id FROM documenso_signature_requests r JOIN onboarding_steps s ON s.id=r.related_record_id WHERE s.onboarding_id=$1 AND s.step_key='w9'`, [c4.onboardingId])).rows;
+    check("…one request, now sent_for_signature with the document Documenso made", c4req.length === 1 && c4req[0].status === "sent_for_signature" && standIn.docs.has(c4req[0].documenso_document_id), c4req);
+    st = await state(c4.onboardingId, "w9");
+    check("…status: awaiting the contractor", st?.state === "awaiting_contractor_signature", st);
+    const recAudit = (await pool.query(`SELECT after_json FROM onboarding_audit_log WHERE onboarding_id=$1 AND event_type='esign_reconciled'`, [c4.onboardingId])).rows.map((x: any) => x.after_json);
+    check("…audited as reconciled (found), ids only", recAudit.length === 1 && /"result":"found"/.test(recAudit[0]) && !recAudit[0].includes("@"), recAudit);
+
+    console.log("\n— phase 4: Documenso refuses (4xx) —");
+    standIn.setMode("reject");
+    usesBefore = templateCalls().length;
+    r = await adminA.req("POST", `/api/contractor-onboarding/${c4.onboardingId}/esign/contractor_agreement`);
+    check("Documenso 400 → 502 provider_rejected (definitely not created), no email echo", r.status === 502 && r.body?.code === "provider_rejected" && !r.text.includes(`lu-${sfx}`), r.body);
+    st = await state(c4.onboardingId, "contractor_agreement");
+    check("…status failed with its code, and Send again is offered", st?.state === "failed" && st.code === "provider_rejected" && st.canSend === true, st);
+    standIn.setMode("ok");
+    r = await adminA.req("POST", `/api/contractor-onboarding/${c4.onboardingId}/esign/contractor_agreement`);
+    check("…retry sends straight away (nothing to reconcile) → 200", r.status === 200 && r.body?.outcome === "sent" && templateCalls().length === usesBefore + 2, r.body);
 
     console.log("\n— phase 4: stale claim —");
     const c1w9step = (await pool.query(`SELECT id FROM onboarding_steps WHERE onboarding_id=$1 AND step_key='w9'`, [c1.onboardingId])).rows[0].id;
@@ -297,12 +360,12 @@ async function main() {
     console.log("\n— privacy —");
     const audit = (await pool.query(`SELECT event_type, actor_type, after_json FROM onboarding_audit_log WHERE company_id=$1 AND event_type LIKE 'esign%'`, [co.A])).rows;
     const auditText = JSON.stringify(audit);
-    check("audit has esign_sent and esign_send_failed", ["esign_sent", "esign_send_failed"].every((e) => audit.some((a: any) => a.event_type === e)), audit.map((a: any) => a.event_type));
+    check("audit has esign_sent, esign_send_uncertain, esign_reconciled and esign_send_failed", ["esign_sent", "esign_send_uncertain", "esign_reconciled", "esign_send_failed"].every((e) => audit.some((a: any) => a.event_type === e)), audit.map((a: any) => a.event_type));
     check("audit never holds names, emails, tokens or URLs", ![`ana-${sfx}`, "Ana", "Signer", "tok1x0", "/sign/", standIn.url].some((s) => auditText.includes(s)), auditText.slice(0, 300));
     const srvLog = server!.output();
-    check("server log never holds the signer's email, token or signing URL", !!srvLog && ![`ana-${sfx}`, `cy-${sfx}`, "tok1x0", "/sign/tok"].some((s) => srvLog.includes(s)), srvLog.length);
+    check("server log never holds the signer's email, token or signing URL", !!srvLog && ![`ana-${sfx}`, `cy-${sfx}`, `lu-${sfx}`, "tok1x0", "/sign/tok"].some((s) => srvLog.includes(s)), srvLog.length);
     check("no request ever left for anything but the stand-in (template/use, template field lookup (GET /template/:id), or envelope)",
-      standIn.calls.every((c) => c.path === "/template/use" || c.path.startsWith("/envelope/") || (c.method === "GET" && /^\/template\/[A-Za-z0-9_-]+$/.test(c.path))), standIn.calls.map((c) => c.path));
+      standIn.calls.every((c) => c.path === "/template/use" || c.path.startsWith("/envelope/") || (c.method === "GET" && (/^\/template\/[A-Za-z0-9_-]+$/.test(c.path) || c.path.startsWith("/document?")))), standIn.calls.map((c) => c.path));
     void logFile;
   } finally {
     if (server) await server.stop();

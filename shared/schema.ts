@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb, bigint } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb, bigint, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -3963,6 +3963,20 @@ export const authorizationAuditLog = pgTable("authorization_audit_log", {
   tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+/** Who may sign contractor agreements for a company. Rows are kept after revocation (audit). Created at server startup. */
+export const companySigningAuthority = pgTable("company_signing_authority", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull(),
+  grantedByUserId: varchar("granted_by_user_id").notNull(),
+  grantedAt: timestamp("granted_at").notNull().default(sql`(NOW() AT TIME ZONE 'UTC')`),
+  grantReason: text("grant_reason").notNull(),
+  revokedByUserId: varchar("revoked_by_user_id"),
+  revokedAt: timestamp("revoked_at"),
+  revokeReason: text("revoke_reason"),
+}, (t) => [uniqueIndex("uq_csa_active").on(t.companyId, t.userId).where(sql`${t.revokedAt} IS NULL`)]);
+
 export const insertAuthorizationAuditLogSchema = createInsertSchema(authorizationAuditLog).omit({ id: true, createdAt: true });
 export type AuthorizationAuditLog = typeof authorizationAuditLog.$inferSelect;
 export type InsertAuthorizationAuditLog = z.infer<typeof insertAuthorizationAuditLogSchema>;
