@@ -137,6 +137,7 @@ import { onboardingCompanyAllowed, resolveCaptureCompany, resolveOnboardingListC
 import { assignSigningAuthority, canManageSigningAuthority, revokeSigningAuthority, signingAuthorityOverview } from "./contractor-onboarding/signing-authority";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
+import { approvalBasis, finalizeProblems, proposalAllowsBilling, transitionInvoice } from "./contractor-invoices/lifecycle";
 import { describeContractorEligibility, listVerifiableDocuments, normalizeVerifyExistingInput, startExistingContractorOnboarding, verifyExistingSignedDocument } from "./contractor-onboarding/eligibility";
 import { gateAllowsStoredContractor, makeContractorGate, GATE_ERROR_CODE } from "./contractor-onboarding/gate";
 import { completePasswordSetup, welcomeStatus } from "./contractor-onboarding/welcome";
@@ -14046,7 +14047,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     }
   });
 
-  app.patch("/api/contractor-invoices/:id", requireAuth, async (req, res) => {
+  app.patch("/api/contractor-invoices/:id", requireAuth, requireCsrfToken, blockDemoWrites, async (req: Request<{ id: string }>, res: Response) => {
     try {
       const existing = await storage.getContractorInvoice(req.params.id);
       if (!existing) return res.status(404).json({ message: "Not found" });
@@ -14057,8 +14058,22 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       }
 
       const isOwner = user?.workerId === existing.contractorId;
-      const isManager = user?.role === "admin" || user?.role === "manager";
+      const roles = expandRoleForGuard(user?.role || "");
+      const isManager = roles.includes("admin") || roles.includes("manager");
       if (!isOwner && !isManager) return res.status(403).json({ message: "Not authorized" });
+      // Only a draft is editable. While submitted, an administrator may record
+      // review amounts only. The invoice number never changes after draft.
+      const status = existing.status || "draft";
+      const REVIEW_FIELDS = new Set(["disputedAmount", "approvedAmount", "withheldAmount", "setoffAmount", "setoffReason", "writtenApprovalAttached", "notes"]);
+      if (status !== "draft") {
+        const editing = Object.keys(req.body || {}).filter((k) => k !== "companyId" && req.body[k] !== undefined);
+        const allowed = isManager && status === "submitted" && editing.every((k) => REVIEW_FIELDS.has(k));
+        if (!allowed) {
+          return res.status(409).json({ code: "INVOICE_NOT_EDITABLE", message: status === "submitted"
+            ? "This invoice was submitted. Return it to draft to change it."
+            : `A ${status.replace(/_/g, " ")} invoice cannot be edited.` });
+        }
+      }
 
       // companyId is immutable through this endpoint, for every caller (no
       // platform-owner exception) — reassigning an invoice to a different
@@ -14077,26 +14092,43 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const sanitized: Record<string, any> = {};
       for (const key of allowedFields) { if (req.body[key] !== undefined) sanitized[key] = req.body[key]; }
 
+      if (sanitized.amount !== undefined) {
+        const n = parseFloat(String(sanitized.amount));
+        if (!Number.isFinite(n) || n < 0) return res.status(400).json({ code: "INVALID_AMOUNT", message: "Enter a valid amount." });
+      }
       const r = await storage.updateContractorInvoice(req.params.id, sanitized);
+      if (!isOwner && Object.keys(sanitized).length) {
+        // An administrator editing on the contractor's behalf: who and which fields (names only).
+        await storage.createExpenseApprovalAction({
+          objectType: "contractor_invoice", objectId: req.params.id, actionType: "edited_by_administrator",
+          actorUserId: req.session.userId, companyId: existing.companyId,
+          previousStatus: status, newStatus: status, metadataJson: JSON.stringify({ fields: Object.keys(sanitized) }),
+        });
+      }
       res.json(r);
     } catch (e) { res.status(500).json({ message: "Failed to update invoice" }); }
   });
 
-  app.post("/api/contractor-invoices/:id/submit", requireAuth, contractorGate("invoice_submit", { record: "contractor_invoices", param: "id" }), async (req, res) => {
+  // Finalize: draft → submitted. The contractor, or an administrator/manager of
+  // the invoice's company on the contractor's behalf. Validation problems are
+  // returned as a list the UI shows next to the action.
+  app.post("/api/contractor-invoices/:id/submit", requireAuth, requireCsrfToken, blockDemoWrites, contractorGate("invoice_submit", { record: "contractor_invoices", param: "id" }), async (req: Request<{ id: string }>, res: Response) => {
     try {
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Not found" });
-      if (inv.status !== "draft") return res.status(400).json({ message: "Only draft invoices can be submitted" });
 
       const user = await storage.getUser(req.session.userId!);
-      if (user?.workerId !== inv.contractorId) return res.status(403).json({ message: "Not your invoice" });
+      const isOwner = !!user?.workerId && user.workerId === inv.contractorId;
+      const roles = expandRoleForGuard(user?.role || "");
+      const isManager = roles.includes("admin") || roles.includes("manager");
+      if (!isOwner && !(isManager && (await canAccessStoredCompany(user, inv.companyId)))) {
+        return res.status(isManager ? 404 : 403).json({ message: isManager ? "Not found" : "Not your invoice" });
+      }
+      if (inv.status !== "draft") return res.status(409).json({ code: "INVOICE_NOT_DRAFT", message: inv.status === "submitted" ? "This invoice was already submitted." : "Only draft invoices can be submitted" });
 
-      if (inv.proposalId) {
-        const propRes = await db.execute(sql`SELECT status FROM contractor_proposals WHERE id = ${inv.proposalId}`);
-        const proposalRow = propRes.rows[0] as { status: string } | undefined;
-        if (proposalRow && proposalRow.status !== "approved") {
-          return res.status(400).json({ message: "Invoice cannot be submitted until the linked proposal is approved" });
-        }
+      const problems = await finalizeProblems(db, inv as any);
+      if (problems.length) {
+        return res.status(400).json({ code: "INVOICE_NOT_READY", message: problems.map((p) => p.message).join(" "), problems });
       }
 
       // ── Budget guardrail: enforce contract budget cap ────────────────────
@@ -14109,8 +14141,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           // Sum all approved/paid invoices against this contract (excluding current)
           const usedRes = await db.execute(sql`
             SELECT COALESCE(SUM(amount), 0) AS used FROM contractor_invoices
-            WHERE (contract_id = ${contractId} OR contract_reference = ${contractId})
-            AND status IN ('submitted','approved','paid')
+            WHERE contract_id = ${contractId} AND company_id = ${inv.companyId}
+            AND status IN ('submitted','approved','partially_paid','paid')
             AND id != ${req.params.id}
           `);
           const usedAmount = parseFloat((usedRes.rows[0] as any)?.used || "0");
@@ -14133,12 +14165,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         }
       }
 
-      const updated = await storage.updateContractorInvoice(req.params.id, { status: "submitted" });
-      await storage.createExpenseApprovalAction({
-        objectType: "contractor_invoice", objectId: req.params.id, actionType: "submitted",
-        actorUserId: req.session.userId, companyId: inv.companyId,
-        previousStatus: "draft", newStatus: "submitted",
-      });
+      const moved = await db.transaction((tx) => transitionInvoice(tx, {
+        invoiceId: req.params.id, companyId: inv.companyId!, from: ["draft"], to: "submitted",
+        actorUserId: req.session.userId!, actionType: "submitted",
+        notes: isOwner ? null : "Finalized and submitted by an administrator on the contractor's behalf",
+        metadata: { onBehalfOfContractor: !isOwner },
+      }));
+      if (!moved.ok) return res.status(409).json({ code: "INVOICE_NOT_DRAFT", message: "This invoice was already submitted." });
+      const updated = await storage.getContractorInvoice(req.params.id);
       createContractorNotification({ companyId: inv.companyId, notificationType: "invoice_submitted", title: `Invoice Submitted: #${(inv as any).invoiceNumber || req.params.id.slice(0, 8)}`, body: "A contractor invoice has been submitted for your review.", entityType: "invoice", entityId: req.params.id, actionUrl: `/app/contractor-hub?section=invoices&id=${req.params.id}` }).catch(() => {});
       // Notify admin/manager that an invoice was submitted
       try {
@@ -14153,30 +14187,32 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         }
       } catch (notifErr) { console.error("[Invoice] Notify submit failed:", notifErr); }
       res.json(updated);
-    } catch (e) { res.status(500).json({ message: "Failed to submit invoice" }); }
+    } catch (e) { console.error("[Invoice] submit failed:", (e as Error)?.message); res.status(500).json({ message: "Failed to submit invoice" }); }
   });
 
-  app.post("/api/contractor-invoices/:id/approve", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_approve", { record: "contractor_invoices", param: "id" }), async (req, res) => {
+  app.post("/api/contractor-invoices/:id/approve", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites, contractorGate("invoice_approve", { record: "contractor_invoices", param: "id" }), async (req: Request<{ id: string }>, res: Response) => {
     try {
       const owned = await authorizeOwnedById(req, res, "contractorInvoice", req.params.id);
       if (!owned) return;
       const inv = await storage.getContractorInvoice(req.params.id);
       if (!inv) return res.status(404).json({ message: "Not found" });
-      if (inv.status !== "submitted") return res.status(400).json({ message: "Only submitted invoices can be approved" });
+      if (inv.status !== "submitted") return res.status(409).json({ code: "INVOICE_NOT_SUBMITTED", message: inv.status === "draft" ? "Finalize and submit this draft before approving it." : "Only submitted invoices can be approved" });
 
-      if (!inv.proposalReference && !req.body.managerOverride) {
-        return res.status(400).json({ message: "No approved proposal reference. Manager override required." });
+      const basis = await approvalBasis(db, inv as any);
+      if (!basis && !req.body.managerOverride) {
+        return res.status(400).json({ code: "APPROVAL_BASIS_REQUIRED", message: "This invoice has no approved proposal or active contract. Confirm a manager override to approve it." });
       }
 
-      const updated = await storage.updateContractorInvoice(req.params.id, {
-        status: "approved", approvedBy: req.session.userId, approvedAt: new Date(),
-      });
-
-      await storage.createExpenseApprovalAction({
-        objectType: "contractor_invoice", objectId: req.params.id, actionType: "approved",
-        actorUserId: req.session.userId, companyId: inv.companyId,
-        previousStatus: "submitted", newStatus: "approved",
-      });
+      const actor = String(req.session.userId);
+      const moved = await db.transaction((tx) => transitionInvoice(tx, {
+        invoiceId: req.params.id, companyId: inv.companyId!, from: ["submitted"], to: "approved",
+        set: sql`approved_by = ${actor}, approved_at = NOW()`,
+        actorUserId: actor, actionType: "approved",
+        notes: basis ? null : (String(req.body.overrideReason || "").trim() || "Manager override"),
+        metadata: { basis: basis ?? "manager_override" },
+      }));
+      if (!moved.ok) return res.status(409).json({ code: "INVOICE_NOT_SUBMITTED", message: moved.current === "approved" ? "This invoice is already approved." : "Only submitted invoices can be approved" });
+      const updated = await storage.getContractorInvoice(req.params.id);
 
       // Notify contractor of approval
       createContractorNotification({ workerId: inv.contractorId, notificationType: "invoice_approved", title: `Invoice Approved: #${(inv as any).invoiceNumber || req.params.id.slice(0, 8)}`, body: "Your invoice has been approved.", entityType: "invoice", entityId: req.params.id, actionUrl: `/app/contractor-hub?section=invoices&id=${req.params.id}` }).catch(() => {});
@@ -14194,6 +14230,26 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
 
       res.json(updated);
     } catch (e) { res.status(500).json({ message: "Failed to approve invoice" }); }
+  });
+
+  // Return a submitted invoice to draft for corrections (administrator/manager of its company).
+  app.post("/api/contractor-invoices/:id/return-to-draft", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const invoiceId = String(req.params.id);
+      const owned = await authorizeOwnedById(req, res, "contractorInvoice", invoiceId);
+      if (!owned) return;
+      const inv = await storage.getContractorInvoice(invoiceId);
+      if (!inv) return res.status(404).json({ message: "Not found" });
+      const reason = String(req.body?.reason ?? "").trim();
+      if (!reason || reason.length > 1000) return res.status(400).json({ code: "REASON_REQUIRED", message: "Say what needs to be corrected (up to 1000 characters)." });
+      const moved = await db.transaction((tx) => transitionInvoice(tx, {
+        invoiceId: invoiceId, companyId: inv.companyId!, from: ["submitted"], to: "draft",
+        actorUserId: String(req.session.userId), actionType: "returned_to_draft", notes: reason,
+      }));
+      if (!moved.ok) return res.status(409).json({ code: "INVOICE_NOT_SUBMITTED", message: moved.current === "draft" ? "This invoice is already a draft." : `A ${String(moved.current ?? "").replace(/_/g, " ")} invoice cannot be returned to draft.` });
+      createContractorNotification({ workerId: inv.contractorId, notificationType: "invoice_returned", title: `Invoice Returned for Corrections: #${(inv as any).invoiceNumber || invoiceId.slice(0, 8)}`, body: reason, entityType: "invoice", entityId: invoiceId, actionUrl: `/app/contractor-hub?section=invoices&id=${invoiceId}` }).catch(() => {});
+      res.json(await storage.getContractorInvoice(invoiceId));
+    } catch (e) { res.status(500).json({ message: "Failed to return the invoice to draft" }); }
   });
 
   app.post("/api/contractor-invoices/:id/reject", requireAuth, requireRole("admin", "manager"), async (req, res) => {
@@ -14292,7 +14348,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       }
       // Verify original invoice exists and is valid
       const original = await storage.getContractorInvoice(String(duplicateOfInvoiceId));
-      if (!original) return res.status(404).json({ message: "Original invoice not found" });
+      if (!original || original.companyId !== inv.companyId) return res.status(404).json({ message: "Original invoice not found" });
       if (["voided", "voided_duplicate", "rejected_duplicate"].includes(original.status || "")) {
         return res.status(400).json({ message: "Cannot link a duplicate to an invoice that is already voided or rejected" });
       }
@@ -14537,8 +14593,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (invPre.company_id && !(await canAccessCompany(user!, invPre.company_id))) return res.status(403).json({ message: "Access denied" });
 
       if (invPre.proposal_id) {
-        const proposalStatus = (cpRow(await db.execute(sql`SELECT status FROM contractor_proposals WHERE id = ${invPre.proposal_id}`)) as any)?.status;
-        if (proposalStatus && proposalStatus !== "approved") {
+        const billing = await proposalAllowsBilling(db, invPre.proposal_id, invPre.contract_id ?? null);
+        const proposalStatus = billing.status;
+        if (!billing.ok) {
           return res.status(403).json({ message: `Check blocked. The linked proposal is "${proposalStatus}" — it must be approved first.`, blocked: true });
         }
       }
@@ -17537,10 +17594,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         return res.status(403).json({ message: "Access denied" });
       }
 
-      // ── HARD RULE: proposal must be approved before any payment ──
+      // ── HARD RULE: proposal must be approved (or signed as an active contract) before any payment ──
       if (invPre.proposal_id) {
-        const proposalStatus = (cpRow(await db.execute(sql`SELECT status FROM contractor_proposals WHERE id = ${invPre.proposal_id}`)) as any)?.status;
-        if (proposalStatus && proposalStatus !== "approved") {
+        const billing = await proposalAllowsBilling(db, invPre.proposal_id, invPre.contract_id ?? null);
+        const proposalStatus = billing.status;
+        if (!billing.ok) {
           return res.status(403).json({ message: `Payment blocked. The linked proposal is "${proposalStatus}" — it must be approved before any payment can be collected.`, proposalStatus, blocked: true });
         }
       }
@@ -22224,7 +22282,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Contractor Invoice: create from proposal or contract with guardrail ────
-  app.post("/api/contractor-invoices/from-proposal", requireAuth, requireRole("admin", "manager"), contractorGate("invoice_from_proposal", { recordFromBody: "contractor_proposals", field: "proposalId" }, { recordFromBody: "contractor_contracts", field: "contractId" }), async (req, res) => {
+  app.post("/api/contractor-invoices/from-proposal", requireAuth, requireRole("admin", "manager"), requireCsrfToken, blockDemoWrites, contractorGate("invoice_from_proposal", { recordFromBody: "contractor_proposals", field: "proposalId" }, { recordFromBody: "contractor_contracts", field: "contractId" }), async (req, res) => {
     try {
       const { proposalId, contractId, invoiceType, dueDate, paymentTerms, notes } = req.body;
       if (!proposalId && !contractId) return res.status(400).json({ message: "proposalId or contractId required" });
@@ -22251,41 +22309,64 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         if (!["fully_signed", "active"].includes(contract.status)) return res.status(400).json({ message: "Contract must be signed before invoicing" });
       }
 
+      if (prop && contract && (contract.company_id !== prop.company_id || (contract.proposal_id && contract.proposal_id !== prop.id))) {
+        return res.status(400).json({ message: "That contract is not the contract for this proposal." });
+      }
+
       const source = prop || contract;
-      const invoiceNumber = `INV-${Date.now()}`;
-      const today = new Date().toISOString().split("T")[0];
+      // Duplicate guard: one OPEN (draft or submitted) invoice per contract/proposal at a time.
+      // Further invoices (milestones, later periods) can be created once the open one moves on,
+      // or explicitly with allowAdditional. Serialized per source so a double click creates one.
+      const sourceKey = String(contract?.id || prop?.id);
+      const outcome = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`contractor-invoice-from:${sourceKey}`}))`);
+        const dup = cpRow(await tx.execute(sql`
+          SELECT id, invoice_number, status FROM contractor_invoices
+           WHERE company_id = ${source.company_id} AND status IN ('draft','submitted')
+             AND ((${contract?.id ?? null}::text IS NOT NULL AND contract_id = ${contract?.id ?? null})
+               OR (${prop?.id ?? null}::text IS NOT NULL AND proposal_id = ${prop?.id ?? null}))
+           ORDER BY created_at LIMIT 1`)) as any;
+        if (dup && req.body?.allowAdditional !== true) return { dup };
+        const invoiceNumber = `INV-${Date.now()}`;
+        const today = new Date().toISOString().split("T")[0];
 
-      // Carry over template + branding from the source proposal so the invoice
-      // PDF inherits the same look — these IDs were validated/auto-attached at
-      // proposal-create time, so they are safe to forward.
-      const carriedTemplateId = prop?.template_id || null;
-      const carriedBrandingId = prop?.branding_id || null;
+        // Carry over template + branding from the source proposal so the invoice
+        // PDF inherits the same look — these IDs were validated/auto-attached at
+        // proposal-create time, so they are safe to forward.
+        const carriedTemplateId = prop?.template_id || null;
+        const carriedBrandingId = prop?.branding_id || null;
 
-      const result = await db.execute(sql`
-        INSERT INTO contractor_invoices (
-          company_id, contractor_id, invoice_number, title, invoice_type,
-          invoice_date, due_date, amount, approved_budget, approved_hours, approved_terms, trade_component,
-          proposal_id, contract_id, payment_terms, description, notes, status,
-          template_id, branding_id
-        ) VALUES (
-          ${source.company_id}, ${source.contractor_id}, ${invoiceNumber},
-          ${"Invoice — " + (source.title || "")}, ${invoiceType || "standard"},
-          ${today}, ${dueDate || null},
-          ${source.amount || source.total_value || "0"},
-          ${prop?.amount || contract?.total_value || null},
-          ${prop?.estimated_hours || null},
-          ${prop?.payment_terms || contract?.payment_terms || null},
-          ${prop?.trade_offered || contract?.trade_details || null},
-          ${proposalId || null}, ${contractId || null},
-          ${paymentTerms || source.payment_terms || null},
-          ${prop?.scope_of_work || contract?.scope_of_work || null},
-          ${notes || null},
-          'draft',
-          ${carriedTemplateId}, ${carriedBrandingId}
-        )
-        RETURNING *
-      `);
-      res.status(201).json(result.rows[0]);
+        const result = await tx.execute(sql`
+          INSERT INTO contractor_invoices (
+            company_id, contractor_id, invoice_number, title, invoice_type,
+            invoice_date, due_date, amount, approved_budget, approved_hours, approved_terms, trade_component,
+            proposal_id, contract_id, payment_terms, description, notes, status,
+            template_id, branding_id
+          ) VALUES (
+            ${source.company_id}, ${source.contractor_id}, ${invoiceNumber},
+            ${"Invoice — " + (source.title || "")}, ${invoiceType || "standard"},
+            ${today}, ${dueDate || null},
+            ${source.amount || source.total_value || "0"},
+            ${prop?.amount || contract?.total_value || null},
+            ${prop?.estimated_hours || null},
+            ${prop?.payment_terms || contract?.payment_terms || null},
+            ${prop?.trade_offered || contract?.trade_details || null},
+            ${proposalId || null}, ${contractId || null},
+            ${paymentTerms || source.payment_terms || null},
+            ${prop?.scope_of_work || contract?.scope_of_work || null},
+            ${notes || null},
+            'draft',
+            ${carriedTemplateId}, ${carriedBrandingId}
+          )
+          RETURNING *
+        `);
+        return { created: cpRow(result) };
+      });
+      if ("dup" in outcome) {
+        const dup = outcome.dup;
+        return res.status(409).json({ code: "OPEN_INVOICE_EXISTS", message: `Invoice #${dup.invoice_number} for this ${contract ? "contract" : "proposal"} is still ${dup.status}. Finish or void it first.`, invoiceId: dup.id });
+      }
+      res.status(201).json(outcome.created);
     } catch (e: any) { res.status(500).json({ message: "Failed to create invoice from proposal: " + e.message }); }
   });
 
