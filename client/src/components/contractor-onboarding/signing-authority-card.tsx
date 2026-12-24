@@ -125,8 +125,9 @@ export function SigningAuthorityCard({ companyId = null }: { companyId?: string 
               <Input id="signer-reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="input-signer-reason" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="signer-password">Your password</Label>
-              <Input id="signer-password" type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} data-testid="input-signer-password" />
+              <Label htmlFor="signer-password">Your sign-in password or PIN</Label>
+              <p className="text-xs text-muted-foreground">If you sign in with your worker number and PIN, enter your PIN.</p>
+              <Input id="signer-password" type="password" value={password} autoComplete="off" onChange={(e) => setPassword(e.target.value)} data-testid="input-signer-password" />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancel</Button>

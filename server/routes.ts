@@ -134,6 +134,7 @@ import { normalizeEmergencyContact, getEmergencyContact, saveEmergencyContact } 
 import { handleOnboardingWebhook, completeOnboardingSignature, liveRequestForStep, onboardingRequestForEvent, sweepOnboardingSignatures } from "./contractor-onboarding/esign-complete";
 import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullInput as normalizeFullOnboardingInput } from "./contractor-onboarding/full";
 import { onboardingCompanyAllowed, resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
+import { closedOnboardingReason } from "./contractor-onboarding/worker-lifecycle";
 import { assignSigningAuthority, canManageSigningAuthority, revokeSigningAuthority, signingAuthorityOverview } from "./contractor-onboarding/signing-authority";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
@@ -4023,6 +4024,7 @@ function hashSigningToken(token: string): string {
       const actingUser = await storage.getUser(req.session.userId!);
       const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      { const closed = await closedOnboardingReason(db, String(req.params.id)); if (closed) return res.status(409).json({ code: "onboarding_closed", message: closed }); }
       const baseUrl = process.env.APP_BASE_URL
         ? process.env.APP_BASE_URL
         : (process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req));
@@ -4163,6 +4165,7 @@ function hashSigningToken(token: string): string {
       const actingUser = await storage.getUser(req.session.userId!);
       const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      { const closed = await closedOnboardingReason(db, String(req.params.id)); if (closed) return res.status(409).json({ code: "onboarding_closed", message: closed }); }
       const result = await startOnboardingSignature({ companyId, onboardingId: String(req.params.id), kind, actor: { type: "admin", userId: actingUser.id } });
       if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
       res.status(result.outcome === "sent" ? 200 : 202).json(result);
@@ -4207,6 +4210,7 @@ function hashSigningToken(token: string): string {
       const actingUser = await storage.getUser(req.session.userId!);
       const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      { const closed = await closedOnboardingReason(db, String(req.params.id)); if (closed) return res.status(409).json({ code: "onboarding_closed", message: closed }); }
       const parsed = normalizeReviewInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
       if (parsed.value.decision === "approve") {
@@ -4526,11 +4530,12 @@ function hashSigningToken(token: string): string {
       const actingUser = await storage.getUser(req.session.userId!);
       const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
+      { const closed = await closedOnboardingReason(db, String(req.params.id)); if (closed) return res.status(409).json({ code: "onboarding_closed", message: closed }); }
       const parsed = normalizeVerifyExistingInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
       const auth = await reauthenticateReviewer(actingUser.id, req.body?.currentPassword);
-      if (auth === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Try again later." });
-      if (auth !== "ok") return res.status(403).json({ code: "reauth_failed", message: "Your password is incorrect." });
+      if (auth === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Wait 15 minutes and try again." });
+      if (auth !== "ok") return res.status(403).json({ code: "reauth_failed", message: "That password or PIN is incorrect. Enter the password or PIN you use to sign in." });
       const r = await verifyExistingSignedDocument({ companyId, onboardingId: String(req.params.id), actor: privateActor(actingUser), input: parsed.value, uploadDir: resolvedUploadDir });
       if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
       await notifyStaffWhenReadySafe(String(req.params.id));

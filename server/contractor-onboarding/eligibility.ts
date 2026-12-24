@@ -34,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { describeLifecycle, mergedInto, openOnboarding, type WorkerLifecycle } from "./worker-lifecycle";
 import { correctContractorLoginRole } from "./login-role";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE, CONTRACTOR_ONBOARDING_STEPS } from "./create";
@@ -68,6 +69,10 @@ export interface ContractorEligibility {
   workerId: string; companyId: string; employeeNumber: string | null;
   classification: { workerType: string; contractorType: string | null; label: string };
   activation: { active: boolean; status: string | null };
+  /** Lifecycle as an administrator should read it (worker-lifecycle.ts). closed = terminated or archived: no action allowed. */
+  lifecycle: WorkerLifecycle;
+  /** Identity shown on the panel: worker email (any of its fields), company name, and the login's username/email presence. */
+  identity: { email: string | null; companyName: string | null; loginUsername: string | null; loginHasEmail: boolean; loginEmailMatchesWorker: boolean };
   /** loginRole "employee" on a contractor = misclassified; corrected to contractor when onboarding is verified. */
   account: { state: "active" | "disabled" | "none"; hasEmail: boolean; loginRole: string | null; roleMismatch: boolean };
   onboarding: { state: "not_started" | "legacy_exempt" | "in_progress" | "changes_requested" | "verified"; onboardingId: string | null; legacyExempt: boolean };
@@ -80,7 +85,7 @@ export interface ContractorEligibility {
   /** One sentence naming exactly why gated work is restricted, or null. */
   restrictionReason: string | null;
   /** What an administrator can do now (codes the UI turns into buttons). */
-  adminActions: Array<"start_onboarding" | "send_documents" | "verify_existing_document" | "review_onboarding" | "add_email">;
+  adminActions: Array<"start_onboarding" | "send_documents" | "verify_existing_document" | "review_onboarding" | "add_email" | "open_surviving_record">;
 }
 export type EligibilityResult = ContractorEligibility | { applicable: false; workerId: string; reason: string };
 
@@ -97,9 +102,10 @@ const MY_ONBOARDING = "/app/my-onboarding";
 /** Explain one worker. `companyId` must be the worker's own company (callers check access first). */
 export async function describeContractorEligibility(exec: Exec, workerId: string): Promise<EligibilityResult | null> {
   const w = firstRow<any>(await exec.execute(sql`
-    SELECT id, company_id, worker_type, contractor_type, status::text AS status, is_active, employee_number,
-           (COALESCE(email, work_email, home_email) IS NOT NULL) AS has_email
-      FROM workers WHERE id = ${workerId}`));
+    SELECT w.id, w.company_id, w.worker_type, w.contractor_type, w.status::text AS status, w.is_active, w.employee_number,
+           (COALESCE(w.email, w.work_email, w.home_email) IS NOT NULL) AS has_email,
+           COALESCE(w.email, w.work_email, w.home_email) AS any_email, c.name AS company_name
+      FROM workers w LEFT JOIN companies c ON c.id = w.company_id WHERE w.id = ${workerId}`));
   if (!w) return null;
   if (w.worker_type !== "contractor") {
     return { applicable: false, workerId, reason: "Employees use employee onboarding; contractor requirements do not apply." };
@@ -108,14 +114,16 @@ export async function describeContractorEligibility(exec: Exec, workerId: string
   const gate = await evaluateContractorGate(exec, { workerId, companyId });
   const login = firstRow<any>(await exec.execute(sql`
     SELECT bool_or(is_active IS NOT FALSE) AS any_active, count(*)::int AS n, bool_or(role = 'employee') AS any_employee_role,
-           (array_agg(role ORDER BY (is_active IS NOT FALSE) DESC, created_at))[1] AS role
+           (array_agg(role ORDER BY (is_active IS NOT FALSE) DESC, created_at))[1] AS role,
+           (array_agg(username ORDER BY (is_active IS NOT FALSE) DESC, created_at))[1] AS username,
+           (array_agg(email ORDER BY (is_active IS NOT FALSE) DESC, created_at))[1] AS email
       FROM users WHERE worker_id = ${workerId} AND company_id = ${companyId}
        AND role IN ('contractor', 'employee')`));
   const accountState: ContractorEligibility["account"]["state"] = !login?.n ? "none" : login.any_active ? "active" : "disabled";
   const o = firstRow<any>(await exec.execute(sql`
-    SELECT id, status FROM worker_onboarding
-     WHERE worker_id = ${workerId} AND company_id = ${companyId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
-     ORDER BY created_at DESC LIMIT 1`));
+    SELECT o.id, o.status FROM worker_onboarding o
+     WHERE o.worker_id = ${workerId} AND o.company_id = ${companyId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE} AND ${openOnboarding("o")}
+     ORDER BY o.created_at DESC LIMIT 1`));
   const steps = new Map<string, any>(o ? rowsOf<any>(await exec.execute(sql`
     SELECT step_key, status, reviewed_by FROM onboarding_steps WHERE onboarding_id = ${o.id} AND company_id = ${companyId}`))
     .map((s) => [s.step_key, s]) : []);
@@ -126,6 +134,7 @@ export async function describeContractorEligibility(exec: Exec, workerId: string
   const verifiedCopy = (k: EvidenceStep) => hasVerifiedExistingDocument(k, copies, activeDocs);
 
   const active = w.status === "active" && w.is_active !== false;
+  const lifecycle = describeLifecycle(w, o?.status ?? null, await mergedInto(exec, companyId, workerId));
   const onboardingState: ContractorEligibility["onboarding"]["state"] = !o
     ? (gate.legacyExempt ? "legacy_exempt" : "not_started")
     : o.status === "verified" ? "verified" : o.status === "changes_requested" ? "changes_requested" : "in_progress";
@@ -232,20 +241,29 @@ export async function describeContractorEligibility(exec: Exec, workerId: string
     : `Outstanding: ${req.filter((r) => r.state !== "met" && r.code !== "account").map((r) => r.label).join(", ")}.`;
 
   const adminActions: ContractorEligibility["adminActions"] = [];
+  if (lifecycle.mergedInto) adminActions.push("open_surviving_record");
+  if (lifecycle.closed) { /* terminated or archived: nothing may be started, sent or approved */ }
+  else {
   if (!o) adminActions.push("start_onboarding");
   if (o && deliveries.some((d) => d.canSend)) adminActions.push("send_documents");
   if (o && req.some((r) => (r.code === "contractor_agreement" || r.code === "w9") && r.state !== "met" && steps.get(r.code)?.status !== "completed")) adminActions.push("verify_existing_document");
   if (o && o.status !== "verified") adminActions.push("review_onboarding");
   if (!w.has_email) adminActions.push("add_email");
+  }
+  const deliveriesOut = lifecycle.closed ? deliveries.map((d) => ({ ...d, canSend: false })) : deliveries;
+  const lowerEq = (a: unknown, b: unknown) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
   return {
     applicable: true, workerId, companyId, employeeNumber: w.employee_number ?? null,
     classification: { workerType: "contractor", contractorType: w.contractor_type ?? null,
       label: w.contractor_type === "hourly" ? "Hourly independent contractor" : "Invoice-based independent contractor" },
     activation: { active, status: w.status ?? null },
+    lifecycle,
+    identity: { email: w.any_email ?? null, companyName: w.company_name ?? null, loginUsername: login?.n ? (login.username ?? null) : null,
+                loginHasEmail: !!login?.email, loginEmailMatchesWorker: lowerEq(login?.email, w.any_email) },
     account: { state: accountState, hasEmail: !!w.has_email, loginRole: login?.n ? (login.role ?? null) : null, roleMismatch: !!login?.any_employee_role },
     onboarding: { state: onboardingState, onboardingId: o?.id ?? null, legacyExempt: !!gate.legacyExempt },
-    requirements: req, deliveries,
+    requirements: req, deliveries: deliveriesOut,
     jobBoard: { canBrowse, canSubmitProposals: canBrowse && gate.allowed, reason: !canBrowse ? browseReason : gate.allowed ? null : restrictionReason },
     invoicing: { canOpen: canBrowse, canCreate: canBrowse && gate.allowed, reason: !canBrowse ? browseReason : gate.allowed ? null : restrictionReason },
     gateMissing: gate.missing, restrictionReason, adminActions,
@@ -264,12 +282,16 @@ export async function startExistingContractorOnboarding(args: {
   const { companyId, workerId, actorUserId } = args;
   return db.transaction(async (tx) => {
     const w = firstRow<any>(await tx.execute(sql`
-      SELECT id, worker_type FROM workers WHERE id = ${workerId} AND company_id = ${companyId} FOR UPDATE`));
+      SELECT id, worker_type, status::text AS status, is_active FROM workers WHERE id = ${workerId} AND company_id = ${companyId} FOR UPDATE`));
     if (!w) return { ok: false as const, status: 404, code: "not_found", message: "Contractor not found." };
     if (w.worker_type !== "contractor") return { ok: false as const, status: 409, code: "not_contractor", message: "This worker is an employee. Employees use employee onboarding." };
+    const life = describeLifecycle(w, null, await mergedInto(tx, companyId, workerId));
+    if (life.state === "archived_duplicate") return { ok: false as const, status: 409, code: "archived_duplicate", message: "This worker record was merged into another record. Start onboarding on the surviving record instead." };
+    if (life.state === "terminated") return { ok: false as const, status: 409, code: "worker_terminated", message: "This contractor is terminated. Reactivate the worker record before starting onboarding." };
     const existing = firstRow<any>(await tx.execute(sql`
-      SELECT id, status FROM worker_onboarding WHERE worker_id = ${workerId} AND company_id = ${companyId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
-       ORDER BY created_at DESC LIMIT 1`));
+      SELECT o.id, o.status FROM worker_onboarding o WHERE o.worker_id = ${workerId} AND o.company_id = ${companyId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
+         AND ${openOnboarding("o")}
+       ORDER BY o.created_at DESC LIMIT 1`));
     if (existing) {
       if (existing.status === "verified") await correctContractorLoginRole(tx, { companyId, workerId, onboardingId: existing.id, actorUserId: args.actorUserId });
       return { ok: true as const, outcome: "already_started" as const, onboardingId: existing.id };

@@ -22,6 +22,7 @@
  * email addresses or any other personal value.
  */
 import { sql } from "drizzle-orm";
+import { mergedInto, openOnboarding } from "./worker-lifecycle";
 import { db } from "../db";
 import { allocateEmployeeNumber, EmployeeNumberExhaustedError } from "../employee-numbers";
 
@@ -102,8 +103,8 @@ export type CreateOutcome =
 export interface ExistingWorkerSummary {
   workerId: string; firstName: string | null; lastName: string | null; employeeNumber: string | null;
   workerType: string | null; onboardingId: string | null; onboardingStatus: string | null;
-  /** start = no contractor onboarding yet; resume = one is open; verified = already approved; employee = not a contractor */
-  nextAction: "start" | "resume" | "verified" | "employee";
+  /** start = no contractor onboarding yet; resume = one is open; verified = already approved; employee = not a contractor; closed = terminated record */
+  nextAction: "start" | "resume" | "verified" | "employee" | "closed";
 }
 
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
@@ -112,16 +113,24 @@ const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.row
 export async function findExistingWorkerByEmail(exec: { execute: (q: any) => Promise<any> }, companyId: string, email: string): Promise<ExistingWorkerSummary | null> {
   const e = String(email || "").trim().toLowerCase();
   if (!e) return null;
-  const dup = firstRow<{ id: string; onboarding_id: string | null; onboarding_status: string | null; first_name: string | null; last_name: string | null; employee_number: string | null; worker_type: string | null }>(await exec.execute(sql`
-    SELECT w.id, w.first_name, w.last_name, w.employee_number, w.worker_type, o.id AS onboarding_id, o.status AS onboarding_status
+  const found = await summarizeWorker(exec, companyId, sql`(lower(w.email) = ${e} OR lower(w.work_email) = ${e} OR lower(w.home_email) = ${e})`);
+  if (!found || found.nextAction !== "closed") return found;
+  // A record retired by a merge points at the record that replaced it.
+  const survivor = await mergedInto(exec, companyId, found.workerId);
+  return (survivor && await summarizeWorker(exec, companyId, sql`w.id = ${survivor.workerId}`)) || found;
+}
+
+async function summarizeWorker(exec: { execute: (q: any) => Promise<any> }, companyId: string, match: any): Promise<ExistingWorkerSummary | null> {
+  const dup = firstRow<{ id: string; onboarding_id: string | null; onboarding_status: string | null; first_name: string | null; last_name: string | null; employee_number: string | null; worker_type: string | null; status: string | null }>(await exec.execute(sql`
+    SELECT w.id, w.first_name, w.last_name, w.employee_number, w.worker_type, w.status::text AS status, o.id AS onboarding_id, o.status AS onboarding_status
       FROM workers w
       LEFT JOIN LATERAL (SELECT id, status FROM worker_onboarding o WHERE o.worker_id = w.id AND o.company_id = w.company_id
-                          AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE} ORDER BY o.created_at DESC LIMIT 1) o ON TRUE
-     WHERE w.company_id = ${companyId}
-       AND (lower(w.email) = ${e} OR lower(w.work_email) = ${e} OR lower(w.home_email) = ${e})
-     ORDER BY w.created_at NULLS LAST LIMIT 1`));
+                          AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE} AND ${openOnboarding("o")} ORDER BY o.created_at DESC LIMIT 1) o ON TRUE
+     WHERE w.company_id = ${companyId} AND ${match}
+     ORDER BY (w.status::text = 'terminated'), w.created_at NULLS LAST LIMIT 1`));
   if (!dup) return null;
   const nextAction: ExistingWorkerSummary["nextAction"] = dup.worker_type !== "contractor" ? "employee"
+    : dup.status === "terminated" ? "closed"
     : !dup.onboarding_id ? "start" : dup.onboarding_status === "verified" ? "verified" : "resume";
   return { workerId: dup.id, firstName: dup.first_name, lastName: dup.last_name, employeeNumber: dup.employee_number, workerType: dup.worker_type,
            onboardingId: dup.onboarding_id, onboardingStatus: dup.onboarding_status, nextAction };
@@ -196,6 +205,7 @@ export async function listContractorOnboarding(companyId: string): Promise<Onboa
                        FROM onboarding_steps s WHERE s.onboarding_id = o.id), '[]'::json) AS steps
       FROM worker_onboarding o JOIN workers w ON w.id = o.worker_id AND w.company_id = o.company_id
      WHERE o.company_id = ${companyId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
+       AND ${openOnboarding("o")} AND w.status::text <> 'terminated'
      ORDER BY o.created_at DESC LIMIT 500`)) as any;
   const list = Array.isArray(rows) ? rows : rows.rows;
   return list.map((r: any) => ({
