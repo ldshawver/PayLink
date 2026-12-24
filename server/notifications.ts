@@ -275,7 +275,7 @@ export async function sendScheduleEmailNotification(payload: ScheduleNotificatio
 
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: payload.email, subject, text, html });
-    console.log(`[Email] Sent schedule notification to ${payload.email}`);
+    console.log(`[Email] Sent schedule notification (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed to send to ${payload.email}:`, err.message);
@@ -299,7 +299,7 @@ export async function sendShiftMarketplaceEmail(payload: ShiftMarketplaceNotific
   </div>`;
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: payload.email, subject: payload.subject, text: payload.bodyText, html });
-    console.log(`[Email] Shift marketplace notification sent to ${payload.email}`);
+    console.log(`[Email] Shift marketplace notification sent (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed shift marketplace email to ${payload.email}:`, err.message);
@@ -371,7 +371,7 @@ export async function sendApprovalReminderEmail(payload: ApprovalReminderPayload
 
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: payload.email, subject, text, html });
-    console.log(`[Email] Approval reminder sent to ${payload.email}`);
+    console.log(`[Email] Approval reminder sent (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed approval reminder to ${payload.email}:`, err.message);
@@ -478,7 +478,7 @@ export async function sendContractEventEmail(payload: ContractEventPayload): Pro
 
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: payload.email, subject, text, html });
-    console.log(`[Email] Contract event "${payload.event}" sent to ${payload.email}`);
+    console.log(`[Email] Contract event "${payload.event}" sent (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed contract event email to ${payload.email}:`, err.message);
@@ -555,7 +555,7 @@ export async function sendBrandedProposalReplyEmail(params: {
 
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: email, subject, text, html });
-    console.log(`[Email] Branded proposal reply sent to ${email} for proposal "${proposalTitle}"`);
+    console.log(`[Email] Branded proposal reply sent (recipient withheld) for proposal "${proposalTitle}"`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed branded proposal reply to ${email}:`, err.message);
@@ -571,7 +571,7 @@ export async function sendGenericNotificationEmail({ recipientName, email, title
   const text = `Hi ${recipientName},\n\n${body}${actionUrl ? `\n\nView: ${actionUrl}` : ""}\n\nPayLink`;
   try {
     await smtp.transporter.sendMail({ from: smtp.fromAddress, to: email, subject: title, text, html });
-    console.log(`[Email] Generic notification sent to ${email}`);
+    console.log(`[Email] Generic notification sent (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed generic notification to ${email}:`, err.message);
@@ -607,7 +607,7 @@ export async function sendSignedContractEmail({ recipientName, email, title, bod
       html,
       attachments: [{ filename: attachmentFileName, content: attachmentBuffer, contentType: "application/pdf" }],
     });
-    console.log(`[Email] Signed contract sent to ${email}`);
+    console.log(`[Email] Signed contract sent (recipient withheld)`);
     return { sent: true };
   } catch (err: any) {
     console.error(`[Email] Failed signed-contract email to ${email}:`, err.message);

@@ -45,6 +45,9 @@ const TEMPLATE_FIELDS: Record<string, any[]> = {
 
 type Doc = { id: string; status: string; templateId: number | null; recipients: any[]; fields: any[]; pdf: Buffer | null; body: any };
 
+/** Slots of the stand-in templates: company signer 1 then contractor 2 (sequential); 7 = a single-signer slot. */
+const TEMPLATE_SETUP = { templateMeta: { signingOrder: "SEQUENTIAL" }, recipients: [{ id: 1, role: "SIGNER", signingOrder: 1 }, { id: 2, role: "SIGNER", signingOrder: 2 }, { id: 7, role: "SIGNER", signingOrder: 3 }] };
+
 function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: { method: string; path: string; body: any }[]; close(): Promise<void> }> {
   return new Promise((resolve) => {
     const docs = new Map<string, Doc>(); const calls: { method: string; path: string; body: any }[] = []; let n = 0;
@@ -56,7 +59,7 @@ function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: {
         calls.push({ method: req.method!, path: p, body });
         const send = (s: number, j: unknown, type = "application/json") => { res.writeHead(s, { "content-type": type }); res.end(type === "application/json" ? JSON.stringify(j) : j as Buffer); };
         let m = /^\/template\/([A-Za-z0-9_-]+)$/.exec(p);
-        if (req.method === "GET" && m) return TEMPLATE_FIELDS[m[1]] ? send(200, { id: Number(m[1]), fields: TEMPLATE_FIELDS[m[1]] }) : send(404, { message: "no template" });
+        if (req.method === "GET" && m) return TEMPLATE_FIELDS[m[1]] ? send(200, { id: Number(m[1]), fields: TEMPLATE_FIELDS[m[1]], ...TEMPLATE_SETUP }) : send(404, { message: "no template" });
         if (req.method === "POST" && p === "/template/use") {
           const id = `env_${++n}`;
           docs.set(id, { id, status: "PENDING", templateId: body.templateId, body, fields: [], pdf: null,
@@ -177,7 +180,7 @@ async function main() {
 
     console.log("\n— templates (company admins configure their own companies) —");
     for (const [who, c] of [["adminA", "A"], ["hrB", "B"]] as const) {
-      let r = await S[who].req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", enabled: true });
+      let r = await S[who].req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", templateRecipientId: "7", enabled: true });
       check(`${who}: W-9 template saved for ${c}`, r.status === 200, r.body);
       r = await S[who].req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "2", countersignerRecipientId: "1", enabled: true });
       check(`${who}: agreement template saved for ${c}`, r.status === 200, r.body);
@@ -210,23 +213,40 @@ async function main() {
     r = await S.adminT2.req("GET", "/api/contractor-onboarding/companies");
     check("other tenant's admin: only their own company", r.status === 200 && same(ids(r), [co.T2]), r.body);
 
+    // Everyone else in this suite who sends an agreement holds signing authority where they do so.
+    for (const [who, c] of [["ownerA", "A"], ["adminA", "C"]] as const) await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co[c], UID[who]]);
+
     console.log("\n— platform administrator creates a W-9 request in company B —");
     const pc = person("Plat");
+    const usesBefore = templateUses().length;
     r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
-    check("201: contractor created in B", r.status === 201 && r.body.companyId === co.B, r.body);
+    // Readiness first: a platform account without signing authority for B cannot sign the agreement for B,
+    // so nothing is created (no contractor whose agreement can never go out).
+    check("platform account without signing authority for B → 409 documents_not_ready (countersigner), clear message",
+      r.status === 409 && r.body.code === "documents_not_ready" && r.body.documents?.contractor_agreement?.code === "countersigner_not_configured"
+      && /company owner must give signing authority/.test(r.body.documents.contractor_agreement.message) && r.body.documents?.w9?.ready === true, r.body);
+    check("…no contractor created and nothing sent", (await pool.query(`SELECT count(*)::int n FROM workers WHERE lower(email)=$1`, [pc.email])).rows[0].n === 0
+      && templateUses().length === usesBefore);
+    await grant("platform", "B", "admin");
+    r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
+    check("an admin grant for B is still not signing authority → 409", r.status === 409 && r.body.documents?.contractor_agreement?.code === "countersigner_not_configured", r.body);
+    await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co.B, UID.platform]);
+    r = await S.platform.req("POST", "/api/contractor-onboarding/full", { ...pc, companyId: co.B });
+    check("201: with signing authority for B, contractor created in B", r.status === 201 && r.body.companyId === co.B, r.body);
     const onbP = r.body?.onboardingId as string;
     check("W-9 sent", r.body?.documents?.w9?.outcome === "sent", r.body?.documents);
-    check("agreement not countersigned by a platform account without a company grant (clear message)",
-      r.body?.documents?.contractor_agreement?.outcome === "not_sent" && r.body.documents.contractor_agreement.code === "countersigner_not_configured"
-      && /platform administrator needs an admin grant/.test(r.body.documents.contractor_agreement.message), r.body?.documents);
-    const w9P = templateUses().at(-1)!;
+    check("agreement sent, the platform administrator signs first for B", r.body?.documents?.contractor_agreement?.outcome === "sent"
+      && templateUses().at(-1)!.body.recipients[0].email === `platform-${sfx}@example.test` && templateUses().at(-1)!.body.recipients[0].signingOrder === 1, r.body?.documents);
+    const w9P = templateUses().filter((c) => c.body?.templateId === 202).at(-1)!;
     check("W-9 goes to the contractor only, requester = company B, TIN never prefilled",
       w9P.body.templateId === 202 && w9P.body.recipients.length === 1 && w9P.body.recipients[0].email === pc.email
       && JSON.stringify(w9P.body.prefillFields).includes(`ZZ W9 B LLC ${sfx}`) && !JSON.stringify(w9P.body).includes("502"), w9P.body);
     const wP = (await pool.query(`SELECT company_id FROM workers WHERE lower(email)=$1`, [pc.email])).rows;
     check("worker row belongs to company B only", wP.length === 1 && wP[0].company_id === co.B, wP);
     let audit = await basisOf(onbP);
-    check("audit: company_access_authorized basis=platform_admin, no personal data", audit.length === 1 && /"basis":"platform_admin"/.test(audit[0]) && !audit[0].includes("@") && !audit[0].includes("Wren"), audit);
+    // It now acts through its admin grant for B; the grant is withdrawn again below for the private-documents check.
+    await pool.query(`UPDATE company_user_access SET is_active = false WHERE user_id = $1 AND company_id = $2`, [UID.platform, co.B]);
+    check("audit: company_access_authorized basis=company_grant, no personal data", audit.length === 1 && /"basis":"company_grant"/.test(audit[0]) && !audit[0].includes("@") && !audit[0].includes("Wren"), audit);
     r = await S.platform.req("GET", "/api/contractor-onboarding");
     check("platform list with no company chosen → empty (never 'all companies')", r.status === 200 && Array.isArray(r.body) && r.body.length === 0, r.body);
     r = await S.platform.req("GET", `/api/contractor-onboarding?companyId=${co.B}`);
@@ -265,6 +285,11 @@ async function main() {
 
     console.log("\n— company administrator works in a granted company —");
     const ac = person("Grant");
+    // Company C's own templates (readiness is checked before anything is created).
+    r = await S.adminA.req("PUT", `/api/contractor-onboarding/esign-templates/w9?companyId=${co.C}`, { templateId: "202", templateRecipientId: "7", enabled: true });
+    check("grant holder sets up C's W-9 template", r.status === 200, r.body);
+    r = await S.adminA.req("PUT", `/api/contractor-onboarding/esign-templates/contractor_agreement?companyId=${co.C}`, { templateId: "101", templateRecipientId: "2", countersignerRecipientId: "1", enabled: true });
+    check("grant holder sets up C's agreement template", r.status === 200, r.body);
     r = await S.adminA.req("POST", "/api/contractor-onboarding/full", { ...ac, companyId: co.C });
     check("201 in company C", r.status === 201 && r.body.companyId === co.C, r.body);
     const onbC = r.body.onboardingId as string;

@@ -1,0 +1,28 @@
+# Daily backup of encrypted private documents; instance = staging or production.
+# Runs the root-owned copy in /usr/local/lib/paylink-backup, so app deploys cannot change it.
+[Unit]
+Description=PayLink encrypted private documents backup (%i)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=paylinkssh
+Group=mypaylink-app
+UMask=0077
+Environment=ENV_FILE_production=/etc/paylink/.env
+Environment=ENV_FILE_staging=/etc/paylink/.env.staging
+ExecStart=/bin/bash -c 'v="ENV_FILE_%i"; exec /usr/local/lib/paylink-backup/private-documents-backup.sh "%i" "$${!v}"'
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/var/lib/paylink-private
+ReadWritePaths=/var/backups/paylink/private-documents
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
