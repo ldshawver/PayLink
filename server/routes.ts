@@ -36,6 +36,7 @@ import { execSync } from "child_process";
 import { checkTenantGate } from "./tenant-enforcement";
 import { GRACE_SUBSCRIPTION_STATUSES, TRIAL_SUBSCRIPTION_STATUSES, isKnownSubscriptionStatus, normalizeSubscriptionStatus } from "./subscription-status";
 import { createRateLimiter, requireCsrfToken } from "./security-middleware";
+import { buildCompanyExport } from "./company-data-export";
 import {
   clearSessionCookie,
   clientIp,
@@ -743,6 +744,12 @@ const trialSignupRateLimit = createRateLimiter("trial-signup", {
   windowMs: 60 * 60 * 1000,
   max: 10,
   message: "Too many signup attempts from this network. Please try again later.",
+});
+const companyExportRateLimit = createRateLimiter("company-data-export", {
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyFn: (req) => String((req as any).session?.userId || req.ip || "unknown"),
+  message: "You can download the company export 3 times an hour. Please try again later.",
 });
 const demoProvisionRateLimit = createRateLimiter("demo-provision", {
   windowMs: 60 * 60 * 1000,
@@ -43103,6 +43110,37 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
   });
 
   // ── PII Data Export ─────────────────────────────────────────────────────────
+
+  // Whole-company export for the account owner (portability / leaving the service).
+  // Company comes from the session only; secrets removed, identity numbers cut to last 4.
+  app.get("/api/company/data-export", requireAuth, requireRole("admin", "tenant_owner"), companyExportRateLimit, async (req: any, res) => {
+    try {
+      const userId = req.session.userId as string;
+      const user = await storage.getUser(userId);
+      if (!user?.companyId) return res.status(400).json({ message: "No company context" });
+      const data = await buildCompanyExport(user.companyId);
+      const rowCount = Object.values(data.tables).reduce((n, rows) => n + rows.length, 0);
+      await writePrivacyAuditLog({
+        actorUserId: userId,
+        actionType: "data_export",
+        dataSubjectId: user.companyId,
+        companyId: user.companyId,
+        detail: `Company data export: ${Object.keys(data.tables).length} tables, ${rowCount} rows, by user ${userId}`,
+      });
+      await writeAuditLog({
+        actorUserId: userId, targetResource: "companies", changeType: "company_data_export",
+        note: `Company data export (${rowCount} rows)`, companyId: user.companyId,
+      });
+      const stamp = data.exportedAt.slice(0, 10);
+      res.setHeader("Content-Disposition", `attachment; filename="mypaylink-export-${stamp}.json"`);
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(JSON.stringify(data));
+    } catch (e: any) {
+      console.error("[company export]", e instanceof Error ? e.message : e);
+      res.status(500).json({ message: "Failed to export company data" });
+    }
+  });
 
   app.get("/api/workers/:id/data-export", requireAuth, requireRole("admin", "tenant_owner", "tenant_admin"), async (req: any, res) => {
     try {
