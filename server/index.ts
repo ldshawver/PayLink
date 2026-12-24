@@ -1851,6 +1851,19 @@ app.use(createRequestLogger(log));
       )
     `);
     await run("authorization_audit_log.company_id", sql`ALTER TABLE authorization_audit_log ADD COLUMN IF NOT EXISTS company_id VARCHAR`);
+    // Who may sign contractor agreements for a company (contractor-onboarding/signing-authority.ts).
+    await run("company_signing_authority table", sql`CREATE TABLE IF NOT EXISTS company_signing_authority (
+      id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+      company_id VARCHAR NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      user_id VARCHAR NOT NULL,
+      granted_by_user_id VARCHAR NOT NULL,
+      granted_at TIMESTAMP NOT NULL DEFAULT (NOW() AT TIME ZONE 'UTC'),
+      grant_reason TEXT NOT NULL,
+      revoked_by_user_id VARCHAR,
+      revoked_at TIMESTAMP,
+      revoke_reason TEXT
+    )`);
+    await run("company_signing_authority one active per person", sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_csa_active ON company_signing_authority (company_id, user_id) WHERE revoked_at IS NULL`);
     await run("authorization_audit_log.tenant_id", sql`ALTER TABLE authorization_audit_log ADD COLUMN IF NOT EXISTS tenant_id VARCHAR`);
 
     await run("agreement_templates table", sql`CREATE TABLE IF NOT EXISTS agreement_templates (
@@ -1934,6 +1947,11 @@ app.use(createRequestLogger(log));
       created_at TIMESTAMP DEFAULT NOW(),
       updated_at TIMESTAMP DEFAULT NOW()
     )`);
+
+    // Columns the schema has but the CREATE TABLEs above lacked: databases created by this startup
+    // path never got them, so completing any onboarding step (account setup, signatures, review) failed.
+    await run("worker_onboarding.agreement_template_id", sql`ALTER TABLE worker_onboarding ADD COLUMN IF NOT EXISTS agreement_template_id VARCHAR`);
+    await run("onboarding_steps.completed_at", sql`ALTER TABLE onboarding_steps ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP`);
 
     await run("worker_onboarding_documents table", sql`CREATE TABLE IF NOT EXISTS worker_onboarding_documents (
       id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),

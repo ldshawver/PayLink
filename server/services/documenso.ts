@@ -96,10 +96,13 @@ export function serializeDocumensoError(error: any) {
   };
 }
 
+/** A Documenso call that hangs longer than this fails; for a create, the caller must treat that as "outcome unknown". */
+export const DOCUMENSO_TIMEOUT_MS = 30_000;
 async function apiJson<T = any>(method: string, endpoint: string, body?: any): Promise<T> {
   assertNotDemo("E-signature (Documenso)");
   const res = await fetch(`${getBaseUrl()}${endpoint}`, {
     method,
+    signal: AbortSignal.timeout(DOCUMENSO_TIMEOUT_MS),
     headers: {
       Authorization: getApiKey(),
       "Content-Type": "application/json",
@@ -446,6 +449,11 @@ export function logDocumensoConfig(): void {
 // name + email are sent — no field values, no tax data.
 export interface TemplateDocumentRequest {
   templateId: string;
+  /**
+   * Our reference for this send (stored by Documenso on the document). It lets a
+   * send whose response was lost be found again instead of created twice.
+   */
+  externalId?: string;
   /** signingOrder is honoured when the template has sequential signing turned on. */
   recipients: Array<{ templateRecipientId: string | null; name: string; email: string; signingOrder?: number }>;
   distribute: boolean;
@@ -465,6 +473,7 @@ export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentR
   if (!req.recipients.length) throw new Error("At least one Documenso recipient is required");
   const doc = await apiJson<any>("POST", "/template/use", {
     templateId: asApiId(req.templateId),
+    ...(req.externalId ? { externalId: req.externalId } : {}),
     recipients: req.recipients.map((r) => ({
       ...(r.templateRecipientId ? { id: asApiId(r.templateRecipientId) } : {}),
       email: r.email,
@@ -476,7 +485,9 @@ export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentR
       : {}),
     distributeDocument: req.distribute,
   });
-  const documentId = String(doc?.id ?? doc?.envelopeId ?? doc?.documentId ?? "");
+  // /template/use answers with the legacy numeric `id` AND the `envelopeId`; every later
+  // lookup (status, signing link, signed PDF) is GET /envelope/{envelopeId}, so keep that.
+  const documentId = String(doc?.envelopeId ?? doc?.id ?? doc?.documentId ?? "");
   if (!documentId) throw new DocumensoApiError("POST", "/template/use", 502, "no document id in response", null);
   const publicBase = getDocumensoBaseUrlInfo().publicBaseUrl;
   return {
@@ -518,4 +529,48 @@ export async function getDocumensoTemplateFields(templateId: string): Promise<Do
 export async function getDocumensoDocumentFields(documentId: string): Promise<DocumensoLabelledField[]> {
   const d = await apiJson<any>("GET", `/envelope/${encodeURIComponent(documentId)}`);
   return (d?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[];
+}
+
+/**
+ * A template's signing setup, to check a mapping before it is used: whether
+ * signing is sequential, and each recipient slot's id, role and position.
+ * Names and emails of the template's placeholder recipients are not returned.
+ */
+export interface DocumensoTemplateSetup {
+  id: string; title: string; signingOrder: "SEQUENTIAL" | "PARALLEL" | null;
+  recipients: Array<{ id: string; role: string; signingOrder: number | null }>;
+  fields: DocumensoLabelledField[];
+}
+export async function getDocumensoTemplateSetup(templateId: string): Promise<DocumensoTemplateSetup> {
+  const t = await apiJson<any>("GET", `/template/${encodeURIComponent(templateId)}`);
+  const order = String(t?.templateMeta?.signingOrder ?? "").toUpperCase();
+  return {
+    id: String(t?.id ?? templateId), title: String(t?.title ?? ""),
+    signingOrder: order === "SEQUENTIAL" || order === "PARALLEL" ? (order as "SEQUENTIAL" | "PARALLEL") : null,
+    recipients: (t?.recipients || []).filter((r: any) => r?.id != null).map((r: any) => ({
+      id: String(r.id), role: String(r.role ?? "").toUpperCase(),
+      signingOrder: Number.isFinite(Number(r.signingOrder)) && r.signingOrder != null ? Number(r.signingOrder) : null,
+    })),
+    fields: (t?.fields || []).map(toLabelledField).filter(Boolean) as DocumensoLabelledField[],
+  };
+}
+
+/**
+ * Find the document a template send created, by the externalId we gave it.
+ * Looks only at documents from that template, newest first, back to `since`.
+ * Returns null when Documenso has no such document; throws if Documenso cannot
+ * be asked (the caller must then keep treating the send as unknown).
+ */
+export async function findDocumensoDocumentByExternalId(args: { templateId: string; externalId: string; since: Date; maxPages?: number }): Promise<{ documentId: string } | null> {
+  const floor = args.since.getTime() - 10 * 60 * 1000;
+  for (let page = 1; page <= (args.maxPages ?? 5); page++) {
+    const q = new URLSearchParams({ templateId: args.templateId, page: String(page), perPage: "50", orderByColumn: "createdAt", orderByDirection: "desc" });
+    const r = await apiJson<any>("GET", `/document?${q}`);
+    const items: any[] = Array.isArray(r?.data) ? r.data : [];
+    const hit = items.find((d) => d?.externalId === args.externalId);
+    if (hit) return { documentId: String(hit.envelopeId ?? hit.id) };
+    const oldest = items.length ? Date.parse(items[items.length - 1]?.createdAt ?? "") : NaN;
+    if (!items.length || (Number.isFinite(oldest) && oldest < floor) || page >= Number(r?.totalPages ?? page)) return null;
+  }
+  return null;
 }
