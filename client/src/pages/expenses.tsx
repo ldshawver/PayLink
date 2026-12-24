@@ -858,7 +858,8 @@ export default function ExpensesPage() {
   const approveMutation = useMutation({
     mutationFn: async ({ type, id }: { type: string; id: string }) => {
       const url = type === "expense" ? `/api/expenses/${id}/approve` : `/api/contractor-invoices/${id}/approve`;
-      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({}) });
+      const t = getCsrfToken();
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(t ? { "x-csrf-token": t } : {}) }, credentials: "include", body: JSON.stringify({}) });
       if (!res.ok) { const e = await res.json(); throw new Error(e.message); }
       return res.json();
     },
@@ -889,8 +890,9 @@ export default function ExpensesPage() {
   const submitMutation = useMutation({
     mutationFn: async ({ type, id }: { type: string; id: string }) => {
       const url = type === "expense" ? `/api/expenses/${id}/submit` : `/api/contractor-invoices/${id}/submit`;
-      const res = await fetch(url, { method: "POST", credentials: "include" });
-      if (!res.ok) throw new Error("Failed");
+      const t = getCsrfToken();
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(t ? { "x-csrf-token": t } : {}) }, credentials: "include", body: "{}" });
+      if (!res.ok) { let m = "Failed"; try { const e = await res.json(); m = Array.isArray(e?.problems) && e.problems.length ? e.problems.map((p: any) => p.message).join(" ") : (e?.message || m); } catch { /* empty */ } throw new Error(m); }
       return res.json();
     },
     onSuccess: () => {

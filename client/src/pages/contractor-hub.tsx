@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/components/contractor-hub/job-board";
+import { InvoiceAdminActions } from "@/components/contractor-hub/invoice-admin-actions";
 import { MyContractorRequirementsCard, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
 
@@ -4242,6 +4243,15 @@ function InvoiceDetailPanel({
 
           <ScrollArea className="flex-1">
             <TabsContent value="summary" className="m-0 p-6 space-y-4">
+              {isAdmin && (invoice.status === "draft" || invoice.status === "submitted") && (
+                <div className="rounded-lg border p-4 space-y-2" data-testid="panel-invoice-admin-status">
+                  <p className="text-sm font-medium">{invoice.status === "draft" ? "Draft: finalize it for the contractor" : "Submitted: review and approve"}</p>
+                  <InvoiceAdminActions invoice={invoice} onDone={onClose} />
+                </div>
+              )}
+              {isAdmin && invoice.status === "approved" && (
+                <p className="text-xs text-muted-foreground" data-testid="text-invoice-approved-next">Approved. Record payment or cut a check from the Payments tab.</p>
+              )}
               {!isAdmin && invoice.status === "draft" && !proposalBlocked && (
                 <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
                   <p className="text-sm font-medium mb-1">Ready to submit?</p>
@@ -9386,6 +9396,7 @@ export default function ContractorHubPage() {
                               {!isAdmin && invoice.status === "draft" && isBlocked && (
                                 <span className="text-xs text-muted-foreground italic">Awaiting proposal approval</span>
                               )}
+                              {isAdmin && <InvoiceAdminActions invoice={invoice} compact />}
                               <a href={`/api/contractor-invoices/${invoice.id}/download`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} data-testid={`btn-download-invoice-${invoice.id}`}>
                                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Download invoice">
                                   <Download className="h-3.5 w-3.5 text-muted-foreground" />
