@@ -6,6 +6,7 @@ import { db } from "./db";
 import { applyExternalBillingSignal } from "./billingLifecycle";
 import { verifyPaypalWebhook, type PaypalDeps } from "./paypal-client";
 import { mapPaypalEvent } from "./paypal-pricing";
+import { recordPaypalQuantityFromWebhook } from "./paypal-seat-sync";
 
 export interface PaypalEvent {
   id?: string;
@@ -13,6 +14,7 @@ export interface PaypalEvent {
   resource?: {
     id?: string;
     status?: string;
+    quantity?: string;
     custom_id?: string;
     custom?: string;
     billing_agreement_id?: string;
@@ -58,6 +60,9 @@ export async function processPaypalWebhook(
     RETURNING event_id
   `);
   if (!inserted.rows.length) return { ok: true, status: 200, duplicate: true };
+  if (companyId && hint.subscriptionId && event.resource?.quantity !== undefined) {
+    await recordPaypalQuantityFromWebhook(companyId, event.resource.quantity);
+  }
   const signal = mapPaypalEvent(eventType, event.resource?.status);
   if (companyId && signal) {
     await applyExternalBillingSignal(companyId, signal, `PayPal ${eventType}`);
