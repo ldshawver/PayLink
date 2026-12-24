@@ -239,6 +239,7 @@
         "tests/contractor-onboarding-review-db.test.ts",
         "tests/contractor-onboarding-gate-db.test.ts",
         "tests/contractor-eligibility-db.test.ts",
+        "tests/contractor-invoice-admin-lifecycle-db.test.ts",
         "tests/contractor-full-onboarding-db.test.ts",
         "tests/contractor-easy-onboarding-db.test.ts",
         "tests/contractor-tax-forms-db.test.ts",
