@@ -61,16 +61,19 @@ export type { JobBoardNavigate } from "@/lib/job-board";
 // ─── Transport ───────────────────────────────────────────────────────────────
 
 export class JobBoardError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public guidance: string[] = []) { super(message); }
 }
 
 async function readError(res: Response): Promise<JobBoardError> {
   let message = res.statusText || "Request failed";
+  let guidance: string[] = [];
   try {
     const body = await res.json();
     if (typeof body?.message === "string") message = body.message;
+    // Contractor onboarding gate: the specific outstanding requirements.
+    if (Array.isArray(body?.guidance)) guidance = body.guidance.filter((g: unknown) => typeof g === "string").slice(0, 10);
   } catch { /* non-JSON */ }
-  return new JobBoardError(res.status, message);
+  return new JobBoardError(res.status, message, guidance);
 }
 
 export async function jobGet<T>(url: string): Promise<T> {
@@ -2368,7 +2371,11 @@ function ContractorBidPanel({ post, onNavigate }: { post: JobPost; onNavigate: J
       refreshJobBoard();
       toast({ title: mode === "draft" ? "Draft saved" : mode === "revise" ? "Revised proposal submitted" : "Proposal submitted" });
     },
-    onError: (e: any) => { refreshJobBoard(); toast({ title: e?.message || "Could not save proposal", variant: "destructive" }); },
+    onError: (e: any) => {
+      refreshJobBoard();
+      if (e?.guidance?.length) queryClient.invalidateQueries({ queryKey: ["/api/my-contractor-eligibility"] });
+      toast({ title: e?.message || "Could not save proposal", description: e?.guidance?.length ? `Outstanding: ${e.guidance.join(" ")} See the list at the top of the Jobs page.` : undefined, variant: "destructive" });
+    },
   });
   const withdraw = useMutation({
     mutationFn: () => jobSend<JobBid>("POST", `/api/contractor-job-bids/${existing!.id}/withdraw`, { json: {} }),
