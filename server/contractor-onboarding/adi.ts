@@ -16,6 +16,7 @@
  */
 import { sql } from "drizzle-orm";
 import { CONTRACTOR_ONBOARDING_PACKAGE } from "./create";
+import { hasVerifiedExistingDocument, loadVerifiedCopyRecords } from "./evidence";
 
 export type Severity = "blocking" | "review" | "info";
 export interface Finding { code: string; severity: Severity; step: string | null; message: string; guidance: string }
@@ -40,8 +41,11 @@ export async function assessOnboarding(exec: { execute: (q: any) => Promise<any>
   const steps = new Map(rowsOf<any>(await exec.execute(sql`
     SELECT step_key, status FROM onboarding_steps WHERE onboarding_id = ${o.id} AND company_id = ${companyId}`)).map((s) => [s.step_key, s.status]));
   const hasPrivate = !!firstRow<any>(await exec.execute(sql`SELECT to_regclass('public.private_personnel_documents') IS NOT NULL AS ok`))?.ok;
-  const docs = new Set(hasPrivate ? rowsOf<any>(await exec.execute(sql`
-    SELECT document_kind FROM private_personnel_documents WHERE company_id = ${companyId} AND worker_id = ${o.worker_id} AND status = 'active'`)).map((d) => d.document_kind) : []);
+  const activeDocs = new Map<string, string>(hasPrivate ? rowsOf<any>(await exec.execute(sql`
+    SELECT id, document_kind FROM private_personnel_documents WHERE company_id = ${companyId} AND worker_id = ${o.worker_id} AND status = 'active'`)).map((d) => [d.document_kind, d.id]) : []);
+  const docs = new Set(activeDocs.keys());
+  const copies = await loadVerifiedCopyRecords(exec, o.id, companyId);
+  const verifiedCopy = (k: string) => hasVerifiedExistingDocument(k, copies, activeDocs);
   const sig = new Map(rowsOf<any>(await exec.execute(sql`
     SELECT r.document_type, r.status, r.completed_pdf_file_id
       FROM documenso_signature_requests r JOIN onboarding_steps s ON s.id = r.related_record_id AND s.company_id = r.company_id
@@ -50,7 +54,7 @@ export async function assessOnboarding(exec: { execute: (q: any) => Promise<any>
     SELECT name, phone FROM employee_contacts WHERE worker_id = ${o.worker_id} AND contact_type = 'emergency'
      ORDER BY is_primary DESC NULLS LAST, created_at DESC LIMIT 1`));
   const account = firstRow<any>(await exec.execute(sql`
-    SELECT 1 AS ok FROM users WHERE worker_id = ${o.worker_id} AND company_id = ${companyId} AND role = 'contractor' AND is_active LIMIT 1`));
+    SELECT 1 AS ok FROM users WHERE worker_id = ${o.worker_id} AND company_id = ${companyId} AND role IN ('contractor', 'employee') AND is_active LIMIT 1`));
 
   const f: Finding[] = [];
   const add = (code: string, severity: Severity, step: string | null, message: string, guidance: string) => f.push({ code, severity, step, message, guidance });
@@ -67,9 +71,9 @@ export async function assessOnboarding(exec: { execute: (q: any) => Promise<any>
   if (idStep !== "submitted" && idStep !== "completed") add("government_id_missing", "blocking", "government_id", "No government ID has been uploaded.", "Ask the contractor to upload the front of their ID.");
 
   // Evidence + conflicts (records that disagree)
-  if (done("contractor_agreement") && (!sig.get("contractor_onboarding_agreement")?.completed_pdf_file_id || !docs.has("signed_contractor_agreement")))
+  if (done("contractor_agreement") && ((!sig.get("contractor_onboarding_agreement")?.completed_pdf_file_id && !verifiedCopy("contractor_agreement")) || !docs.has("signed_contractor_agreement")))
     add("agreement_evidence_missing", "blocking", "contractor_agreement", "The agreement is marked signed but its signed copy is not in private storage.", "Do not approve. Send the agreement again so a verified signed copy is stored.");
-  if (done("w9") && (!sig.get("contractor_onboarding_w9")?.completed_pdf_file_id || !docs.has("signed_w9")))
+  if (done("w9") && ((!sig.get("contractor_onboarding_w9")?.completed_pdf_file_id && !verifiedCopy("w9")) || !docs.has("signed_w9")))
     add("w9_evidence_missing", "blocking", "w9", "The W-9 is marked signed but its signed copy is not in private storage.", "Do not approve. Send the W-9 again so a verified signed copy is stored.");
   if ((idStep === "submitted" || idStep === "completed") && !docs.has("government_id_front"))
     add("government_id_evidence_missing", "blocking", "government_id", "The ID step is marked submitted but no ID file is stored.", "Ask the contractor to upload their ID again.");
