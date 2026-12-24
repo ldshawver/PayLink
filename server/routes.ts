@@ -3929,7 +3929,7 @@ function hashSigningToken(token: string): string {
       const result = await createContractorForOnboarding({ companyId, actorUserId: actingUser.id, input: parsed.value });
       if (!result.ok) {
         if (result.code === "duplicate_email") {
-          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId });
+          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId, existingWorker: (result as any).existingWorker ?? null });
         }
         return res.status(409).json({ code: result.code, message: result.message });
       }
@@ -3969,7 +3969,7 @@ function hashSigningToken(token: string): string {
       });
       if (!result.ok) {
         if (result.code === "duplicate_email") {
-          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId });
+          return res.status(409).json({ code: result.code, message: result.message, workerId: result.workerId, onboardingId: result.onboardingId, existingWorker: (result as any).existingWorker ?? null });
         }
         if (result.code === "documents_not_ready") {
           return res.status(409).json({ code: result.code, message: result.message, documents: result.documents });

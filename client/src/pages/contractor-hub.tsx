@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/components/contractor-hub/job-board";
-import { MyContractorRequirementsCard } from "@/components/contractor-hub/contractor-requirements";
+import { MyContractorRequirementsCard, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
 
 // ─── Error Boundary ──────────────────────────────────────────────────────────
@@ -8303,6 +8303,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   const emptyFull = { firstName: "", lastName: "", email: "", phone: "", companyId: "", contractorKind: "" };
   const [fullForm, setFullForm] = useState(emptyFull);
   const [fullError, setFullError] = useState<string | null>(null);
+  const [fullExisting, setFullExisting] = useState<ExistingWorkerSummary | null>(null);
 
   // Which company's onboardings to list. "" = the server's default (the admin's own company).
   // An administrator with no company of their own (platform administrator) must pick one,
@@ -8353,6 +8354,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
   }, [createOpen, onboardingCompaniesLoaded, onboardingCompanies, fullForm.companyId]);
 
   const fullMutation = useMutation({
+    onMutate: () => { setFullExisting(null); setFullError(null); },
     mutationFn: async (body: typeof emptyFull) => {
       const res = await fetch("/api/contractor-onboarding/full", {
         method: "POST", credentials: "include",
@@ -8360,6 +8362,10 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
         body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 409 && json?.code === "duplicate_email" && json?.existingWorker) {
+        setFullExisting(json.existingWorker);
+        throw new Error("");
+      }
       if (!res.ok) {
         // Not ready: nothing was created; say why for each document.
         const docs = json?.code === "documents_not_ready" && json?.documents ? json.documents : null;
@@ -8394,7 +8400,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
       // Something did not go out: keep the result on screen (it is also stored and shown on Contractor Onboarding).
       setFullResult({ companyId: r.companyId, documents: r.documents, invite: r.invite });
     },
-    onError: (e: Error) => setFullError(e.message),
+    onError: (e: Error) => setFullError(e.message || null),
   });
 
 
@@ -8647,6 +8653,7 @@ function OnboardingSection({ isAdmin }: { isAdmin: boolean }) {
                   issues their contractor number and PIN and emails their sign-in details.
                 </p>
                 {fullError && <p className="text-xs text-destructive" role="alert" data-testid="text-full-error">{fullError}</p>}
+                {fullExisting && <ExistingWorkerNotice worker={fullExisting} onDismiss={() => setFullExisting(null)} />}
             </div>
           </div>
           )}

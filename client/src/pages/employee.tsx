@@ -1,4 +1,4 @@
-import { useState, Component, type ReactNode } from "react";
+import { useState, useEffect, Component, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -217,6 +217,15 @@ function EmployeeTab() {
       return res.json();
     },
   });
+  // Deep link from "View existing worker": /app/employee?tab=employee&worker=<id> opens that worker once.
+  const deepLinkWorkerId = new URLSearchParams(useSearch()).get("worker");
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
+  useEffect(() => {
+    if (!deepLinkWorkerId || deepLinkHandled || !workersQuery.data) return;
+    const w = workersQuery.data.find((x) => x.id === deepLinkWorkerId);
+    setDeepLinkHandled(true);
+    if (w) openEdit(w);
+  }, [deepLinkWorkerId, deepLinkHandled, workersQuery.data]);
   const branchesQuery = useQuery<Branch[]>({ queryKey: ["/api/branches"] });
   const departmentsQuery = useQuery<Department[]>({ queryKey: ["/api/departments"] });
   const titlesQuery = useQuery<EmployeeTitle[]>({ queryKey: ["/api/employee-titles"] });

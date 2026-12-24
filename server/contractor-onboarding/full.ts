@@ -25,7 +25,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { createContractorForOnboarding, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
+import { createContractorForOnboarding, findExistingWorkerByEmail, DUPLICATE_EMAIL_MESSAGE, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
 import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, isOnboardingPlatformRole, roleList } from "./roles";
 import { checkDeliveryReadiness, startOnboardingSignature, type DeliveryReadiness, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
 
@@ -129,6 +129,11 @@ export async function createFullContractorOnboarding(args: {
   // Both documents must be able to go out (switch on, Documenso configured, templates
   // approved and correct in Documenso, this admin able to sign for the company)
   // BEFORE anything is created: no contractor record or number for a send that cannot happen.
+  // An existing worker comes first: offer their onboarding instead of a Documenso readiness error.
+  const existing = await findExistingWorkerByEmail(db, input.companyId, input.email);
+  if (existing) {
+    return { ok: false, status: 409, code: "duplicate_email", message: DUPLICATE_EMAIL_MESSAGE, workerId: existing.workerId, onboardingId: existing.onboardingId, existingWorker: existing };
+  }
   const readiness = await checkDeliveryReadiness({ companyId: input.companyId, representativeUserId: user.id, live: true, client: args.client });
   if (!readiness.ready) {
     const first = readiness.documents.w9.ready ? readiness.documents.contractor_agreement : readiness.documents.w9;

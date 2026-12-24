@@ -118,7 +118,7 @@ export function scanForAiOrNetwork(fileName: string, text: string, opts: GuardOp
 }
 
 // ─── self-test: the guard sees what it must and ignores prose ────────────────
-const SERVER_ALLOW = /^(drizzle-orm|bcrypt|\.\/create|\.\/adi|\.\/welcome-queue|\.\/completion|\.\.\/employee-numbers|\.\.\/db)$/;
+const SERVER_ALLOW = /^(drizzle-orm|bcrypt|\.\/create|\.\/adi|\.\/welcome-queue|\.\/completion|\.\/login-role|\.\.\/employee-numbers|\.\.\/db)$/;
 const CLIENT_ALLOW = /^(react|@tanstack\/react-query|lucide-react|@\/lib\/queryClient|@\/hooks\/[\w-]+|@\/components\/ui\/[\w-]+|\.\/[\w-]+)$/;
 const harmless = `
 import { sql } from "drizzle-orm";
@@ -181,6 +181,8 @@ for (const [file, src, opts] of [
   ["server/contractor-onboarding/welcome-queue.ts", welcomeQueue, { allowImports: /^drizzle-orm$/ }],
   // Approval issues the number + PIN through a database-only module.
   ["server/contractor-onboarding/completion.ts", read("server/contractor-onboarding/completion.ts"), { allowImports: /^(node:crypto|drizzle-orm|\.\.\/db|\.\/create|\.\.\/employee-numbers)$/ }],
+  // Approval corrects an employee-role contractor login through a database-only module.
+  ["server/contractor-onboarding/login-role.ts", read("server/contractor-onboarding/login-role.ts"), { allowImports: /^drizzle-orm$/ }],
   ["client/src/components/contractor-onboarding/review-queue.tsx", ui, { allowImports: CLIENT_ALLOW, allowRelativeApiFetch: true }],
 ] as const) {
   const v = scanForAiOrNetwork(file, src, opts);
