@@ -25,7 +25,9 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { getDocumensoDocument, getDocumensoDocumentFields, downloadCompletedDocumensoPdf, verifyWebhookSecret } from "../services/documenso";
 import { storePrivateDocument, privateDocsUnavailable, type PrivateDocKind } from "../private-documents/service";
-import { ESIGN_KINDS, type EsignKind } from "./esign";
+import { ESIGN_KINDS, type EsignKind, isEsignSendingEnabled, reconcileUncertainSend, requestIdFromExternalId, ESIGN_CREATING_STALE_MS } from "./esign";
+import { validateDocumensoConfig } from "../services/documenso";
+import { authorityCoveredSignature } from "./signing-authority";
 import { captureCompletedFields, type FieldsClient } from "./capture";
 
 export const WEBHOOK_MAX_AGE_MS = 15 * 60 * 1000;
@@ -35,7 +37,7 @@ const HANDLED_EVENTS = new Set(["DOCUMENT_COMPLETED", "DOCUMENT_SIGNED", "DOCUME
 const SIGNED_KIND: Record<EsignKind, PrivateDocKind> = { contractor_agreement: "signed_contractor_agreement", w9: "signed_w9" };
 const SYSTEM_ACTOR = { id: "system:documenso", role: "system", companyId: null, workerId: null };
 
-export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ id?: string | null; email: string; status: string }> };
+export type RemoteDoc = { id: string; status: string; templateId: string | null; recipients: Array<{ id?: string | null; email: string; status: string; signedAt?: string | null }> };
 export type CompletionClient = {
   get(documentId: string): Promise<RemoteDoc>; downloadPdf(documentId: string): Promise<Buffer | null>;
   /** Labelled field values of the completed document (structured capture). Optional: absent → nothing captured. */
@@ -50,7 +52,7 @@ export const realCompletionClient: CompletionClient = {
       id: String(d.id), status: String(raw.status ?? d.status ?? "").toUpperCase(),
       templateId: tpl == null ? null : String(tpl),
       recipients: (raw.recipients || []).map((r: any) => ({
-        id: r.id != null ? String(r.id) : null, email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase(),
+        id: r.id != null ? String(r.id) : null, email: String(r.email || ""), status: String(r.signingStatus ?? r.status ?? "").toUpperCase(), signedAt: r.signedAt ?? null,
       })),
     };
   },
@@ -109,10 +111,12 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
   if (!step) { await release("error"); return { outcome: "verification_failed", reason: "step_not_found" }; }
   let expectedTemplate: string | null = null;
   let countersignerUserId: string | null = null;
+  let signingAuthorityId: string | null = null;
   try {
     const meta = step.meta ? JSON.parse(step.meta) : null;
     expectedTemplate = meta ? String(meta.templateId ?? "") || null : null;
     countersignerUserId = meta?.countersignerUserId ? String(meta.countersignerUserId) : null;
+    signingAuthorityId = meta?.signingAuthorityId ? String(meta.signingAuthorityId) : null;
   } catch { expectedTemplate = null; }
   expectedTemplate ??= step.mapping_template_id ?? null;
 
@@ -143,7 +147,12 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
     });
     return { outcome: "declined" };
   }
-  if (doc.status !== "COMPLETED") { await release(); return { outcome: "not_completed" }; }
+  if (doc.status !== "COMPLETED") {
+    // Record who has signed so far (roles only), so the page can say whose signature is awaited.
+    await recordProgress(step.id, claim.id, doc, String(step.worker_email || "").toLowerCase(), countersignerUserId).catch(() => {});
+    await release();
+    return { outcome: "not_completed" };
+  }
   if (!expectedTemplate || doc.templateId !== String(expectedTemplate)) return fail("template_mismatch");
   const email = String(step.worker_email || "").toLowerCase();
   const signedBy = (addr: string) => doc.recipients.some((r) => r.email.toLowerCase() === addr && (r.status === "SIGNED" || r.status === "COMPLETED"));
@@ -153,6 +162,11 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
     const rep = firstRow<any>(await db.execute(sql`SELECT email FROM users WHERE id = ${countersignerUserId}`));
     const repEmail = String(rep?.email || "").toLowerCase();
     if (!repEmail || !signedBy(repEmail)) return fail("countersigner_mismatch");
+    // Their signing authority must have been in force when they signed (agreements sent before 2026-12 carry none).
+    if (signingAuthorityId) {
+      const at = doc.recipients.find((r) => r.email.toLowerCase() === repEmail)?.signedAt;
+      if (!(await authorityCoveredSignature(signingAuthorityId, step.company_id, countersignerUserId, at ? new Date(at) : null))) return fail("signer_authority_revoked");
+    }
   }
 
   // 4) The signed PDF must exist, be a PDF, and be stored privately.
@@ -202,6 +216,68 @@ export async function completeOnboardingSignature(args: { requestId: string; cli
   return { outcome: done ? "completed" : "already_completed" };
 }
 
+async function recordProgress(stepId: string, requestId: string, doc: RemoteDoc, contractorEmail: string, countersignerUserId: string | null) {
+  const signedBy = (addr: string) => !!addr && doc.recipients.some((r) => r.email.toLowerCase() === addr && (r.status === "SIGNED" || r.status === "COMPLETED"));
+  const signed: string[] = [];
+  if (countersignerUserId) {
+    const rep = firstRow<any>(await db.execute(sql`SELECT email FROM users WHERE id = ${countersignerUserId}`));
+    if (signedBy(String(rep?.email || "").toLowerCase())) signed.push("company");
+  }
+  if (signedBy(contractorEmail)) signed.push("contractor");
+  await db.execute(sql`
+    UPDATE worker_onboarding_documents
+       SET metadata_json = jsonb_set(metadata_json::jsonb, '{progress,signed}', ${JSON.stringify(signed)}::jsonb, true)::text, updated_at = NOW()
+     WHERE step_id = ${stepId} AND metadata_json::jsonb ->> 'signatureRequestId' = ${requestId}
+       AND metadata_json::jsonb ? 'progress'`);
+}
+
+/**
+ * Which onboarding request a Documenso webhook body is about: by our externalId
+ * first, then by the document id (numeric or envelope). null = not onboarding.
+ */
+export async function onboardingRequestForEvent(parsed: any): Promise<string | null> {
+  const p = parsed?.payload ?? {};
+  const byRef = requestIdFromExternalId(p?.externalId);
+  const ids = [p?.envelopeId, p?.id].filter((x) => x != null && String(x).length > 0 && String(x).length <= 128).map(String);
+  const r = firstRow<any>(await db.execute(sql`
+    SELECT id FROM documenso_signature_requests
+     WHERE document_type IN ('contractor_onboarding_agreement','contractor_onboarding_w9')
+       AND (id = ${byRef ?? ""} OR documenso_document_id = ANY(${ids.length ? sql`ARRAY[${sql.join(ids.map((i) => sql`${i}`), sql`, `)}]::text[]` : sql`ARRAY[]::text[]`}))
+     ORDER BY (id = ${byRef ?? ""}) DESC, created_at DESC LIMIT 1`));
+  return r?.id ?? null;
+}
+
+/**
+ * Periodic sync, so completion never depends on the webhook alone: settles
+ * sends whose outcome is unknown, and re-checks documents out for signature
+ * (oldest check first). Same exactly-once paths as the webhook and the
+ * administrator's "Check status".
+ */
+export async function sweepOnboardingSignatures(args: { limit?: number; client?: CompletionClient; now?: () => number } = {}): Promise<{ reconciled: number; checked: number; completed: number }> {
+  const out = { reconciled: 0, checked: 0, completed: 0 };
+  if (!isEsignSendingEnabled() || !validateDocumensoConfig().ok || !(await completionTablesReady())) return out;
+  const now = args.now ?? Date.now;
+  const due = (await db.execute(sql`
+    SELECT id, status FROM documenso_signature_requests
+     WHERE document_type IN ('contractor_onboarding_agreement','contractor_onboarding_w9')
+       AND (status = 'uncertain'
+            OR (status = 'creating' AND updated_at < ${new Date(now() - ESIGN_CREATING_STALE_MS)})
+            OR (status = 'sent_for_signature' AND documenso_document_id IS NOT NULL AND updated_at < ${new Date(now() - 5 * 60 * 1000)}))
+     ORDER BY updated_at ASC LIMIT ${args.limit ?? 25}`)) as any;
+  for (const r of (Array.isArray(due) ? due : due?.rows ?? []) as Array<{ id: string; status: string }>) {
+    try {
+      if (r.status === "sent_for_signature") {
+        out.checked++;
+        const c = await completeOnboardingSignature({ requestId: r.id, client: args.client, now });
+        if (c.outcome === "completed") out.completed++;
+      } else if ((await reconcileUncertainSend({ requestId: r.id, now })) !== "still_unknown") out.reconciled++;
+    } catch {
+      console.warn("[contractor-onboarding] signature sweep item failed");
+    }
+  }
+  return out;
+}
+
 let readyCache = false;
 export async function completionTablesReady(): Promise<boolean> {
   if (readyCache) return true;
@@ -241,12 +317,9 @@ export async function handleOnboardingWebhook(args: {
   const record = (outcome: string) => db.execute(sql`UPDATE contractor_onboarding_esign_events SET outcome = ${outcome}, processed_at = NOW() WHERE id = ${inserted.id}`);
 
   if (!HANDLED_EVENTS.has(event) || !docId) { await record("ignored"); return { status: 200, body: { ignored: true } }; }
-  const req = firstRow<any>(await db.execute(sql`
-    SELECT id FROM documenso_signature_requests
-     WHERE documenso_document_id = ${docId} AND document_type IN ('contractor_onboarding_agreement','contractor_onboarding_w9')
-     ORDER BY created_at DESC LIMIT 1`));
-  if (!req) { await record("not_ours"); return { status: 200, body: { ignored: true } }; }
-  const r = await completeOnboardingSignature({ requestId: req.id, client: args.client, now });
+  const reqId = await onboardingRequestForEvent(parsed);
+  if (!reqId) { await record("not_ours"); return { status: 200, body: { ignored: true } }; }
+  const r = await completeOnboardingSignature({ requestId: reqId, client: args.client, now });
   await record(r.outcome);
   return { status: 200, body: { outcome: r.outcome } };
 }

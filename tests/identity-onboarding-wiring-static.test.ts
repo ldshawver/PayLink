@@ -69,7 +69,7 @@ ok("successful login stamps users.last_login_at best-effort", /UPDATE users SET 
 console.log("\nclient — employee.tsx onboarding + PR#121 hardening intact");
 ok("Add Employee form has an account-mode selector (no raw password field)", /data-testid="select-accountMode"/.test(employee) && !/type="password"[\s\S]{0,200}?data-testid="input-account/.test(employee));
 ok("create mutation sends `account` as a nested object", /payload\.account = \{ mode: accountMode/.test(employee));
-ok("employee rows show an access status badge", /data-testid={`badge-access-\$\{w\.id\}`}/.test(employee));
+ok("employee rows show an access status badge", /testId={`badge-access-\$\{w\.id\}`}/.test(employee));
 ok("rows expose resend-invite / disable-access / enable-access actions", /button-resend-invite-|button-invite-/.test(employee) && /button-disable-access-/.test(employee) && /button-enable-access-/.test(employee));
 ok("standalone account screen demoted to 'Access & Login'", /Access &amp; Login/.test(employee) && !/>User Accounts</.test(employee));
 ok("PR#121 lookup guards still wired", /import \{ asList, selectableOptions \} from "@\/lib\/employee-lookup-guards"/.test(employee) && /class EmployeeDialogBoundary extends Component/.test(employee));

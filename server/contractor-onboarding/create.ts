@@ -22,6 +22,7 @@
  * email addresses or any other personal value.
  */
 import { sql } from "drizzle-orm";
+import { mergedInto, openOnboarding } from "./worker-lifecycle";
 import { db } from "../db";
 import { allocateEmployeeNumber, EmployeeNumberExhaustedError } from "../employee-numbers";
 
@@ -91,10 +92,49 @@ export function normalizePhone(v: unknown): string | null {
 
 export type CreateOutcome =
   | { ok: true; workerId: string; onboardingId: string; employeeNumber: string | null; status: string }
-  | { ok: false; status: 409; code: "duplicate_email"; message: string; workerId: string; onboardingId: string | null }
+  | { ok: false; status: 409; code: "duplicate_email"; message: string; workerId: string; onboardingId: string | null; existingWorker: ExistingWorkerSummary }
   | { ok: false; status: 409; code: "numbers_exhausted"; message: string };
 
+/**
+ * The worker that already has this email, in the same company only, so the
+ * administrator can start or resume their onboarding instead of creating a
+ * second record. Names and statuses only — no documents or identifiers.
+ */
+export interface ExistingWorkerSummary {
+  workerId: string; firstName: string | null; lastName: string | null; employeeNumber: string | null;
+  workerType: string | null; onboardingId: string | null; onboardingStatus: string | null;
+  /** start = no contractor onboarding yet; resume = one is open; verified = already approved; employee = not a contractor; closed = terminated record */
+  nextAction: "start" | "resume" | "verified" | "employee" | "closed";
+}
+
 const firstRow = <T>(r: any): T | undefined => (Array.isArray(r) ? r[0] : r?.rows?.[0]);
+
+/** The worker in THIS company with this email (any of its email fields), or null. */
+export async function findExistingWorkerByEmail(exec: { execute: (q: any) => Promise<any> }, companyId: string, email: string): Promise<ExistingWorkerSummary | null> {
+  const e = String(email || "").trim().toLowerCase();
+  if (!e) return null;
+  const found = await summarizeWorker(exec, companyId, sql`(lower(w.email) = ${e} OR lower(w.work_email) = ${e} OR lower(w.home_email) = ${e})`);
+  if (!found || found.nextAction !== "closed") return found;
+  // A record retired by a merge points at the record that replaced it.
+  const survivor = await mergedInto(exec, companyId, found.workerId);
+  return (survivor && await summarizeWorker(exec, companyId, sql`w.id = ${survivor.workerId}`)) || found;
+}
+
+async function summarizeWorker(exec: { execute: (q: any) => Promise<any> }, companyId: string, match: any): Promise<ExistingWorkerSummary | null> {
+  const dup = firstRow<{ id: string; onboarding_id: string | null; onboarding_status: string | null; first_name: string | null; last_name: string | null; employee_number: string | null; worker_type: string | null; status: string | null }>(await exec.execute(sql`
+    SELECT w.id, w.first_name, w.last_name, w.employee_number, w.worker_type, w.status::text AS status, o.id AS onboarding_id, o.status AS onboarding_status
+      FROM workers w
+      LEFT JOIN LATERAL (SELECT id, status FROM worker_onboarding o WHERE o.worker_id = w.id AND o.company_id = w.company_id
+                          AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE} AND ${openOnboarding("o")} ORDER BY o.created_at DESC LIMIT 1) o ON TRUE
+     WHERE w.company_id = ${companyId} AND ${match}
+     ORDER BY (w.status::text = 'terminated'), w.created_at NULLS LAST LIMIT 1`));
+  if (!dup) return null;
+  const nextAction: ExistingWorkerSummary["nextAction"] = dup.worker_type !== "contractor" ? "employee"
+    : dup.status === "terminated" ? "closed"
+    : !dup.onboarding_id ? "start" : dup.onboarding_status === "verified" ? "verified" : "resume";
+  return { workerId: dup.id, firstName: dup.first_name, lastName: dup.last_name, employeeNumber: dup.employee_number, workerType: dup.worker_type,
+           onboardingId: dup.onboarding_id, onboardingStatus: dup.onboarding_status, nextAction };
+}
 
 export const DUPLICATE_EMAIL_MESSAGE = "A worker with this email already exists in your company.";
 
@@ -115,15 +155,10 @@ export async function createContractorForOnboarding(args: {
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`contractor-onboarding:${companyId}:${input.email}`}))`);
-      const dup = firstRow<{ id: string; onboarding_id: string | null }>(await tx.execute(sql`
-        SELECT w.id, (SELECT o.id FROM worker_onboarding o WHERE o.worker_id = w.id AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
-                       ORDER BY o.created_at DESC LIMIT 1) AS onboarding_id
-          FROM workers w
-         WHERE w.company_id = ${companyId}
-           AND (lower(w.email) = ${input.email} OR lower(w.work_email) = ${input.email} OR lower(w.home_email) = ${input.email})
-         ORDER BY w.created_at NULLS LAST LIMIT 1`));
-      if (dup) {
-        return { ok: false as const, status: 409 as const, code: "duplicate_email" as const, message: DUPLICATE_EMAIL_MESSAGE, workerId: dup.id, onboardingId: dup.onboarding_id };
+      const existing = await findExistingWorkerByEmail(tx as any, companyId, input.email);
+      if (existing) {
+        return { ok: false as const, status: 409 as const, code: "duplicate_email" as const, message: DUPLICATE_EMAIL_MESSAGE,
+          workerId: existing.workerId, onboardingId: existing.onboardingId, existingWorker: existing };
       }
       const employeeNumber = args.deferNumber ? null : await allocateEmployeeNumber(tx as any, companyId);
       const worker = firstRow<{ id: string }>(await tx.execute(sql`
@@ -170,6 +205,7 @@ export async function listContractorOnboarding(companyId: string): Promise<Onboa
                        FROM onboarding_steps s WHERE s.onboarding_id = o.id), '[]'::json) AS steps
       FROM worker_onboarding o JOIN workers w ON w.id = o.worker_id AND w.company_id = o.company_id
      WHERE o.company_id = ${companyId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
+       AND ${openOnboarding("o")} AND w.status::text <> 'terminated'
      ORDER BY o.created_at DESC LIMIT 500`)) as any;
   const list = Array.isArray(rows) ? rows : rows.rows;
   return list.map((r: any) => ({
