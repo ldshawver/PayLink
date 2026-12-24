@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, getCsrfToken, API_BASE_URL } from "@/lib/queryClient";
 
@@ -36,7 +37,7 @@ export interface Eligibility {
   applicable: true; workerId: string; companyId: string; employeeNumber: string | null;
   classification: { workerType: string; contractorType: string | null; label: string };
   activation: { active: boolean; status: string | null };
-  account: { state: "active" | "disabled" | "none"; hasEmail: boolean };
+  account: { state: "active" | "disabled" | "none"; hasEmail: boolean; loginRole?: string | null; roleMismatch?: boolean };
   onboarding: { state: string; onboardingId: string | null; legacyExempt: boolean };
   requirements: Requirement[]; deliveries: DocumentDelivery[];
   jobBoard: { canBrowse: boolean; canSubmitProposals: boolean; reason: string | null };
@@ -143,7 +144,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
   const [confirmExempt, setConfirmExempt] = useState(false);
   const start = useMutation({
     mutationFn: () => call("POST", `/api/workers/${workerId}/contractor-onboarding/start`, { confirmEndsLegacyExemption: confirmExempt }),
-    onSuccess: () => { refresh(); toast({ title: "Contractor onboarding started" }); },
+    onSuccess: (r: any) => { refresh(); toast({ title: r?.outcome === "already_started" ? "Contractor onboarding is up to date" : "Contractor onboarding started" }); },
     onError: (e: any) => toast({ title: e?.message || "Could not start onboarding", variant: "destructive" }),
   });
   const send = useMutation({
@@ -176,6 +177,12 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
       <div>
         <Row label="Account activation" testId="ca-activation" value={yesNo(e.activation.active, "Active", `Not active (${e.activation.status ?? "unknown"})`)} />
         <Row label="Sign-in" testId="ca-account" value={e.account.state === "active" ? "Active" : e.account.state === "disabled" ? "Disabled" : "None"} />
+        {e.account.roleMismatch && (
+          <Row label="Sign-in role" testId="ca-login-role" value={e.onboarding.state === "verified"
+            ? <span className="inline-flex items-center gap-2 text-amber-700">Employee (should be Contractor)
+                <Button type="button" size="sm" variant="outline" disabled={start.isPending} onClick={() => start.mutate()} data-testid="button-ca-correct-role">Correct to Contractor</Button></span>
+            : <span className="text-amber-700">Employee — becomes Contractor when onboarding is approved</span>} />
+        )}
         <Row label="Classification" testId="ca-classification" value={e.classification.label} />
         <Row label="Onboarding" testId="ca-onboarding" value={ONBOARDING_LABEL[e.onboarding.state] ?? e.onboarding.state} />
         <Row label="Job board" testId="ca-jobboard" value={e.jobBoard.canSubmitProposals ? yesNo(true, "Browse and submit", "") : e.jobBoard.canBrowse ? <span className="inline-flex items-center gap-1 text-amber-700"><Clock className="h-3.5 w-3.5" />Browse only</span> : yesNo(false, "", "No access")} />
@@ -206,7 +213,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
             {e.deliveries.map((d) => (
               <li key={d.kind} className="flex justify-between gap-2" data-testid={`ca-delivery-${d.kind}`}>
                 <div><div>{d.label}: {DELIVERY_LABEL[d.state] ?? d.state}</div>{d.message && <div className="text-xs text-muted-foreground">{d.message}</div>}</div>
-                {d.canSend && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate(d.kind)} data-testid={`button-ca-send-${d.kind}`}>Send</Button>}
+                {d.canSend && <Button type="button" size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate(d.kind)} data-testid={`button-ca-send-${d.kind}`}>Send</Button>}
               </li>
             ))}
           </ul>
@@ -221,7 +228,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
           {e.onboarding.legacyExempt && (
             <label className="flex items-center gap-2"><Checkbox checked={confirmExempt} onCheckedChange={(v) => setConfirmExempt(!!v)} data-testid="checkbox-ca-confirm-exempt" />Starting ends this contractor's existing-contractor waiver until onboarding is approved.</label>
           )}
-          <Button size="sm" disabled={start.isPending || (e.onboarding.legacyExempt && !confirmExempt)} onClick={() => start.mutate()} data-testid="button-ca-start-onboarding">Start contractor onboarding</Button>
+          <Button type="button" size="sm" disabled={start.isPending || (e.onboarding.legacyExempt && !confirmExempt)} onClick={() => start.mutate()} data-testid="button-ca-start-onboarding">Start contractor onboarding</Button>
         </div>
       )}
 
@@ -250,7 +257,7 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
               <div className="grid gap-1"><Label>What you checked</Label><Textarea value={verify.note} maxLength={500} onChange={(ev) => setVerify((f) => ({ ...f, note: ev.target.value }))} data-testid="input-ca-verify-note" /></div>
               <label className="flex items-center gap-2"><Checkbox checked={verify.confirmSigned} onCheckedChange={(v) => setVerify((f) => ({ ...f, confirmSigned: !!v }))} data-testid="checkbox-ca-verify-confirm" />I opened this document and it is complete and signed by the contractor.</label>
               <div className="grid gap-1"><Label>Your password</Label><Input type="password" autoComplete="current-password" value={verify.currentPassword} onChange={(ev) => setVerify((f) => ({ ...f, currentPassword: ev.target.value }))} data-testid="input-ca-verify-password" /></div>
-              <Button size="sm" disabled={verifyMut.isPending || !verify.step || !verify.workerDocumentId || !verify.note.trim() || !verify.confirmSigned || !verify.currentPassword}
+              <Button type="button" size="sm" disabled={verifyMut.isPending || !verify.step || !verify.workerDocumentId || !verify.note.trim() || !verify.confirmSigned || !verify.currentPassword}
                 onClick={() => verifyMut.mutate()} data-testid="button-ca-verify-existing">Verify signed copy</Button>
               <p className="text-xs text-muted-foreground">The file is copied into encrypted private storage. The W-9 is still reviewed during approval.</p>
             </>
@@ -261,6 +268,48 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
       {actions.has("review_onboarding") && (
         <Link href="/app/contractor-hub/onboarding"><Button size="sm" variant="outline" data-testid="link-ca-review">Open the onboarding review queue</Button></Link>
       )}
+    </div>
+  );
+}
+
+
+/** What the server returns with "A worker with this email already exists in your company." */
+export interface ExistingWorkerSummary {
+  workerId: string; firstName: string | null; lastName: string | null; employeeNumber: string | null;
+  workerType: string | null; onboardingId: string | null; onboardingStatus: string | null;
+  nextAction: "start" | "resume" | "verified" | "employee";
+}
+
+/**
+ * Shown instead of a dead-end duplicate-email error: the existing worker and
+ * the one next step — Start onboarding, Resume onboarding, or View — using the
+ * same Contractor access panel as the Workers page (no new record is created).
+ */
+export function ExistingWorkerNotice({ worker, onDismiss }: { worker: ExistingWorkerSummary; onDismiss?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const name = [worker.firstName, worker.lastName].filter(Boolean).join(" ") || "This worker";
+  const num = worker.employeeNumber ? ` (#${worker.employeeNumber})` : "";
+  const primary = worker.nextAction === "start" ? "Start onboarding" : worker.nextAction === "resume" ? "Resume onboarding" : worker.nextAction === "verified" ? "View contractor access" : null;
+  const line = worker.nextAction === "start" ? "They have no contractor onboarding yet. Start it for this existing record; their number, documents, contracts, invoices and payments are kept."
+    : worker.nextAction === "resume" ? "Their contractor onboarding is already open. Resume it to see what is outstanding."
+    : worker.nextAction === "verified" ? "Their contractor onboarding is already approved."
+    : "They are on file as an employee, so contractor onboarding does not apply. Open their record to change their classification first.";
+  return (
+    <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm space-y-2" role="status" data-testid="notice-existing-worker">
+      <p><span className="font-medium">{name}{num}</span> already exists in this company with this email. {line}</p>
+      <div className="flex flex-wrap gap-2">
+        {primary && <Button type="button" size="sm" onClick={() => setOpen(true)} data-testid={`button-existing-${worker.nextAction}`}>{primary}</Button>}
+        <Button size="sm" variant="outline" asChild data-testid="button-existing-view-worker">
+          <Link href={`/app/employee?tab=employee&worker=${encodeURIComponent(worker.workerId)}`}>View existing worker</Link>
+        </Button>
+        {onDismiss && <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>Dismiss</Button>}
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Contractor access — {name}{num}</DialogTitle></DialogHeader>
+          <ContractorAccessPanel workerId={worker.workerId} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

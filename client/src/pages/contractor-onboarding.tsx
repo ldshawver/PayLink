@@ -15,6 +15,7 @@ import { SigningAuthorityCard } from "@/components/contractor-onboarding/signing
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
+import { ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { FileSignature, Loader2, Mail, UserPlus } from "lucide-react";
 
 type Step = { key: string; title: string; status: string; assignedToRole: string };
@@ -58,6 +59,7 @@ export default function ContractorOnboardingPage() {
   const isAdmin = canAdministerContractorOnboarding(user?.role);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "" });
   const [error, setError] = useState<string | null>(null);
+  const [existingWorker, setExistingWorker] = useState<ExistingWorkerSummary | null>(null);
 
   // Company this page works in. One eligible company: chosen automatically.
   // Several (company grants, platform administrators): a selector. Managers use
@@ -86,6 +88,7 @@ export default function ContractorOnboardingPage() {
   });
 
   const create = useMutation({
+    onMutate: () => { setExistingWorker(null); setError(null); },
     mutationFn: async () => {
       const res = await fetch("/api/contractor-onboarding", {
         method: "POST", credentials: "include",
@@ -93,16 +96,21 @@ export default function ContractorOnboardingPage() {
         body: JSON.stringify({ ...form, ...(companyId ? { companyId } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
+      if (res.status === 409 && body?.code === "duplicate_email" && body?.existingWorker) {
+        setExistingWorker(body.existingWorker);
+        throw new Error("");
+      }
       if (!res.ok) throw new Error(body?.message || "Could not add the contractor.");
       return body as { employeeNumber: string };
     },
     onSuccess: (r) => {
       setError(null);
+      setExistingWorker(null);
       setForm({ firstName: "", lastName: "", email: "" });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
       toast({ title: "Contractor added", description: `Employee number ${r.employeeNumber}. No email has been sent yet.` });
     },
-    onError: (e: Error) => setError(e.message),
+    onError: (e: Error) => setError(e.message || null),
   });
 
   const invite = useMutation({
@@ -239,6 +247,7 @@ export default function ContractorOnboardingPage() {
                   onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               {error && <p role="alert" className="sm:col-span-3 text-sm text-destructive" data-testid="text-create-error">{error}</p>}
+              {existingWorker && <div className="sm:col-span-3"><ExistingWorkerNotice worker={existingWorker} onDismiss={() => setExistingWorker(null)} /></div>}
               <div className="sm:col-span-3">
                 <Button type="submit" disabled={create.isPending} data-testid="button-add-contractor">
                   {create.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <UserPlus className="h-4 w-4 mr-2" />}

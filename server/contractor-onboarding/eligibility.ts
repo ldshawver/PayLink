@@ -34,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { correctContractorLoginRole } from "./login-role";
 import { db } from "../db";
 import { CONTRACTOR_ONBOARDING_PACKAGE, CONTRACTOR_ONBOARDING_STEPS } from "./create";
 import { evaluateContractorGate, GATE_GUIDANCE, type GateCode } from "./gate";
@@ -67,7 +68,8 @@ export interface ContractorEligibility {
   workerId: string; companyId: string; employeeNumber: string | null;
   classification: { workerType: string; contractorType: string | null; label: string };
   activation: { active: boolean; status: string | null };
-  account: { state: "active" | "disabled" | "none"; hasEmail: boolean };
+  /** loginRole "employee" on a contractor = misclassified; corrected to contractor when onboarding is verified. */
+  account: { state: "active" | "disabled" | "none"; hasEmail: boolean; loginRole: string | null; roleMismatch: boolean };
   onboarding: { state: "not_started" | "legacy_exempt" | "in_progress" | "changes_requested" | "verified"; onboardingId: string | null; legacyExempt: boolean };
   requirements: Requirement[];
   deliveries: DocumentDelivery[];
@@ -105,7 +107,8 @@ export async function describeContractorEligibility(exec: Exec, workerId: string
   const companyId = w.company_id as string;
   const gate = await evaluateContractorGate(exec, { workerId, companyId });
   const login = firstRow<any>(await exec.execute(sql`
-    SELECT bool_or(is_active IS NOT FALSE) AS any_active, count(*)::int AS n
+    SELECT bool_or(is_active IS NOT FALSE) AS any_active, count(*)::int AS n, bool_or(role = 'employee') AS any_employee_role,
+           (array_agg(role ORDER BY (is_active IS NOT FALSE) DESC, created_at))[1] AS role
       FROM users WHERE worker_id = ${workerId} AND company_id = ${companyId}
        AND role IN ('contractor', 'employee')`));
   const accountState: ContractorEligibility["account"]["state"] = !login?.n ? "none" : login.any_active ? "active" : "disabled";
@@ -240,7 +243,7 @@ export async function describeContractorEligibility(exec: Exec, workerId: string
     classification: { workerType: "contractor", contractorType: w.contractor_type ?? null,
       label: w.contractor_type === "hourly" ? "Hourly independent contractor" : "Invoice-based independent contractor" },
     activation: { active, status: w.status ?? null },
-    account: { state: accountState, hasEmail: !!w.has_email },
+    account: { state: accountState, hasEmail: !!w.has_email, loginRole: login?.n ? (login.role ?? null) : null, roleMismatch: !!login?.any_employee_role },
     onboarding: { state: onboardingState, onboardingId: o?.id ?? null, legacyExempt: !!gate.legacyExempt },
     requirements: req, deliveries,
     jobBoard: { canBrowse, canSubmitProposals: canBrowse && gate.allowed, reason: !canBrowse ? browseReason : gate.allowed ? null : restrictionReason },
@@ -265,9 +268,12 @@ export async function startExistingContractorOnboarding(args: {
     if (!w) return { ok: false as const, status: 404, code: "not_found", message: "Contractor not found." };
     if (w.worker_type !== "contractor") return { ok: false as const, status: 409, code: "not_contractor", message: "This worker is an employee. Employees use employee onboarding." };
     const existing = firstRow<any>(await tx.execute(sql`
-      SELECT id FROM worker_onboarding WHERE worker_id = ${workerId} AND company_id = ${companyId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
+      SELECT id, status FROM worker_onboarding WHERE worker_id = ${workerId} AND company_id = ${companyId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
        ORDER BY created_at DESC LIMIT 1`));
-    if (existing) return { ok: true as const, outcome: "already_started" as const, onboardingId: existing.id };
+    if (existing) {
+      if (existing.status === "verified") await correctContractorLoginRole(tx, { companyId, workerId, onboardingId: existing.id, actorUserId: args.actorUserId });
+      return { ok: true as const, outcome: "already_started" as const, onboardingId: existing.id };
+    }
     const hasExemptions = !!firstRow<any>(await tx.execute(sql`SELECT to_regclass('public.contractor_gate_legacy_exemptions') IS NOT NULL AS ok`))?.ok;
     const exempt = hasExemptions && !!firstRow<any>(await tx.execute(sql`
       SELECT 1 AS ok FROM contractor_gate_legacy_exemptions WHERE worker_id = ${workerId} AND company_id = ${companyId} AND revoked_at IS NULL`));

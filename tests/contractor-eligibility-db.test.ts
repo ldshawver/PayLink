@@ -170,6 +170,40 @@ async function main() {
     r = await bid(tv, postB);
     check("9: …nor bid on it", r.status === 403 || r.status === 404, r.status);
 
+    console.log("\n— existing-worker onboarding deadlock (\"A worker with this email already exists\") —");
+    const dee = crypto.randomUUID(); const deeEmail = `dee-${sfx}@example.test`;
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, email, worker_type, contractor_type, worker_group, status, is_active, employee_number)
+                      VALUES ($1,$2,'Dee','Existing${sfx}',$3,'contractor','invoice','invoiced_contractor','active',true,'2701')`, [dee, co.A, deeEmail]);
+    await mkUser("dee", "employee", co.A, dee);
+    const deeCounts = async () => ({ w: await count(`SELECT count(*)::int n FROM workers WHERE company_id=$1`, [co.A]), u: await count(`SELECT count(*)::int n FROM users WHERE worker_id=$1`, [dee]) });
+    const deeBefore = await deeCounts();
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Dee", lastName: "Again", email: deeEmail.toUpperCase() });
+    check("deadlock: Contractor Onboarding add → 409 with the existing worker and 'start' (not a dead end)",
+      r.status === 409 && r.body?.code === "duplicate_email" && r.body.existingWorker?.workerId === dee && r.body.existingWorker.nextAction === "start"
+      && r.body.existingWorker.employeeNumber === "2701" && r.body.existingWorker.onboardingId === null, r.body);
+    r = await adminA.req("POST", "/api/contractor-onboarding/full", { companyId: co.A, firstName: "Dee", lastName: "Again", email: deeEmail, phone: "555 010 1234", contractorKind: "invoice" });
+    check("deadlock: Full onboarding add → same answer, before any document-readiness error", r.status === 409 && r.body?.code === "duplicate_email" && r.body.existingWorker?.nextAction === "start", r.body);
+    check("deadlock: nothing created (no duplicate worker or login)", JSON.stringify(await deeCounts()) === JSON.stringify(deeBefore));
+    r = await adminB.req("POST", "/api/contractor-onboarding", { firstName: "Dee", lastName: "Other", email: deeEmail });
+    check("deadlock: another company's admin never sees company A's worker", r.status !== 409 && !JSON.stringify(r.body ?? {}).includes(dee), [r.status, r.body]);
+    r = await adminA.req("GET", `/api/workers/${dee}/contractor-eligibility`);
+    check("deadlock: the panel flags the employee-role sign-in on a contractor", r.body?.account?.roleMismatch === true && r.body.account.loginRole === "employee", r.body?.account);
+    r = await adminA.req("POST", `/api/workers/${dee}/contractor-onboarding/start`, {});
+    check("deadlock: Start onboarding (the #309 endpoint) → 201", r.status === 201 && r.body.outcome === "started", r.body);
+    const deeOnb = r.body.onboardingId;
+    const [s1, s2] = await Promise.all([1, 2].map(() => adminA.req("POST", `/api/workers/${dee}/contractor-onboarding/start`, {})));
+    check("deadlock: repeated (concurrent) starts are idempotent", [s1, s2].every((x) => x.status === 200 && x.body.onboardingId === deeOnb)
+      && await count(`SELECT count(*)::int n FROM worker_onboarding WHERE worker_id=$1`, [dee]) === 1, [s1.body, s2.body]);
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Dee", lastName: "Again", email: deeEmail });
+    check("deadlock: adding again now offers 'resume' for the same onboarding", r.status === 409 && r.body.existingWorker?.nextAction === "resume" && r.body.existingWorker.onboardingId === deeOnb, r.body);
+    check("deadlock: number kept, still one worker and one login", (await pool.query(`SELECT employee_number FROM workers WHERE id=$1`, [dee])).rows[0].employee_number === "2701" && JSON.stringify(await deeCounts()) === JSON.stringify(deeBefore));
+    const w2 = crypto.randomUUID(); const empEmail = `emp-${sfx}@example.test`;
+    await pool.query(`INSERT INTO workers (id, company_id, first_name, last_name, email, worker_type, status, is_active, pay_rate) VALUES ($1,$2,'Wes','Employee${sfx}',$3,'employee','active',true,'20')`, [w2, co.A, empEmail]);
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Wes", lastName: "Employee", email: empEmail });
+    check("deadlock: an existing W-2 employee is identified as such (view only, no contractor start)", r.status === 409 && r.body.existingWorker?.nextAction === "employee", r.body);
+
+    before.workers = await count(`SELECT count(*)::int n FROM workers WHERE company_id=$1`, [co.A]); // the fixtures above added workers on purpose
+
     console.log("\n— 10. repair —");
     r = await adminA.req("POST", `/api/workers/${trevor}/contractor-onboarding/start`, {});
     check("10: admin starts onboarding for the existing contractor → 201", r.status === 201 && r.body.outcome === "started", r.body);
@@ -251,8 +285,17 @@ async function main() {
     r = await adminA.req("POST", `/api/contractor-onboarding/${tvOnb}/review`, { decision: "approve", confirmIdVerified: true, confirmW9Reviewed: true, confirmationPhrase: "APPROVE ONBOARDING", note: "Checked", currentPassword: pw });
     check("admin approves through the normal review", r.body?.outcome === "verified", r.body);
     const after = (await pool.query(`SELECT employee_number, status, is_active FROM workers WHERE id=$1`, [trevor])).rows[0];
-    check("10: number, status and login preserved", after.employee_number === "2616" && after.status === "active" && after.is_active === true
-      && await count(`SELECT count(*)::int n FROM users WHERE worker_id=$1 AND role='employee' AND is_active`, [trevor]) === 1, after);
+    check("10: number, status and the same login preserved", after.employee_number === "2616" && after.status === "active" && after.is_active === true
+      && await count(`SELECT count(*)::int n FROM users WHERE worker_id=$1 AND is_active`, [trevor]) === before.users, after);
+    check("10: verified → the misclassified employee-role login is now contractor (same user id), audited",
+      (await pool.query(`SELECT role FROM users WHERE id=$1`, [trevorUser])).rows[0]?.role === "contractor"
+      && await count(`SELECT count(*)::int n FROM onboarding_audit_log WHERE onboarding_id=$1 AND event_type='login_role_corrected'`, [tvOnb]) === 1);
+    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "ZZ", lastName: "Again", email: `existing-${sfx}@example.test` });
+    check("10: adding the verified contractor again offers 'verified' (view), not a new record", r.status === 409 && r.body.existingWorker?.nextAction === "verified", r.body);
+    await pool.query(`UPDATE users SET role='employee' WHERE id=$1`, [trevorUser]);
+    r = await adminA.req("POST", `/api/workers/${trevor}/contractor-onboarding/start`, {});
+    check("10: for an already-verified contractor, Correct to Contractor (idempotent start) fixes the role", r.status === 200 && r.body.outcome === "already_started"
+      && (await pool.query(`SELECT role FROM users WHERE id=$1`, [trevorUser])).rows[0]?.role === "contractor", r.body);
     r = await bid(tv, postA);
     check("5: contractor submits a proposal → 201", r.status === 201, r.body);
     r = await tv.req("POST", "/api/contractor-invoices", { amount: "10", invoiceDate: "2026-12-24" });
