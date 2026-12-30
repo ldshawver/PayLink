@@ -48,6 +48,13 @@ ok("Overview shows the job board summary for admins and any worker", hub.include
 ok("hub is routed at /app/contractor-hub", app.includes('<Route path="/app/contractor-hub">'));
 ok("job-board notification links use the routed /app/contractor-hub path", !/["`]\/contractor-hub\?/.test(service) && (service.match(/"\/app\/contractor-hub\?section=/g) ?? []).length >= 3);
 
+ok("Proposals includes the job submission workflow before contract proposals", hub.includes('data-testid="proposals-job-board"') && hub.includes('initialWorkerTab="proposals"'));
+ok("worker summary and list share exactly the same ownership scope", (service.match(/\$\{MY_BID_SCOPE\}/g) ?? []).length === 2);
+for (const key of ['summary', 'my-bids', 'my-applications', 'admin-list', 'bids', 'applications']) {
+  ok(`live lifecycle refresh: ${key}`, new RegExp('queryKey: \\["job-board", "' + key + '".*\\n\\s*staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000').test(ui));
+}
+ok("admin summary requests explicit company scopes and excludes scheduling-only", ui.includes('job-posts/summary?view=admin${companyQs(id, false)}') && ui.includes('c.schedulingOnly !== true'));
+
 // ── Transport: CSRF on every mutation, no bypass ────────────────────────────
 ok("getCsrfToken is exported for multipart/header-bearing requests", qc.includes("export function getCsrfToken()"));
 const jobSend = between("export async function jobSend", "function refreshJobBoard");

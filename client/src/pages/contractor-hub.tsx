@@ -9052,6 +9052,15 @@ export default function ContractorHubPage() {
             {/* Proposals */}
             {section === "proposals" && (
               <div className="space-y-4">
+                {(jobViews.canManage || jobViews.canBrowse) && (
+                  <div className="space-y-2" data-testid="proposals-job-board">
+                    <h2 className="text-base font-semibold">Job proposals and applications</h2>
+                    <p className="text-xs text-muted-foreground">Review job submissions here. Awarded job proposals become separate contract proposals below.</p>
+                    <JobBoardSection user={user} initialWorkerTab="proposals" onNavigate={(s, id) => handleSectionChange(s, id)} />
+                    <h2 className="text-base font-semibold pt-3 border-t">Contract proposals</h2>
+                  </div>
+                )}
+
                 {proposalsError && (
                   <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive flex items-center gap-2" data-testid="proposals-error-banner">
                     <AlertCircle className="h-4 w-4 shrink-0" />

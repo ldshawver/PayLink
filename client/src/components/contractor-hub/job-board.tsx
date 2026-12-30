@@ -451,9 +451,10 @@ function PostCard({ post, onOpen, footer, showCta }: { post: JobPost; onOpen: ()
 // Section entry
 // ═══════════════════════════════════════════════════════════════════════════
 
-export function JobBoardSection({ user, initialJobId, onNavigate }: {
+export function JobBoardSection({ user, initialJobId, onNavigate, initialWorkerTab }: {
   user: any;
   initialJobId?: string | null;
+  initialWorkerTab?: WorkerTab;
   onNavigate: JobBoardNavigate;
 }) {
   const { canManage, canBrowse } = jobBoardViewsFor(user);
@@ -484,7 +485,7 @@ export function JobBoardSection({ user, initialJobId, onNavigate }: {
       )}
       {view === "admin" && canManage
         ? <AdminJobBoard initialJobId={initialJobId} onNavigate={onNavigate} />
-        : <WorkerJobBoard user={user} initialJobId={initialJobId} onNavigate={onNavigate} />}
+        : <WorkerJobBoard user={user} initialJobId={initialJobId} onNavigate={onNavigate} initialTab={initialWorkerTab} />}
     </div>
   );
 }
@@ -525,6 +526,7 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
   const companyIds = manageableCompanies.map(company => company.id).sort();
   const list = useQuery<JobPost[], JobBoardError>({
     queryKey: ["job-board", "admin-list", companyId, companyIds],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     enabled: !companies.isPending,
     queryFn: async () => {
       if (companyId || !companyIds.length) {
@@ -565,7 +567,7 @@ function AdminJobBoard({ initialJobId, onNavigate }: { initialJobId?: string | n
 
   return (
     <div className="space-y-4">
-      {!needsCompanyForActions && <JobBoardSummaryCard mode="admin" companyId={companyId} />}
+      <JobBoardSummaryCard mode="admin" companyId={companyId} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {companyPicker}
@@ -1198,6 +1200,7 @@ function AdminBidsPanel({ post, onNavigate }: { post: JobPost; onNavigate: JobBo
   const { toast } = useToast();
   const bids = useQuery<JobBid[], JobBoardError>({
     queryKey: ["job-board", "bids", post.id],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     queryFn: () => jobGet<JobBid[]>(`/api/job-posts/${post.id}/bids`),
   });
   const [showClosed, setShowClosed] = useState(false);
@@ -1444,6 +1447,7 @@ function AdminApplicationsPanel({ post }: { post: JobPost }) {
   const { toast } = useToast();
   const apps = useQuery<JobApplication[], JobBoardError>({
     queryKey: ["job-board", "applications", post.id],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     queryFn: () => jobGet<JobApplication[]>(`/api/job-posts/${post.id}/applications`),
   });
   const [showClosed, setShowClosed] = useState(false);
@@ -2147,24 +2151,27 @@ function ActivityPanel({ postId }: { postId: string }) {
 
 type WorkerTab = "available" | "proposals" | "applications";
 
-function WorkerJobBoard({ user, initialJobId, onNavigate }: { user: any; initialJobId?: string | null; onNavigate: JobBoardNavigate }) {
+function WorkerJobBoard({ user, initialJobId, onNavigate, initialTab }: { user: any; initialJobId?: string | null; onNavigate: JobBoardNavigate; initialTab?: WorkerTab }) {
   const { canPropose } = jobBoardViewsFor(user);
-  const [tab, setTab] = useState<WorkerTab>("available");
+  const [tab, setTab] = useState<WorkerTab>(initialTab === "proposals" && !canPropose ? "applications" : initialTab ?? "available");
   const [filters, setFilters] = useState<JobFilters>(EMPTY_FILTERS);
   const [openId, setOpenId] = useState<string | null>(initialJobId ?? null);
   useEffect(() => { if (initialJobId) setOpenId(initialJobId); }, [initialJobId]);
 
   const available = useQuery<JobPost[], JobBoardError>({
     queryKey: ["job-board", "available"],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     queryFn: () => jobGet<JobPost[]>("/api/job-posts/available"),
   });
   const mine = useQuery<JobBid[], JobBoardError>({
     queryKey: ["job-board", "my-bids"],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     queryFn: () => jobGet<JobBid[]>("/api/contractor-job-bids/mine"),
     enabled: canPropose,
   });
   const myApps = useQuery<JobApplication[], JobBoardError>({
     queryKey: ["job-board", "my-applications"],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
     queryFn: () => jobGet<JobApplication[]>("/api/employment-applications/mine"),
   });
 
@@ -2707,9 +2714,41 @@ interface AdminSummary { publishedJobs: number; proposalsAwaitingReview: number;
 interface WorkerSummary { availableJobs: number; activeProposals: number; revisionRequested: number; awardedProposals: number; activeApplications: number }
 
 export function JobBoardSummaryCard({ mode, companyId, onOpen }: { mode: "admin" | "worker"; companyId?: string | null; onOpen?: () => void }) {
+  const companies = useQuery<{ id: string; schedulingOnly?: boolean }[]>({
+    queryKey: ["/api/companies"],
+    queryFn: () => jobGet("/api/companies"),
+    enabled: mode === "admin" && !companyId,
+  });
+  const ids = mode === "admin" && !companyId
+    ? (companies.data ?? []).filter(c => c.schedulingOnly !== true).map(c => c.id).sort()
+    : [];
   const summary = useQuery<AdminSummary | WorkerSummary, JobBoardError>({
-    queryKey: ["job-board", "summary", mode, companyId ?? null],
-    queryFn: () => jobGet(`/api/job-posts/summary?view=${mode}${companyQs(companyId ?? null, false)}`),
+    queryKey: ["job-board", "summary", mode, companyId ?? null, ids],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
+    enabled: mode !== "admin" || !!companyId || !companies.isPending,
+    queryFn: async () => {
+      if (mode !== "admin" || companyId || !ids.length) {
+        return jobGet(`/api/job-posts/summary?view=${mode}${companyQs(companyId ?? null, false)}`);
+      }
+      const rows = await Promise.all(ids.map(async id => {
+        try {
+          return await jobGet<AdminSummary>(`/api/job-posts/summary?view=admin${companyQs(id, false)}`);
+        } catch (e) {
+          if (e instanceof JobBoardError && (e.status === 403 || e.status === 404)) return null;
+          throw e;
+        }
+      }));
+      const authorized = rows.filter((row): row is AdminSummary => row !== null);
+      if (!authorized.length) throw new JobBoardError(403, "No accessible job summaries");
+      return authorized.reduce((a, b) => ({
+        publishedJobs: a.publishedJobs + b.publishedJobs,
+        proposalsAwaitingReview: a.proposalsAwaitingReview + b.proposalsAwaitingReview,
+        applicationsAwaitingReview: a.applicationsAwaitingReview + b.applicationsAwaitingReview,
+        closingSoon: a.closingSoon + b.closingSoon,
+        awardsThisMonth: a.awardsThisMonth + b.awardsThisMonth,
+        hiresThisMonth: a.hiresThisMonth + b.hiresThisMonth,
+      }));
+    },
   });
   // Feature off (503), no default company (400) or no access: the Overview simply omits the card.
   if (!summary.data) return null;

@@ -492,6 +492,8 @@ async function main() {
     okR("employee drafts an application", r, 201);
     const appEA = r.body;
     ok("draft ignores injected status", appEA.status === "draft");
+    ok("draft application contributes one active application", (await svc.workerSummary(deps, EA) as any).body.activeApplications === 1);
+    ok("another company's employee sees no active applications", (await svc.workerSummary(deps, EB) as any).body.activeApplications === 0);
     okR("a second active application is a 409", await emp.createApplication(deps, EA, position.id, {}), 409);
     ok("admin does not see an unsent application", (await emp.listApplicationsForPost(deps, ADMIN_A, position.id) as any).body.length === 0);
     const hrFile = (name: string, mimetype = "application/pdf") => ({ originalname: name, mimetype, size: 9, buffer: Buffer.from("%PDF-1.4\n") });
@@ -511,6 +513,7 @@ async function main() {
     okR("submit with an invalid choice is refused", await emp.submitApplication(deps, EA, appEA.id, { acknowledgements: acks, answers: { [sq1.id]: "yes", [sq2.id]: "Night" } }), 400);
     r = await emp.submitApplication(deps, EA, appEA.id, { acknowledgements: acks, answers: { [sq1.id]: "yes", [sq2.id]: "Day" } });
     okR("applicant submits with consent + answers", r, 200);
+    ok("submitted application remains active", (await svc.workerSummary(deps, EA) as any).body.activeApplications === 1);
     ok("consent version + timestamp recorded", r.body.consentVersion === "job-application-v1" && !!r.body.consentAcceptedAt);
     // A contractor applying for an employee position is a separate application, never a proposal.
     r = await emp.createApplication(deps, CA1, position.id, { coverMessage: "Looking for employment" });
@@ -529,6 +532,8 @@ async function main() {
     okR("platform_support cannot list applications", await emp.listApplicationsForPost(deps, PLATFORM_SUPPORT, position.id), 404);
     const myApps = (await emp.listMyApplications(deps, EA2) as any).body;
     ok("'My Applications' contains only the caller's own application", myApps.length === 1 && myApps[0].id === appEA2.id);
+    ok("summary and application list agree", (await svc.workerSummary(deps, EA2) as any).body.activeApplications === myApps.length);
+    ok("contractor's employee application is counted separately", (await svc.workerSummary(deps, CA1) as any).body.activeApplications === 1);
     ok("an applicant's posting view never shows other applications", JSON.stringify((await svc.getPost(deps, EA2, position.id) as any).body).indexOf(appEA.id) === -1);
     ok("'My Proposals' never lists applications", !(await svc.listMyBids(deps, CA1) as any).body.some((b: any) => b.id === appCA1.id));
     const adminApps = (await emp.listApplicationsForPost(deps, ADMIN_A, position.id) as any).body;
@@ -565,11 +570,13 @@ async function main() {
     let posRow = (await pool.query(`SELECT status, filled_count FROM job_posts WHERE id = $1`, [position.id])).rows[0];
     ok("position stays open with 1 of 2 openings filled", posRow.status === "published" && posRow.filled_count === 1);
     okR("reject the third applicant (with a reason)", await emp.transitionApplication(deps, ADMIN_A, appEA2.id, "reject", { note: "Not a fit" }), 200);
+    ok("rejected application no longer active", (await svc.workerSummary(deps, EA2) as any).body.activeApplications === 0);
     ok("rejection reason is never shown to the applicant", (await emp.getApplication(deps, EA2, appEA2.id) as any).body.rejectionReason === undefined);
     await emp.transitionApplication(deps, ADMIN_A, appCA1.id, "interview");
     await emp.transitionApplication(deps, ADMIN_A, appCA1.id, "offer");
     r = await emp.transitionApplication(deps, ADMIN_A, appCA1.id, "hire");
     okR("hire the second applicant", r, 200);
+    ok("hired application no longer active", (await svc.workerSummary(deps, CA1) as any).body.activeApplications === 0);
     posRow = (await pool.query(`SELECT status, filled_count, close_reason FROM job_posts WHERE id = $1`, [position.id])).rows[0];
     ok("employee posting closes when every opening is filled", posRow.status === "closed" && posRow.filled_count === 2 && posRow.close_reason === "openings_filled");
     okR("a filled position accepts no new applications", await emp.createApplication(deps, EA2, position.id, {}), 409);
