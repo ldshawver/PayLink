@@ -793,6 +793,13 @@ async function hasProposalPricingColumns(q: Q): Promise<boolean> {
   return !!pricingColumnsKnown;
 }
 
+const MY_BID_SCOPE = `WHERE b.contractor_id = $1
+          AND (b.company_id = $2 OR (b.tenant_id IS NOT NULL AND (
+            SELECT count(*) FROM (
+              SELECT tc.company_id FROM tenant_companies tc WHERE tc.company_id IN ($2, b.company_id)
+               GROUP BY tc.company_id HAVING count(DISTINCT tc.tenant_id) = 1 AND bool_and(tc.tenant_id = b.tenant_id)
+            ) AS m) = 2))`;
+
 export function listMyBids(deps: JobBoardDeps, actor: JobBoardActor) {
   return run(async () => {
     const who = requireContractor(actor);
@@ -801,12 +808,7 @@ export function listMyBids(deps: JobBoardDeps, actor: JobBoardActor) {
               , c.name AS company_name
          FROM contractor_job_bids b JOIN job_posts p ON p.id = b.job_post_id AND p.company_id = b.company_id
          JOIN companies c ON c.id = b.company_id
-        WHERE b.contractor_id = $1
-          AND (b.company_id = $2 OR (b.tenant_id IS NOT NULL AND (
-            SELECT count(*) FROM (
-              SELECT tc.company_id FROM tenant_companies tc WHERE tc.company_id IN ($2, b.company_id)
-               GROUP BY tc.company_id HAVING count(DISTINCT tc.tenant_id) = 1 AND bool_and(tc.tenant_id = b.tenant_id)
-            ) AS m) = 2))
+        ${MY_BID_SCOPE}
         ORDER BY b.updated_at DESC NULLS LAST LIMIT 500`,
       [who.workerId, who.companyId],
     );
@@ -1490,7 +1492,7 @@ export function workerSummary(deps: JobBoardDeps, actor: JobBoardActor) {
       `SELECT count(*) FILTER (WHERE status IN ('draft','submitted','under_review','shortlisted','revision_requested'))::int AS active,
               count(*) FILTER (WHERE status = 'revision_requested')::int AS revision_requested,
               count(*) FILTER (WHERE status IN ('awarded','converted_to_proposal','converted_to_contract'))::int AS awarded
-         FROM contractor_job_bids WHERE contractor_id = $1 AND company_id = $2`, [who.workerId, who.companyId]);
+         FROM contractor_job_bids b ${MY_BID_SCOPE}`, [who.workerId, who.companyId]);
     const a = await deps.pool.query(
       `SELECT count(*) FILTER (WHERE status IN ('draft','submitted','under_review','interviewing','offer_extended'))::int AS active
          FROM employment_applications WHERE applicant_user_id = $1 AND company_id = $2`, [actor.userId, who.companyId]);
