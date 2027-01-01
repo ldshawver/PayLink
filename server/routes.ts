@@ -30210,7 +30210,9 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   });
 
   // ── Demo Provision (public, creates fully seeded demo tenant) ─────────────
-  app.post("/api/demo/provision", demoProvisionRateLimit, async (req, res) => {
+  // Creates a fresh, isolated demo company and signs this session in as its
+  // admin. Shared by POST /api/demo/provision and POST /api/demo/restart.
+  async function startDemoSession(req: Request, res: Response): Promise<void> {
     try {
       const demoExpiration = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const suffix = crypto.randomBytes(4).toString("hex");
@@ -30254,6 +30256,31 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       console.error("Demo provision error:", e);
       res.status(500).json({ message: safeErrorMessage(e, "Failed to provision demo") });
     }
+  }
+
+  app.post("/api/demo/provision", demoProvisionRateLimit, (req, res) => startDemoSession(req, res));
+
+  // "Start over" for a demo visitor: a fresh sample company replaces the one
+  // they changed. Only a demo session may call it. The old demo company is
+  // marked expired (trial_end moved into the past, and only where is_demo is
+  // TRUE) so the daily DemoCleanup job purges it; nothing is deleted here.
+  app.post("/api/demo/restart", demoProvisionRateLimit, requireCsrfToken, async (req, res) => {
+    if (req.session?.isDemo !== true || !req.session.userId) {
+      return res.status(403).json({ message: "Only a demo session can start the demo over." });
+    }
+    try {
+      const user = await storage.getUser(req.session.userId);
+      if (user?.companyId) {
+        await db.execute(sql`
+          UPDATE companies
+          SET trial_end = NOW() - INTERVAL '3 hours'
+          WHERE id = ${user.companyId} AND is_demo = TRUE
+        `);
+      }
+    } catch (e) {
+      console.warn("[Demo restart] could not expire the previous demo company:", e instanceof Error ? e.message : String(e));
+    }
+    await startDemoSession(req, res);
   });
 
   // Admin demo provisioning — platform_super_admin only, idempotent
@@ -30840,7 +30867,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: safeErrorMessage(e, "Failed to fetch customer") }); }
   });
 
-  app.post("/api/customers", requireAuth, requireRole("admin", "manager"), blockDemoWrites, requireLicenseNotBlocked, async (req, res) => {
+  app.post("/api/customers", requireAuth, requireRole("admin", "manager"), requireLicenseNotBlocked, async (req, res) => {
     // Company scope is resolved server-side, never trusted from an arbitrary
     // body companyId:
     //  - a tenant user's company comes exclusively from the session;
@@ -30924,7 +30951,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     }
   });
 
-  app.patch("/api/customers/:id", requireAuth, requireRole("admin", "manager"), blockDemoWrites, async (req, res) => {
+  app.patch("/api/customers/:id", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       // SaaS PR 2: authorize the STORED company; the owning company is immutable here.
       const existing = await storage.getCustomer(req.params.id);
@@ -30937,7 +30964,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: safeErrorMessage(e, "Failed to update customer") }); }
   });
 
-  app.delete("/api/customers/:id", requireAuth, requireRole("admin", "manager"), blockDemoWrites, async (req, res) => {
+  app.delete("/api/customers/:id", requireAuth, requireRole("admin", "manager"), async (req, res) => {
     try {
       const existing = await storage.getCustomer(req.params.id);
       if (!(await authorizeStoredResource(req, res, existing, existing?.companyId, "Customer"))) return;

@@ -1,5 +1,43 @@
+import { useState } from "react";
 import { useTrial } from "@/hooks/use-trial";
-import { AlertTriangle, Clock, Sparkles } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { AlertTriangle, Clock, RotateCcw, Sparkles } from "lucide-react";
+
+function DemoStartOverButton() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const startOver = async () => {
+    setPending(true);
+    setError("");
+    try {
+      const res = await apiRequest("POST", "/api/demo/restart", {});
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || "Could not start over");
+      }
+      queryClient.clear();
+      window.location.assign("/app");
+    } catch (e: any) {
+      setError(e?.message || "Could not start over");
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={startOver}
+        disabled={pending}
+        className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white px-3 py-1 rounded-md font-medium transition-colors disabled:opacity-60"
+        data-testid="button-demo-start-over"
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+        {pending ? "Starting over…" : "Start over"}
+      </button>
+      {error && <span className="text-xs opacity-90" data-testid="text-demo-start-over-error">{error}</span>}
+    </>
+  );
+}
 
 export function TrialBanner() {
   const { isTrial, isTrialExpired, isDemo, daysRemaining, subscriptionStatus } = useTrial();
@@ -10,8 +48,10 @@ export function TrialBanner() {
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4" />
           <span className="font-medium">Demo Mode</span>
-          <span className="opacity-80">— Exploring with sample data. Changes won't be saved.</span>
+          <span className="opacity-80">— A sample company just for you. Nothing is sent to real people, and it clears after 24 hours.</span>
         </div>
+        <div className="flex items-center gap-2">
+        <DemoStartOverButton />
         <a
           href="https://mypaylink.app/signup"
           className="bg-white/20 hover:bg-white/30 text-white px-4 py-1 rounded-md font-medium transition-colors"
@@ -19,6 +59,7 @@ export function TrialBanner() {
         >
           Start Free Trial →
         </a>
+        </div>
       </div>
     );
   }
