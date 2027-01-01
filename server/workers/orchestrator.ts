@@ -196,6 +196,16 @@ async function jobTrialGraceSweep(): Promise<void> {
 }
 
 /**
+ * Trial-ending reminder emails (7, 3 and 1 days left), once per company and
+ * stage. Scheduled only when TRIAL_REMINDER_EMAILS_ENABLED=true.
+ */
+async function jobTrialReminders(): Promise<void> {
+  const { runTrialReminders } = await import("../trial-reminders.js");
+  const t = await runTrialReminders();
+  if (t.sent || t.failed) console.log(`[Orchestrator][TrialReminders] sent=${t.sent} failed=${t.failed} skipped=${t.skipped}`);
+}
+
+/**
  * Contractor job board maintenance (migration 0029). Idempotent and row-scoped:
  * closes fixed-term recurring postings past their end date, links awarded bids
  * to the contract their proposal became, and sends one deadline reminder per
@@ -342,6 +352,9 @@ export function startWorkerOrchestrator(): void {
   scheduleJob("ContractorJobBoard",          jobContractorJobBoardMaintenance, 15 * MIN_MS, 30_000);
   if (process.env.TRIAL_GRACE_SWEEP_ENABLED === "true") {
     scheduleJob("TrialGraceSweep", jobTrialGraceSweep, HOUR_MS, 40_000);
+  }
+  if (process.env.TRIAL_REMINDER_EMAILS_ENABLED === "true") {
+    scheduleJob("TrialReminders", jobTrialReminders, HOUR_MS, 50_000);
   }
   // Contractor welcome email outbox (migration 0045). Off unless explicitly enabled,
   // so no environment sends real email by accident.

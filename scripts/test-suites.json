@@ -169,7 +169,8 @@
         "tests/proposal-actions-mobile-static.test.ts",
         "tests/onboarding-esign-delivery-static.test.ts",
         "tests/onboarding-startup-schema-static.test.ts",
-        "tests/private-documents-backup-static.test.ts"
+        "tests/private-documents-backup-static.test.ts",
+        "server/__tests__/trial-reminders.test.ts"
       ]
     },
     "db": {
