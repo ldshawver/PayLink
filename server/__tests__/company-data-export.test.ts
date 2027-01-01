@@ -14,7 +14,8 @@ function test(name: string, fn: () => void) {
 }
 
 test("secrets are removed", () => {
-  for (const col of ["password", "password_hash", "pin", "pin_hash", "api_key", "key_hash", "hmac_secret", "mfa_secret", "reset_token", "encrypted_ssn", "private_key", "file_data"]) {
+  for (const col of ["password", "password_hash", "pin", "pin_hash", "api_key", "key_hash", "hmac_secret", "mfa_secret", "reset_token", "encrypted_ssn", "private_key", "file_data",
+    "documenso_signing_url", "signature_url", "raw_response", "enc_iv", "enc_tag", "code_lookup_hash"]) {
     assert.equal(maskExportValue(col, "abc123456"), "[removed]", col);
   }
 });
@@ -23,6 +24,9 @@ test("identity and bank numbers keep only the last 4", () => {
   assert.equal(maskExportValue("ssn", "123-45-6789"), "****6789");
   assert.equal(maskExportValue("account_number", "000123456789"), "****6789");
   assert.equal(maskExportValue("routing_number", "121000358"), "****0358");
+  assert.equal(maskExportValue("bank_account", "000123456789"), "****6789");
+  assert.equal(maskExportValue("bank_transit", "121000358"), "****0358");
+  assert.equal(maskExportValue("bank_account_type", "checking"), "checking");
   assert.equal(maskExportValue("tax_id", "12 3456789"), "****6789");
   assert.equal(maskExportValue("ein", "123"), "****");
 });

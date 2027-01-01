@@ -14,11 +14,11 @@ export const EXPORT_ROW_CAP = 25_000;
 /** Whole tables that only hold sessions, credentials or one-time tokens. */
 const SKIP_TABLE_RE = /(^|_)(session|sessions|token|tokens|secret|secrets|otp|mfa|password|passwords|api_keys?|credentials?|webhook_configs?)(_|$)/i;
 
-/** Columns removed entirely (value replaced with "[removed]"). */
-const SECRET_COL_RE = /(password|passcode|^pin$|_pin$|pin_hash|secret|token|api_key|key_hash|hmac|private_key|encrypted|cvv|cvc|otp|mfa|recovery|signature_data|file_data|base64|blob)/i;
+/** Columns removed entirely (value replaced with "[removed]"). A signing URL lets whoever holds it sign as that person. */
+const SECRET_COL_RE = /(password|passcode|^pin$|_pin$|pin_hash|secret|token|api_key|key_hash|hmac|private_key|encrypted|cvv|cvc|otp|mfa|recovery|signature_data|signature_url|signing_url|raw_response|lookup_hash|^enc_|file_data|base64|blob)/i;
 
 /** Columns cut to the last 4 characters. */
-const LAST4_COL_RE = /(ssn|social_security|^tin$|_tin$|tax_id|taxpayer|ein$|itin|account_number|routing_number|card_number|iban|national_id|passport|license_number|drivers_license)/i;
+const LAST4_COL_RE = /(ssn|social_security|^tin$|_tin$|tax_id|taxpayer|ein$|itin|account_number|routing_number|bank_account$|bank_transit$|card_number|iban|national_id|passport|license_number|drivers_license)/i;
 
 export function shouldSkipTable(table: string): boolean {
   return table === "companies" || SKIP_TABLE_RE.test(table);
