@@ -820,6 +820,54 @@ function SaasPlatformSection() {
 /** Radix Select forbids value="" (it throws), so "Not set" uses a sentinel. */
 const WAGE_ORDER_NOT_SET = "__not_set__";
 
+function CompanyDataExportSection() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/company/data-export", { credentials: "include" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.message || `Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `mypaylink-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card data-testid="card-company-data-export">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+          <Download className="h-4 w-4" /> Download your company data
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm text-muted-foreground">
+        <p>
+          One file with your company's records. Passwords and keys are removed, and social security,
+          tax id and bank numbers show only their last 4 digits. Each download is logged.
+        </p>
+        <Button size="sm" onClick={download} disabled={busy} data-testid="button-company-data-export">
+          <Download className="h-4 w-4 mr-2" /> {busy ? "Preparing…" : "Download data"}
+        </Button>
+        {error && <p className="text-xs text-destructive" data-testid="text-company-export-error">{error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { data: companies, isLoading } = useQuery<Company[]>({
     queryKey: ["/api/companies"],
@@ -902,6 +950,8 @@ export default function SettingsPage() {
           ))}
         </div>
       </div>
+
+      <CompanyDataExportSection />
 
       <JurisdictionComplianceSection />
 
