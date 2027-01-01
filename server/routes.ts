@@ -120,6 +120,7 @@ import {
   createContractorForOnboarding, listContractorOnboarding, normalizeCreateInput as normalizeContractorCreateInput,
 } from "./contractor-onboarding/create";
 import { sendSetupInvite, completeAccountSetupStep as completeContractorAccountSetupStep } from "./contractor-onboarding/invite";
+import { deliverAfterAccountSetup, deliverOnboarding, type Delivery } from "./contractor-onboarding/deliver";
 import {
   isEsignKind, listTemplateMappings, normalizeMappingInput, setTemplateMapping, startOnboardingSignature,
   getOwnSigningLink, esignServerStatus, listDeliveryStatus, checkDeliveryReadiness, findOwnContractorOnboardingId,
@@ -136,6 +137,8 @@ import { createFullContractorOnboarding, listOnboardingCompanies, normalizeFullI
 import { onboardingCompanyAllowed, resolveCaptureCompany, resolveOnboardingListCompany, resolveOnboardingRecordCompany } from "./contractor-onboarding/scope";
 import { closedOnboardingReason } from "./contractor-onboarding/worker-lifecycle";
 import { assignSigningAuthority, canManageSigningAuthority, revokeSigningAuthority, signingAuthorityOverview } from "./contractor-onboarding/signing-authority";
+import { companyReadiness } from "./contractor-onboarding/company-readiness";
+import { acceptOwnership, canOfferOwnership, offerOwnership, ownerInviteStands, recordNewOwnerAccount, OWNER_INVITE_KIND } from "./company-ownership";
 import { listCaptures as listFieldCaptures, resolveCapture as resolveFieldCapture } from "./contractor-onboarding/capture";
 import { assessOnboarding } from "./contractor-onboarding/adi";
 import { approvalBasis, finalizeProblems, proposalAllowsBilling, transitionInvoice } from "./contractor-invoices/lifecycle";
@@ -164,7 +167,7 @@ import {
 } from "./expense-payments";
 import { renderPaymentDocumentPdf, type PaymentDocInput } from "./payment-documents";
 import {
-  jobBoardSchemaReady, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
+  jobBoardSchemaReady, listBidsForReview, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
   createPost, listPostsForAdmin, getPost, updatePost, transitionPost, listPostEvents,
   listAvailablePosts, listMyBids, createBid, updateBid, submitBid, withdrawBid, listBidVersions,
   listBidsForPost, reviewBid, awardBid, inviteContractors, listInvitations, revokeInvitation,
@@ -269,6 +272,12 @@ function getAppBaseUrl(req: Pick<Request, "headers" | "protocol">): string {
   const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
   const host = req.headers["x-forwarded-host"] || req.headers.host || "localhost:5000";
   return `${proto}://${host}`;
+}
+
+/** Base URL for onboarding links: APP_BASE_URL only in production, never the request's Host header. */
+function onboardingBaseUrl(req: Pick<Request, "headers" | "protocol">): string | null {
+  if (process.env.APP_BASE_URL) return process.env.APP_BASE_URL;
+  return process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req);
 }
 
 /**
@@ -3656,11 +3665,18 @@ function hashSigningToken(token: string): string {
       // THIS worker (W-9, agreement, ID, emergency contact, approval), so the
       // marketplace gate shows specific requirements instead of "not started".
       // Never fails the creation; an administrator can start it later.
-      let contractorOnboarding: { onboardingId: string } | { error: string } | null = null;
+      let contractorOnboarding: { onboardingId: string; delivery: Delivery } | { error: string } | null = null;
       if (worker.workerType === "contractor") {
         try {
           const started = await startExistingContractorOnboarding({ companyId: worker.companyId, workerId: worker.id, actorUserId: req.session.userId! });
-          contractorOnboarding = started.ok ? { onboardingId: started.onboardingId } : { error: started.message };
+          contractorOnboarding = !started.ok ? { error: started.message } : {
+            onboardingId: started.onboardingId,
+            delivery: await deliverOnboarding({
+              companyId: worker.companyId, onboardingId: started.onboardingId, baseUrl: onboardingBaseUrl(req),
+              actor: { type: "admin", userId: req.session.userId! },
+              alreadyInvited: account.status === "invited" || account.status === "linked",
+            }),
+          };
         } catch (obErr) {
           console.error("[worker contractor onboarding]", (obErr as Error)?.message);
           contractorOnboarding = { error: "Contractor onboarding could not be started; start it from Account Access." };
@@ -3812,13 +3828,22 @@ function hashSigningToken(token: string): string {
       if (!/^[a-zA-Z0-9._-]{3,40}$/.test(String(username))) {
         return res.status(400).json({ message: "Username must be 3–40 characters (letters, numbers, . _ -)." });
       }
+      const live = await getLiveInviteByToken(String(token));
+      if (live?.relationshipKind === OWNER_INVITE_KIND && !(await ownerInviteStands(db, live))) {
+        return res.status(400).json({ message: "This invite link is invalid or has expired." });
+      }
       const hashed = await bcrypt.hash(String(password), 10);
+      let contractorReady: Parameters<typeof deliverAfterAccountSetup>[0] | null = null;
       const result = await acceptInviteWithUser(String(token), String(username), hashed, async (tx, accepted) => {
         if (accepted.relationshipKind === "contractor") {
-          await completeContractorAccountSetupStep(tx, { companyId: accepted.companyId, workerId: accepted.relationshipId, userId: accepted.userId });
+          const me = { companyId: accepted.companyId, workerId: accepted.relationshipId, userId: accepted.userId };
+          if (await completeContractorAccountSetupStep(tx, me)) contractorReady = me;
         }
+        if (accepted.relationshipKind === OWNER_INVITE_KIND) await recordNewOwnerAccount(tx, accepted);
       });
       if (!result.ok) return res.status(result.status).json({ message: result.message });
+      // Any onboarding document that has not gone out yet follows now (never blocks sign-up).
+      if (contractorReady) void deliverAfterAccountSetup(contractorReady);
       // Establish a FRESH session (no fixation) so the invitee lands signed in.
       req.session.regenerate((regenErr) => {
         if (regenErr) return res.status(201).json({ id: result.userId, username, companyId: result.companyId, redirect: "/login" });
@@ -3918,7 +3943,8 @@ function hashSigningToken(token: string): string {
   // ── Contractor onboarding (PR 1: administrator creates a pending contractor) ──
   // The company is the body's companyId when the administrator may onboard into
   // it (contractor-onboarding/scope.ts), else their home / only company. There
-  // is no implicit "all companies". Nothing is emailed here.
+  // is no implicit "all companies". The invitation, W-9 and agreement go out
+  // automatically; each outcome is returned and stored, and a failure keeps the worker.
   app.post("/api/contractor-onboarding", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
     try {
       const actingUser = await storage.getUser(req.session.userId!);
@@ -3935,7 +3961,8 @@ function hashSigningToken(token: string): string {
         }
         return res.status(409).json({ code: result.code, message: result.message });
       }
-      res.status(201).json(result);
+      const delivery = await deliverOnboarding({ companyId, onboardingId: result.onboardingId, baseUrl: onboardingBaseUrl(req), actor: { type: "admin", userId: actingUser.id } });
+      res.status(201).json({ ...result, delivery });
     } catch (e) {
       console.error("POST /api/contractor-onboarding failed:", (e as Error)?.message);
       res.status(500).json({ message: "Could not add the contractor. Please try again." });
@@ -3962,9 +3989,7 @@ function hashSigningToken(token: string): string {
       if (!actingUser) return res.status(403).json({ message: "Sign in with a company administrator account to add contractors." });
       const parsed = normalizeFullOnboardingInput(req.body);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
-      const baseUrl = process.env.APP_BASE_URL
-        ? process.env.APP_BASE_URL
-        : (process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req));
+      const baseUrl = onboardingBaseUrl(req);
       const result = await createFullContractorOnboarding({
         user: actingUser, input: parsed.value,
         sendInvite: (a) => sendSetupInvite({ ...a, baseUrl }),
@@ -4025,9 +4050,7 @@ function hashSigningToken(token: string): string {
       const companyId = await resolveOnboardingRecordCompany(actingUser, String(req.params.id), "manage");
       if (!actingUser || !companyId) return res.status(404).json({ message: "Onboarding record not found." });
       { const closed = await closedOnboardingReason(db, String(req.params.id)); if (closed) return res.status(409).json({ code: "onboarding_closed", message: closed }); }
-      const baseUrl = process.env.APP_BASE_URL
-        ? process.env.APP_BASE_URL
-        : (process.env.NODE_ENV === "production" ? null : getAppBaseUrl(req));
+      const baseUrl = onboardingBaseUrl(req);
       const result = await sendSetupInvite({ companyId, onboardingId: String(req.params.id), actorUserId: actingUser.id, baseUrl });
       if (!result.ok) return res.status(result.status).json({ code: result.code, message: result.message });
       res.status(result.outcome === "sent" ? 200 : 202).json(result);
@@ -4155,6 +4178,56 @@ function hashSigningToken(token: string): string {
       res.status(500).json({ message: "Could not change signing authority." });
     }
   };
+  // What the company still needs before onboarding runs by itself, with the action for each item.
+  app.get("/api/contractor-onboarding/company-readiness", requireAuth, requireRole("admin"), async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const scope = await resolveOnboardingListCompany(actingUser, req.query.companyId, "manage");
+      if (!scope.ok || !scope.companyId || !actingUser) return res.status(404).json({ message: "Company not found." });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...(await companyReadiness({ companyId: scope.companyId, viewerUserId: actingUser.id, baseUrl: onboardingBaseUrl(req) })),
+        canOfferOwnership: await canOfferOwnership(actingUser, scope.companyId) });
+    } catch (e) {
+      console.error("GET /api/contractor-onboarding/company-readiness failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not check company readiness." });
+    }
+  });
+
+  // Company ownership is offered by email and taken by the recipient (company-ownership.ts).
+  app.post("/api/company-ownership/offer", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const actingUser = await storage.getUser(req.session.userId!);
+      const scope = await resolveOnboardingListCompany(actingUser, req.body?.companyId, "manage");
+      if (!scope.ok || !scope.companyId || !actingUser) return res.status(404).json({ message: "Company not found." });
+      if (!(await canOfferOwnership(actingUser, scope.companyId))) {
+        return res.status(403).json({ code: "owner_required", message: "Only an owner of this company can add another owner." });
+      }
+      const re = await reauthenticateReviewer(actingUser.id, req.body?.currentPassword);
+      if (re === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Wait 15 minutes and try again." });
+      if (re !== "ok") return res.status(403).json({ code: "reauth_required", message: "Re-enter your password to continue." });
+      const r = await offerOwnership({ companyId: scope.companyId, actorUserId: actingUser.id, email: req.body?.email, baseUrl: onboardingBaseUrl(req) });
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
+      res.json(r);
+    } catch (e) {
+      console.error("POST /api/company-ownership/offer failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not send the ownership link." });
+    }
+  });
+
+  app.post("/api/company-ownership/accept", requireAuth, requireCsrfToken, blockDemoWrites, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const re = await reauthenticateReviewer(userId, req.body?.currentPassword);
+      if (re === "locked") return res.status(429).json({ code: "reauth_locked", message: "Too many incorrect passwords. Wait 15 minutes and try again." });
+      if (re !== "ok") return res.status(403).json({ code: "reauth_required", message: "Enter the password or PIN you sign in with." });
+      const r = await acceptOwnership({ userId, rawToken: req.body?.token });
+      if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
+      res.json({ companyId: r.companyId, companyName: r.companyName });
+    } catch (e) {
+      console.error("POST /api/company-ownership/accept failed:", (e as Error)?.message);
+      res.status(500).json({ message: "Could not confirm ownership." });
+    }
+  });
   app.post("/api/contractor-onboarding/signing-authority", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, (req, res) => changeSigningAuthority(req, res, null));
   app.post("/api/contractor-onboarding/signing-authority/:authorityId/revoke", requireAuth, requireRole("admin"), requireCsrfToken, blockDemoWrites, (req, res) => changeSigningAuthority(req, res, String(req.params.authorityId)));
 
@@ -4323,7 +4396,7 @@ function hashSigningToken(token: string): string {
       const me = await ownContractor(req);
       if (!me) return res.status(404).json({ message: "Onboarding record not found." });
       // Signed in with their own linked login (PIN or password): account setup is done.
-      await db.transaction((tx) => completeContractorAccountSetupStep(tx, me));
+      if (await db.transaction((tx) => completeContractorAccountSetupStep(tx, me))) void deliverAfterAccountSetup(me);
       const summary = await ownOnboardingSummary(me.companyId, me.workerId);
       if (!summary) return res.status(404).json({ message: "Onboarding record not found." });
       res.setHeader("Cache-Control", "no-store");
@@ -4471,7 +4544,7 @@ function hashSigningToken(token: string): string {
       const me = await ownContractor(req);
       if (!me) return res.status(404).json({ message: "No contractor record is linked to this sign-in." });
       // The contractor is signed in with their own linked login: account setup is done.
-      await db.transaction((tx) => completeContractorAccountSetupStep(tx, me));
+      if (await db.transaction((tx) => completeContractorAccountSetupStep(tx, me))) void deliverAfterAccountSetup(me);
       const e = await describeContractorEligibility(db, me.workerId);
       if (!e || !e.applicable) return res.status(404).json({ message: "No contractor record is linked to this sign-in." });
       res.setHeader("Cache-Control", "no-store");
@@ -4515,7 +4588,11 @@ function hashSigningToken(token: string): string {
         confirmEndsLegacyExemption: req.body?.confirmEndsLegacyExemption === true });
       if (!r.ok) return res.status(r.status).json({ code: r.code, message: r.message });
       await notifyStaffWhenReadySafe(r.onboardingId);
-      res.status(r.outcome === "started" ? 201 : 200).json(r);
+      // Already started: nothing new is sent (the onboarding page has the retries).
+      const delivery = r.outcome === "started"
+        ? await deliverOnboarding({ companyId: scope.companyId, onboardingId: r.onboardingId, baseUrl: onboardingBaseUrl(req), actor: { type: "admin", userId: scope.actingUser.id } })
+        : null;
+      res.status(r.outcome === "started" ? 201 : 200).json(delivery ? { ...r, delivery } : r);
     } catch (e) {
       console.error("POST /api/workers/:id/contractor-onboarding/start failed:", (e as Error)?.message);
       res.status(500).json({ message: "Could not start contractor onboarding." });
@@ -15219,6 +15296,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.get("/api/contractor-job-bids/mine", requireAuth, JOB_FEATURE, jobBoardRoute("my proposals", async (_req, res, actor) => {
     sendJobBoard(res, await listMyBids(jobBoardDeps, actor));
   }));
+  // Contractor Hub → Proposals: submitted proposals across every posting the administrator manages.
+  app.get("/api/contractor-job-bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("proposal review queue", async (req, res, actor) => {
+    const requested = normalizeListCompanyId(req.query.companyId);
+    sendJobBoard(res, await listBidsForReview(jobBoardDeps, actor, { companyId: requested ?? null }));
+  }));
   app.get("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("list proposals", async (req, res, actor) => {
     sendJobBoard(res, await listBidsForPost(jobBoardDeps, actor, req.params.id));
   }));
@@ -19612,12 +19694,16 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         VALUES (${contractId}, ${contract.company_id}, ${contract.contractor_id}, ${workerId || null}, ${userId || null}, ${name}, ${normalizedEmail}, ${signerRole}, ${signerRole}, ${workerId ? "contractor" : userId ? "user" : "external"}, ${!!isRequired}, 'pending', ${order}, ${order}, ${hashSigningToken(token)}, ${expires})
         RETURNING *
       `);
+      // With Documenso, a signer is asked to sign exactly once: by Documenso, when the contract is
+      // sent. Nothing can be signed before then, and sending replaces this row's link, so an email
+      // now would be a second request whose link stops working.
+      const signsThroughDocumenso = validateDocumensoConfig().ok;
       // Create in-app notification for the signer (if they have a worker record)
-      if (workerId || userId) {
+      if (!signsThroughDocumenso && (workerId || userId)) {
         createContractorNotification({ workerId: workerId || null, userId: userId || null, companyId: contract.company_id, notificationType: "signature_requested", title: `Signature Requested: ${contract.title}`, body: `You have been added as a signer on contract "${contract.title}". Please review and sign.`, entityType: "contract", entityId: contractId, actionUrl: `/app/contractor-hub?section=contracts&id=${contractId}` }).catch(() => {});
       }
       // Send signature request notification to the signer if email is provided
-      if (email) {
+      if (!signsThroughDocumenso && email) {
         try {
           const { sendContractEventEmail } = await import("./notifications.js");
           const baseUrl = process.env.APP_BASE_URL || "";

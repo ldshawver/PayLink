@@ -50,6 +50,8 @@ ok("job-board notification links use the routed /app/contractor-hub path", !/["`
 
 ok("Proposals includes the job submission workflow before contract proposals", hub.includes('data-testid="proposals-job-board"') && hub.includes('initialWorkerTab="proposals"'));
 ok("worker summary and list share exactly the same ownership scope", (service.match(/\$\{MY_BID_SCOPE\}/g) ?? []).length === 2);
+ok("administrators see submitted proposals directly in Proposals, not a list of postings", hub.includes("<ProposalReviewQueue") && ui.includes('jobGet<QueuedProposal[]>("/api/contractor-job-bids")'));
+ok("the Proposals count includes submitted job proposals", hub.includes("pendingProposals + awaitingReviewCount(proposalQueue.data)") && hub.includes("isAdmin ? proposalsToReview"));
 for (const key of ['summary', 'my-bids', 'my-applications', 'admin-list', 'bids', 'applications']) {
   ok(`live lifecycle refresh: ${key}`, new RegExp('queryKey: \\["job-board", "' + key + '".*\\n\\s*staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000').test(ui));
 }

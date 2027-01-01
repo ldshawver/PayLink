@@ -99,7 +99,7 @@ const roles = read("server/contractor-onboarding/roles.ts");
 check("company list = home company for every admin-equivalent role, or an admin/owner grant",
   /ONBOARDING_ADMIN_ROLES as readonly string\[\]\)\.includes/.test(full) && /a\.role IN \(\$\{roleList\(ONBOARDING_GRANT_ROLES\)\}\)/.test(full)
   && /"owner"/.test(roles) && /"tenant_admin"/.test(roles) && !/platform_/.test(roles.replace(/\/\*[\s\S]*?\*\//g, "")));
-check("account-setup gate is skipped only for the full flow", /setup\?\.status !== "completed" && !o\.full_flow/.test(esign));
+check("account setup is required only for a contractor acting for themselves, not for an administrator's send", /setup\?\.status !== "completed" && args\.actor\.type === "worker"/.test(esign));
 check("company representative signs first, contractor second", /signingOrder: 1 \},\s*\{ \.\.\.contractor, signingOrder: 2 \}/.test(esign));
 check("representative = the onboarding's creator first, and only with signing authority",
   /chooseSigner\(tx, o\.company_id, \[o\.created_by_user_id,/.test(esign) && /JOIN users u ON u\.id = s\.user_id/.test(read("server/contractor-onboarding/signing-authority.ts")) && !/countersigner_user_id/.test(esign));
