@@ -85,6 +85,7 @@ export default function ContractSigningPage() {
             <AlertTitle>Signature received</AlertTitle>
             <AlertDescription>We are confirming completion with the signing provider. You can close this page — a copy of the signed contract is emailed to every signer once all parties have signed.</AlertDescription>
           </Alert>
+          <ReturnToMyPayLink />
         </SigningShell>
       );
     }
@@ -97,7 +98,7 @@ export default function ContractSigningPage() {
   }
 
   if (completeMutation.isSuccess) {
-    return <SigningShell><Alert><CheckCircle className="h-4 w-4" /><AlertTitle>Signature received</AlertTitle><AlertDescription>Your contract signature has been recorded.</AlertDescription></Alert></SigningShell>;
+    return <SigningShell><Alert><CheckCircle className="h-4 w-4" /><AlertTitle>Signature received</AlertTitle><AlertDescription>Your contract signature has been recorded.</AlertDescription></Alert><ReturnToMyPayLink /></SigningShell>;
   }
 
   const contract = contractQuery.data || {};
@@ -122,6 +123,7 @@ export default function ContractSigningPage() {
             <a href={contract.completedDocumentUrl} target="_blank" rel="noopener noreferrer">View signed document <ExternalLink className="ml-2 h-4 w-4" /></a>
           </Button>
         )}
+        <ReturnToMyPayLink />
       </SigningShell>
     );
   }
@@ -140,6 +142,7 @@ export default function ContractSigningPage() {
           </AlertDescription>
         </Alert>
         {roster.length > 0 && <SignerRoster signers={roster} className="mt-4" />}
+        <ReturnToMyPayLink />
       </SigningShell>
     );
   }
@@ -175,6 +178,7 @@ export default function ContractSigningPage() {
       <SigningShell>
         <Alert data-testid="public-contract-signing-status"><Clock className="h-4 w-4" /><AlertTitle>Signature received</AlertTitle><AlertDescription>{message || "Signature received. We are confirming completion — you can close this page."}</AlertDescription></Alert>
         {roster.length > 0 && <SignerRoster signers={roster} className="mt-4" />}
+        <ReturnToMyPayLink />
       </SigningShell>
     );
   }
@@ -183,6 +187,7 @@ export default function ContractSigningPage() {
       <SigningShell>
         <Alert data-testid="public-contract-signing-status"><Clock className="h-4 w-4" /><AlertTitle>Signature received</AlertTitle><AlertDescription>We are confirming completion.</AlertDescription></Alert>
         {roster.length > 0 && <SignerRoster signers={roster} className="mt-4" />}
+        <ReturnToMyPayLink />
       </SigningShell>
     );
   }
@@ -264,6 +269,15 @@ function SignerRoster({ signers, className }: { signers: RosterSigner[]; classNa
         })}
       </ul>
     </div>
+  );
+}
+
+/** Back into the app: their contracts when signed in, the sign-in page otherwise. */
+function ReturnToMyPayLink() {
+  return (
+    <Button asChild variant="outline" className="mt-4 mr-2" data-testid="button-return-to-mypaylink">
+      <a href="/app/contractor-hub?section=contracts">Return to MyPayLink</a>
+    </Button>
   );
 }
 

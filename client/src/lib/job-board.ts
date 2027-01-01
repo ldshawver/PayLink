@@ -129,6 +129,8 @@ export interface JobBid {
   awardedAt?: string | null;
   convertedProposalId?: string | null;
   convertedContractId?: string | null;
+  /** Stage and next action once approved (proposal lists only). */
+  workflow?: import("@/components/contractor-hub/workflow-note").Workflow;
   updatedAt?: string | null;
   jobTitle?: string;
   jobStatus?: PostStatus;
@@ -488,6 +490,28 @@ export const BID_REVIEW_FROM = {
 
 export function canDo(action: keyof typeof BID_REVIEW_FROM, status: BidStatus) {
   return (BID_REVIEW_FROM[action] as readonly string[]).includes(status);
+}
+
+/** A submitted proposal in the Contractor Hub review queue: the bid, its company and its posting. */
+export type QueuedProposal = JobBid & { companyId: string; companyName?: string | null; post?: JobPost };
+
+/** Review queue groups, over the canonical bid statuses. Every submitted status belongs to exactly one. */
+export const PROPOSAL_QUEUE_GROUPS: { id: string; label: string; statuses: BidStatus[] }[] = [
+  { id: "awaiting", label: "Awaiting review", statuses: ["submitted", "under_review"] },
+  { id: "negotiating", label: "Active negotiations", statuses: ["shortlisted"] },
+  { id: "revision", label: "Revisions requested", statuses: ["revision_requested"] },
+  { id: "accepted", label: "Accepted", statuses: ["awarded", "converted_to_proposal"] },
+  { id: "contract", label: "Converted to contract", statuses: ["converted_to_contract"] },
+  { id: "declined", label: "Declined", statuses: ["rejected"] },
+  { id: "withdrawn", label: "Withdrawn", statuses: ["withdrawn"] },
+];
+
+/** Why a proposal that could be accepted cannot be right now, or null. */
+export function acceptBlockedReason(b: QueuedProposal): string | null {
+  if (!canDo("award", b.status)) return null;
+  const status = b.post?.status ?? b.jobStatus;
+  if (status === "published" || status === "paused") return null;
+  return `The job is ${status ?? "unavailable"}. Reopen it to accept another proposal, or decline this one.`;
 }
 
 /** Mirrors APPLICATION_TRANSITIONS (administrator actions) in server/job-board/rules.ts. */

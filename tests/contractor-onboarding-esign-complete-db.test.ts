@@ -144,13 +144,20 @@ async function main() {
     if (!patch.recipients) d.recipients = d.recipients.map((r: any) => ({ ...r, signingStatus: "SIGNED" }));
   };
 
+  /** An onboarding whose documents have not gone out yet (templates off while it is created), for the manual-send and recovery paths. */
+  const addQuiet = async (d: Device, body: object) => {
+    const off = (await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=false WHERE enabled AND company_id = ANY($1) RETURNING id`, [companyIds])).rows.map((x: any) => x.id);
+    const res = await d.req("POST", "/api/contractor-onboarding", body);
+    await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=true WHERE id = ANY($1)`, [off]);
+    return res;
+  };
   try {
     await mkCompany("A"); await mkCompany("B");
     await mkUser("adminA", "admin", co.A); await mkUser("adminB", "admin", co.B);
     server = await startTestServer(url);
     const adminA = await login("adminA"), adminB = await login("adminB");
     const mk = async (first: string) => {
-      const r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: first, lastName: "Signer", email: `${first.toLowerCase()}-${sfx}@example.test` });
+      const r = await addQuiet(adminA, { firstName: first, lastName: "Signer", email: `${first.toLowerCase()}-${sfx}@example.test` });
       const c = r.body as { workerId: string; onboardingId: string };
       await pool.query(`UPDATE onboarding_steps SET status='completed', completed_at=now() WHERE onboarding_id=$1 AND step_key='account_setup'`, [c.onboardingId]);
       return c;

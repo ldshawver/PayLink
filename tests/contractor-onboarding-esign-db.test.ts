@@ -150,6 +150,13 @@ async function main() {
     if (server) await server.stop();
     setEnv(o); server = await startTestServer(url);
   };
+  /** An onboarding whose documents have not gone out yet (templates off while it is created), for the manual-send and recovery paths. */
+  const addQuiet = async (d: Device, body: object) => {
+    const off = (await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=false WHERE enabled AND company_id = ANY($1) RETURNING id`, [companyIds])).rows.map((x: any) => x.id);
+    const res = await d.req("POST", "/api/contractor-onboarding", body);
+    await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=true WHERE id = ANY($1)`, [off]);
+    return res;
+  };
   const completeSetup = (onboardingId: string) => pool.query(`UPDATE onboarding_steps SET status='completed', completed_at=now() WHERE onboarding_id=$1 AND step_key='account_setup'`, [onboardingId]);
   const templateCalls = () => standIn.calls.filter((c) => c.path === "/template/use");
   const logFile = path.join(process.cwd(), ".esign-test-server.log");
@@ -228,10 +235,9 @@ async function main() {
     check("every saved template change is audited (off, then on = 2; refused attempts write nothing)", tplAudit === 2, tplAudit);
 
     console.log("\n— phase 4: gates + access —");
-    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Ben", lastName: "Pending", email: `ben-${sfx}@example.test` });
+    r = await addQuiet(adminA, { firstName: "Ben", lastName: "Pending", email: `ben-${sfx}@example.test` });
     const c2 = r.body as { workerId: string; onboardingId: string };
-    r = await adminA.req("POST", `/api/contractor-onboarding/${c2.onboardingId}/esign/contractor_agreement`);
-    check("account setup not done → 409 step_blocked", r.status === 409 && r.body?.code === "step_blocked", r.body);
+    check("creating with no template on keeps the contractor and reports why nothing was sent", r.status === 201 && r.body?.delivery?.documents?.contractor_agreement?.code === "template_not_configured", r.body);
     r = await mgrA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/contractor_agreement`);
     check("manager cannot send → 403", r.status === 403, r.status);
     const foreign = await adminB.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/esign/contractor_agreement`);
@@ -298,7 +304,7 @@ async function main() {
     check("…W-9 used ITS template (202) and its recipient slot", templateCalls().at(-1)?.body.templateId === 202 && templateCalls().at(-1)!.body.recipients[0].id === 7, templateCalls().at(-1)?.body);
 
     console.log("\n— phase 4: lost answer (created, then 500) —");
-    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Lu", lastName: "Lost", email: `lu-${sfx}@example.test` });
+    r = await addQuiet(adminA, { firstName: "Lu", lastName: "Lost", email: `lu-${sfx}@example.test` });
     const c4 = r.body as { workerId: string; onboardingId: string }; await completeSetup(c4.onboardingId);
     standIn.setMode("fail_after_create");
     usesBefore = templateCalls().length;
@@ -327,7 +333,7 @@ async function main() {
 
     console.log("\n— phase 4: stale claim —");
     const c1w9step = (await pool.query(`SELECT id FROM onboarding_steps WHERE onboarding_id=$1 AND step_key='w9'`, [c1.onboardingId])).rows[0].id;
-    r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Cy", lastName: "Stale", email: `cy-${sfx}@example.test` });
+    r = await addQuiet(adminA, { firstName: "Cy", lastName: "Stale", email: `cy-${sfx}@example.test` });
     const c3 = r.body as { workerId: string; onboardingId: string }; await completeSetup(c3.onboardingId);
     const c3step = (await pool.query(`SELECT id FROM onboarding_steps WHERE onboarding_id=$1 AND step_key='contractor_agreement'`, [c3.onboardingId])).rows[0].id;
     await pool.query(`INSERT INTO documenso_signature_requests (document_type, related_record_id, company_id, status, updated_at) VALUES ('contractor_onboarding_agreement',$1,$2,'creating', now())`, [c3step, co.A]);
