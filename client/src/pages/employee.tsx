@@ -1,3 +1,4 @@
+import { describeDelivery } from "@/lib/onboarding-delivery";
 import { useState, useEffect, Component, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
@@ -308,6 +309,11 @@ function EmployeeTab() {
           description: msg[acct.status] || acct.status,
           variant: acct.status === "skipped" || acct.status === "error" || acct.status === "review" ? "destructive" : undefined,
         });
+      }
+      const onboarding = (newWorker as any).contractorOnboarding;
+      if (onboarding) {
+        const d = onboarding.error ? { ok: false, text: onboarding.error } : describeDelivery(onboarding.delivery);
+        if (d.text) toast({ title: d.ok ? "Contractor onboarding started" : "Contractor onboarding — needs attention", description: d.text, variant: d.ok ? undefined : "destructive" });
       }
       setAddOpen(false);
       resetForm();
@@ -831,7 +837,7 @@ function EmployeeTab() {
               <Select value={form.accountMode} onValueChange={v => setForm(f => ({ ...f, accountMode: v as typeof f.accountMode }))}>
                 <SelectTrigger data-testid="select-accountMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">No login account for now</SelectItem>
+                  <SelectItem value="none">{form.workerType === "contractor" ? "Send the contractor invitation automatically" : "No login account for now"}</SelectItem>
                   <SelectItem value="invite">Send an email invite to set up a login</SelectItem>
                   <SelectItem value="link">Link an existing account by verified email</SelectItem>
                 </SelectContent>

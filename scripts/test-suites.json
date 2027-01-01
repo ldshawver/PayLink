@@ -5,7 +5,7 @@
       "description": "Deterministic unit/static tests. No database, no network, no external service, no live server. Safe to run on every PR with zero configuration. This is the GitHub Actions required check.",
       "blocksMerge": true,
       "prerequisites": [],
-      "fileCount": 163,
+      "fileCount": 165,
       "files": [
         "server/__tests__/api-json-guard.test.ts",
         "server/__tests__/auth-guard.test.ts",
@@ -160,6 +160,7 @@
         "tests/contractor-onboarding-esign-complete-static.test.ts",
         "tests/contractor-onboarding-review-static.test.ts",
         "tests/contractor-onboarding-gate-static.test.ts",
+        "tests/onboarding-next-step.test.ts",
         "tests/contractor-full-onboarding-static.test.ts",
         "tests/fill-1099-nec-truncate.test.ts",
         "tests/contractor-welcome-email-static.test.ts",
@@ -169,6 +170,7 @@
         "tests/onboarding-esign-delivery-static.test.ts",
         "tests/onboarding-startup-schema-static.test.ts",
         "tests/private-documents-backup-static.test.ts",
+        "server/__tests__/trial-reminders.test.ts",
         "server/__tests__/saas-metrics.test.ts"
       ]
     },
@@ -178,7 +180,7 @@
       "prerequisites": [
         "TEST_DATABASE_URL (disposable database only)"
       ],
-      "fileCount": 69,
+      "fileCount": 74,
       "files": [
         "tests/contractor-invoice-exactly-once-db.test.ts",
         "tests/vendor-expense-cut-check-db.test.ts",
@@ -250,6 +252,9 @@
         "tests/w9-company-authorization-db.test.ts",
         "tests/cross-company-contract-signer-db.test.ts",
         "tests/onboarding-esign-delivery-db.test.ts",
+        "tests/approved-proposal-contract-phase-db.test.ts",
+        "tests/contractor-full-lifecycle-db.test.ts",
+        "tests/onboarding-auto-delivery-db.test.ts",
         "tests/company-signing-authority-db.test.ts"
       ]
     },
