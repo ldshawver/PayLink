@@ -250,6 +250,22 @@ const LEGACY_RE = /deprecated|legacy/i;
 // documented exception with a human-written justification, checked by
 // tests/route-manifest-exception-justification.test.ts.
 const MANUAL_OVERRIDES: Record<string, { category: Category; justification: string }> = {
+  "GET /api/v1/integration/account": {
+    category: "public token-protected",
+    justification: "Sister-product integration API (LUXit, MyOrder). No session; requireIntegrationKey authenticates a hashed pk_ product API key, refuses inactive accounts, and every query is scoped to that key's company_id. Read-only and rate-limited per key.",
+  },
+  "GET /api/v1/integration/workers": {
+    category: "public token-protected",
+    justification: "Sister-product integration API (LUXit, MyOrder). No session; requireIntegrationKey authenticates a hashed pk_ product API key, refuses inactive accounts, and every query is scoped to that key's company_id. Read-only and rate-limited per key.",
+  },
+  "GET /api/v1/integration/customers": {
+    category: "public token-protected",
+    justification: "Sister-product integration API (LUXit, MyOrder). No session; requireIntegrationKey authenticates a hashed pk_ product API key, refuses inactive accounts, and every query is scoped to that key's company_id. Read-only and rate-limited per key.",
+  },
+  "GET /api/v1/integration/invoices": {
+    category: "public token-protected",
+    justification: "Sister-product integration API (LUXit, MyOrder). No session; requireIntegrationKey authenticates a hashed pk_ product API key, refuses inactive accounts, and every query is scoped to that key's company_id. Read-only and rate-limited per key.",
+  },
   "POST /api/auth/login": {
     category: "public anonymous",
     justification: "Credential-based session-establishment endpoint; must be reachable with no prior session by definition.",
