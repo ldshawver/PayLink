@@ -44,6 +44,9 @@ const TEMPLATE_FIELDS: Record<string, any[]> = {
   ],
 };
 
+/** Slots of the stand-in templates: company signer 1 then contractor 2 (sequential); 7 = a single-signer slot. */
+const TEMPLATE_SETUP = { templateMeta: { signingOrder: "SEQUENTIAL" }, recipients: [{ id: 1, role: "SIGNER", signingOrder: 1 }, { id: 2, role: "SIGNER", signingOrder: 2 }, { id: 7, role: "SIGNER", signingOrder: 3 }] };
+
 function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: { method: string; path: string; body: any }[]; close(): Promise<void> }> {
   return new Promise((resolve) => {
     const docs = new Map<string, Doc>(); const calls: { method: string; path: string; body: any }[] = []; let n = 0;
@@ -55,7 +58,7 @@ function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: {
         calls.push({ method: req.method!, path: p, body });
         const send = (s: number, j: unknown, type = "application/json") => { res.writeHead(s, { "content-type": type }); res.end(type === "application/json" ? JSON.stringify(j) : j as Buffer); };
         let m = /^\/template\/([A-Za-z0-9_-]+)$/.exec(p);
-        if (req.method === "GET" && m) return TEMPLATE_FIELDS[m[1]] ? send(200, { id: Number(m[1]), fields: TEMPLATE_FIELDS[m[1]] }) : send(404, { message: "no template" });
+        if (req.method === "GET" && m) return TEMPLATE_FIELDS[m[1]] ? send(200, { id: Number(m[1]), fields: TEMPLATE_FIELDS[m[1]], ...TEMPLATE_SETUP }) : send(404, { message: "no template" });
         if (req.method === "POST" && p === "/template/use") {
           const id = `env_${++n}`;
           docs.set(id, { id, status: "PENDING", templateId: body.templateId, body, fields: [], pdf: null,
@@ -169,10 +172,12 @@ async function main() {
     await mkUser("tadminD", "tenant_admin", co.D, `tadmind-${sfx}@example.test`);
     await pool.query(`INSERT INTO company_user_access (user_id, company_id, role, is_active) VALUES ($1,$2,'admin',true), ($1,$3,'employee',true)`, [UID.adminA, co.C, co.D]);
     server = await startTestServer(url);
+    // An administrator signs for the company only with signing authority.
+    await pool.query(`INSERT INTO company_signing_authority (company_id, user_id, granted_by_user_id, grant_reason) VALUES ($1,$2,$2,'test seed')`, [co.A, UID.adminA]);
     const adminA = await login("adminA"), adminB = await login("adminB"), repA = await login("repA");
 
     console.log("\n— settings: company signer —");
-    let r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", enabled: true });
+    let r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", templateRecipientId: "7", enabled: true });
     check("W-9 template saved", r.status === 200, r.body);
     r = await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "2", countersignerRecipientId: "2", enabled: true });
     check("company signer slot = contractor slot → 400", r.status === 400, r.body);
@@ -246,11 +251,13 @@ async function main() {
 
     console.log("\n— create in a granted company without an address —");
     r = await adminA.req("POST", "/api/contractor-onboarding/full", { ...good, email: `cy-${sfx}@example.test`, companyId: co.C });
-    check("201 in company C", r.status === 201, r.body);
-    const wc = (await pool.query(`SELECT company_id FROM workers WHERE lower(email)=$1`, [`cy-${sfx}@example.test`])).rows[0];
-    check("worker belongs to company C", wc?.company_id === co.C, wc);
-    check("company C has no templates → documents reported not_sent, contractor still created",
-      r.body.documents.w9.outcome === "not_sent" && r.body.documents.w9.code === "template_not_configured" && templateUses().length === 2, r.body.documents);
+    // Readiness is checked BEFORE anything is created: company C has no templates.
+    check("company C has no templates → 409 documents_not_ready, per-document reasons",
+      r.status === 409 && r.body.code === "documents_not_ready" && r.body.documents?.w9?.code === "template_not_configured"
+        && r.body.documents?.contractor_agreement?.code === "template_not_configured", r.body);
+    const wc = (await pool.query(`SELECT count(*)::int n FROM workers WHERE lower(email)=$1`, [`cy-${sfx}@example.test`])).rows[0];
+    check("…no contractor record, number or onboarding was created", wc.n === 0, wc);
+    check("…and nothing went to Documenso", templateUses().length === 2, templateUses().length);
 
     console.log("\n— completion: both signatures required —");
     const agrDoc = [...standIn.docs.values()].find((d) => d.templateId === 101)!;

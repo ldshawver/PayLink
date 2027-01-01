@@ -25,6 +25,8 @@ function check(name: string, ok: boolean, detail?: unknown) {
 const PDF = (tag: string) => Buffer.from(`%PDF-1.7\n% signed ${tag}\n${crypto.randomBytes(64).toString("hex")}\n%%EOF\n`);
 
 type Doc = { id: string; status: string; templateId: number | null; recipients: any[]; pdf: Buffer | null };
+/** Template slots: company signer 1 then contractor 2 (sequential); 7 = a single-signer slot. */
+const TEMPLATE_SETUP = { templateMeta: { signingOrder: "SEQUENTIAL" }, recipients: [{ id: 1, role: "SIGNER", signingOrder: 1 }, { id: 2, role: "SIGNER", signingOrder: 2 }, { id: 7, role: "SIGNER", signingOrder: 3 }] };
 /** Documenso v2 stand-in: /template/use, GET /envelope/:id, GET /envelope/item/:id/download. */
 function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: string[]; close(): Promise<void> }> {
   return new Promise((resolve) => {
@@ -34,6 +36,8 @@ function startStandIn(): Promise<{ url: string; docs: Map<string, Doc>; calls: s
       req.on("end", () => {
         const p = (req.url || "").replace(/^\/api\/v2/, ""); calls.push(`${req.method} ${p}`);
         const send = (s: number, j: unknown, type = "application/json") => { res.writeHead(s, { "content-type": type }); res.end(type === "application/json" ? JSON.stringify(j) : j as Buffer); };
+        const tm = /^\/template\/([A-Za-z0-9_-]+)$/.exec(p);
+        if (req.method === "GET" && tm) return send(200, { id: Number(tm[1]), fields: [], ...TEMPLATE_SETUP });
         if (req.method === "POST" && p === "/template/use") {
           const body = JSON.parse(raw || "{}"); const id = `env_${++n}`;
           docs.set(id, { id, status: "PENDING", templateId: body.templateId, recipients: body.recipients.map((r: any, i: number) => ({ id: 900 + i, email: r.email, name: r.name, token: `tok${n}`, signingStatus: "NOT_SIGNED" })), pdf: null });
@@ -140,19 +144,26 @@ async function main() {
     if (!patch.recipients) d.recipients = d.recipients.map((r: any) => ({ ...r, signingStatus: "SIGNED" }));
   };
 
+  /** An onboarding whose documents have not gone out yet (templates off while it is created), for the manual-send and recovery paths. */
+  const addQuiet = async (d: Device, body: object) => {
+    const off = (await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=false WHERE enabled AND company_id = ANY($1) RETURNING id`, [companyIds])).rows.map((x: any) => x.id);
+    const res = await d.req("POST", "/api/contractor-onboarding", body);
+    await pool.query(`UPDATE contractor_onboarding_esign_templates SET enabled=true WHERE id = ANY($1)`, [off]);
+    return res;
+  };
   try {
     await mkCompany("A"); await mkCompany("B");
     await mkUser("adminA", "admin", co.A); await mkUser("adminB", "admin", co.B);
     server = await startTestServer(url);
     const adminA = await login("adminA"), adminB = await login("adminB");
     const mk = async (first: string) => {
-      const r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: first, lastName: "Signer", email: `${first.toLowerCase()}-${sfx}@example.test` });
+      const r = await addQuiet(adminA, { firstName: first, lastName: "Signer", email: `${first.toLowerCase()}-${sfx}@example.test` });
       const c = r.body as { workerId: string; onboardingId: string };
       await pool.query(`UPDATE onboarding_steps SET status='completed', completed_at=now() WHERE onboarding_id=$1 AND step_key='account_setup'`, [c.onboardingId]);
       return c;
     };
-    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", enabled: true });
-    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", enabled: true });
+    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/contractor_agreement", { templateId: "101", templateRecipientId: "7", enabled: true });
+    await adminA.req("PUT", "/api/contractor-onboarding/esign-templates/w9", { templateId: "202", templateRecipientId: "7", enabled: true });
     const c1 = await mk("Gia"), c2 = await mk("Hal");
     const send = async (c: { onboardingId: string }, kind: string) => {
       const r = await adminA.req("POST", `/api/contractor-onboarding/${c.onboardingId}/esign/${kind}`);

@@ -15,16 +15,19 @@
  *      signs first (signing order 1), then the contractor (signing order 2).
  * The contractor also gets the government-ID upload step on their checklist.
  *
- * The contractor is created even when a document cannot be sent (e.g. e-sign
- * is switched off or a template isn't configured): each document reports its
- * own outcome and can be sent again from the onboarding page — nothing is
- * half-sent, and the send itself is idempotent (esign.ts).
+ * Readiness is checked first (esign.ts checkDeliveryReadiness, including each
+ * template's setup in Documenso): when either document cannot be sent, nothing
+ * is created and the reason is returned per document. If a send still fails
+ * after creation (Documenso refuses or does not answer), the contractor is
+ * kept: each document's outcome is stored and shown on the onboarding page,
+ * where it can be sent again — idempotently, and only after an unanswered send
+ * has been reconciled with Documenso (esign.ts).
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { createContractorForOnboarding, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
+import { createContractorForOnboarding, findExistingWorkerByEmail, DUPLICATE_EMAIL_MESSAGE, normalizeCreateInput, CONTRACTOR_KINDS, type ContractorKind, type CreateContractorInput, type CreateOutcome } from "./create";
 import { ONBOARDING_ADMIN_ROLES, ONBOARDING_GRANT_ROLES, isOnboardingPlatformRole, roleList } from "./roles";
-import { startOnboardingSignature, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
+import { checkDeliveryReadiness, startOnboardingSignature, type DeliveryReadiness, type DocumensoTemplateClient, type EsignKind, type StartOutcome, FULL_FLOW } from "./esign";
 
 const rowsOf = <T>(r: any): T[] => (Array.isArray(r) ? r : r?.rows ?? []);
 const firstRow = <T>(r: any): T | undefined => rowsOf<T>(r)[0];
@@ -107,7 +110,8 @@ export type DocResult = { outcome: "sent" | "already_sent" | "in_progress" } | {
 export type FullOutcome =
   | { ok: true; workerId: string; onboardingId: string; employeeNumber: string | null; companyId: string; documents: Record<EsignKind, DocResult>; invite: InviteResult | null }
   | Exclude<CreateOutcome, { ok: true }>
-  | { ok: false; status: 404; code: "company_not_allowed"; message: string };
+  | { ok: false; status: 404; code: "company_not_allowed"; message: string }
+  | { ok: false; status: 409; code: "documents_not_ready"; message: string; documents: DeliveryReadiness["documents"] };
 
 const toDocResult = (r: StartOutcome): DocResult => (r.ok ? { outcome: r.outcome } : { outcome: "not_sent", code: r.code, message: r.message });
 
@@ -121,6 +125,21 @@ export async function createFullContractorOnboarding(args: {
   const allowed = (await listOnboardingCompanies(user)).some((c) => c.id === input.companyId);
   // Same answer for "doesn't exist" and "not yours": never reveal other companies.
   if (!allowed) return { ok: false, status: 404, code: "company_not_allowed", message: "Choose a company you administer." };
+
+  // Both documents must be able to go out (switch on, Documenso configured, templates
+  // approved and correct in Documenso, this admin able to sign for the company)
+  // BEFORE anything is created: no contractor record or number for a send that cannot happen.
+  // An existing worker comes first: offer their onboarding instead of a Documenso readiness error.
+  const existing = await findExistingWorkerByEmail(db, input.companyId, input.email);
+  if (existing) {
+    return { ok: false, status: 409, code: "duplicate_email", message: DUPLICATE_EMAIL_MESSAGE, workerId: existing.workerId, onboardingId: existing.onboardingId, existingWorker: existing };
+  }
+  const readiness = await checkDeliveryReadiness({ companyId: input.companyId, representativeUserId: user.id, live: true, client: args.client });
+  if (!readiness.ready) {
+    const first = readiness.documents.w9.ready ? readiness.documents.contractor_agreement : readiness.documents.w9;
+    return { ok: false, status: 409, code: "documents_not_ready", documents: readiness.documents,
+      message: `The W-9 and agreement cannot be sent for this company yet, so the contractor was not added. ${first.message ?? ""}`.trim() };
+  }
 
   const created = await createContractorForOnboarding({
     companyId: input.companyId, actorUserId: user.id, flow: FULL_FLOW,

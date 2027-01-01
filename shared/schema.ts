@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, numeric, date, pgEnum, serial, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -3945,6 +3945,20 @@ export const authorizationAuditLog = pgTable("authorization_audit_log", {
   tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+/** Who may sign contractor agreements for a company. Rows are kept after revocation (audit). Created at server startup. */
+export const companySigningAuthority = pgTable("company_signing_authority", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull(),
+  grantedByUserId: varchar("granted_by_user_id").notNull(),
+  grantedAt: timestamp("granted_at").notNull().default(sql`(NOW() AT TIME ZONE 'UTC')`),
+  grantReason: text("grant_reason").notNull(),
+  revokedByUserId: varchar("revoked_by_user_id"),
+  revokedAt: timestamp("revoked_at"),
+  revokeReason: text("revoke_reason"),
+}, (t) => [uniqueIndex("uq_csa_active").on(t.companyId, t.userId).where(sql`${t.revokedAt} IS NULL`)]);
+
 export const insertAuthorizationAuditLogSchema = createInsertSchema(authorizationAuditLog).omit({ id: true, createdAt: true });
 export type AuthorizationAuditLog = typeof authorizationAuditLog.$inferSelect;
 export type InsertAuthorizationAuditLog = z.infer<typeof insertAuthorizationAuditLogSchema>;
@@ -5269,7 +5283,7 @@ export const accountInvites = pgTable("account_invites", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id"), // null only for platform-level invites (not used in PR 1)
   email: text("email").notNull(), // stored lower-cased; the invite is bound to this address
-  relationshipKind: text("relationship_kind").notNull().default("employee"), // employee | contractor | vendor | customer_owner | platform
+  relationshipKind: text("relationship_kind").notNull().default("employee"), // employee | contractor | vendor | customer_owner | company_owner | platform
   relationshipId: varchar("relationship_id"), // worker_id / vendor_id / customer_id this invite will link on accept
   role: text("role").notNull().default("employee"), // role to grant on the resulting users row
   tokenHash: text("token_hash").notNull(), // sha256(rawToken) — raw token is never stored

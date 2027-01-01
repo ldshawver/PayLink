@@ -66,6 +66,7 @@ const ApplicantPortalPage = lazy(() => import("@/pages/applicant-portal"));
 const ContractorAccessRequestsPage = lazy(() => import("@/pages/contractor-access-requests"));
 const ContractorOnboardingPage = lazy(() => import("@/pages/contractor-onboarding"));
 const MyOnboardingPage = lazy(() => import("@/pages/my-onboarding"));
+const OnboardingSignedPage = lazy(() => import("@/pages/onboarding-signed"));
 const VendorManagementPage = lazy(() => import("@/pages/vendor-management"));
 const VendorPortalPage = lazy(() => import("@/pages/vendor-portal"));
 const NotificationSettingsPage = lazy(() => import("@/pages/notification-settings"));
@@ -309,8 +310,8 @@ function AuthenticatedRouter() {
         <Route path="/app/audit-log">{() => <PlatformRedirect to="/platform/audit-log" />}</Route>
         <Route path="/app/biz-docs" component={BizDocsPage} />
         <Route path="/app/contractor-hub/contracts/:id/sign">{() => <FeatureGate featureKey="tenant.finance.contractor-hub" featureName="Contractor Hub"><ContractorContractSigningPage /></FeatureGate>}</Route>
-        <Route path="/app/my-onboarding">{() => <RoleGuard roles={["contractor"]}><MyOnboardingPage /></RoleGuard>}</Route>
-        <Route path="/app/contractor-hub/onboarding">{() => <RoleGuard roles={["admin", "manager"]}><ContractorOnboardingPage /></RoleGuard>}</Route>
+        <Route path="/app/my-onboarding">{() => <RoleGuard roles={["contractor", "employee"]}><MyOnboardingPage /></RoleGuard>}</Route>
+        <Route path="/app/contractor-hub/onboarding">{() => <RoleGuard roles={["admin", "manager", "owner"]}><ContractorOnboardingPage /></RoleGuard>}</Route>
         <Route path="/app/contractor-hub">{() => <FeatureGate featureKey="tenant.finance.contractor-hub" featureName="Contractor Hub"><ContractorHubPage /></FeatureGate>}</Route>
         <Route path="/app/contractor-access-requests">{() => <RoleGuard roles={["admin", "manager"]}><ContractorAccessRequestsPage /></RoleGuard>}</Route>
         <Route path="/app/vendors">{() => <RoleGuard roles={["admin", "manager"]}><VendorManagementPage /></RoleGuard>}</Route>
@@ -692,6 +693,16 @@ function AppContent() {
       <Suspense fallback={<PageLoader />}>
         <PayInvoicePage />
       </Suspense>
+    );
+  }
+
+  if (location.startsWith("/sign/onboarding-complete")) {
+    return (
+      <AppErrorBoundary area="onboarding_signed">
+        <Suspense fallback={<PageLoader />}>
+          <OnboardingSignedPage />
+        </Suspense>
+      </AppErrorBoundary>
     );
   }
 

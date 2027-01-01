@@ -129,6 +129,9 @@ jobs:
             fi
 
             pnpm install --frozen-lockfile=false --reporter=append-only
+            # Stop here, with the old version still running, if the database lacks something this
+            # version needs and its startup will not create. Older release tags have no checker.
+            if [ -f scripts/schema-drift-gate.sh ]; then bash scripts/schema-drift-gate.sh before "$ENV_FILE"; else echo "no schema drift check in this version"; fi
             rm -rf dist/
             pnpm build
 
@@ -144,6 +147,7 @@ jobs:
             for i in $(seq 1 30); do
               if curl -fs "http://127.0.0.1:${APP_PORT}/health" >/dev/null 2>&1; then
                 echo "Production health passed on ${APP_PORT}"
+                if [ -f scripts/schema-drift-gate.sh ]; then bash scripts/schema-drift-gate.sh after "$ENV_FILE"; fi
                 exit 0
               fi
               sleep 3

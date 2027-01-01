@@ -15,6 +15,7 @@ check("exactly-once claim ('completing') and finish only while holding it", /SET
 check("events table stores no payload", !/payload/i.test(mig.replace(/--.*$/gm, "")) && /uq_coee_body/.test(mig) && /'0044'/.test(mig) && !/\b(DROP|TRUNCATE|DELETE FROM|RENAME)\b/i.test(mig.replace(/--.*$/gm, "")));
 check("webhook path is public by EXACT match only", /req\.path === "\/webhooks\/documenso\/onboarding"/.test(routes) && !/startsWith\("\/webhooks\/documenso\//.test(routes));
 check("refresh route: admin + CSRF + company from acting user", /app\.post\("\/api\/contractor-onboarding\/:id\/esign\/:kind\/refresh", requireAuth, requireRole\("admin"\), requireCsrfToken, blockDemoWrites/.test(routes));
-check("logs interpolate only kind, reason and HTTP status", (svc.match(/console\.(?:warn|error|log)\(`[^`]*`\)/g) || []).every((line) => (line.match(/\$\{([^}]*)\}/g) || []).every((v) => /^\$\{(kind|reason|e\?\.status \?\? "n\/a")\}$/.test(v))) && (svc.match(/console\./g) || []).length === 4);
+check("logs interpolate only kind, reason and HTTP status", (svc.match(/console\.(?:warn|error|log)\(`[^`]*`\)/g) || []).every((line) => (line.match(/\$\{([^}]*)\}/g) || []).every((v) => /^\$\{(kind|reason|e\?\.status \?\? "n\/a")\}$/.test(v))) && (svc.match(/console\./g) || []).length === 5
+  && /console\.warn\("\[contractor-onboarding\] signature sweep item failed"\)/.test(svc));
 console.log(`\ne-sign completion static: ${passed} passed${failed ? `, ${failed} failed` : ""}`);
 process.exit(failed ? 1 : 0);

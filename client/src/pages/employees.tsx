@@ -410,7 +410,7 @@ function EditWorkerDialog({ worker, onClose }: { worker: Worker; onClose: () => 
   const [newRole, setNewRole] = useState("employee");
 
   const { data: companies } = useQuery<Company[]>({ queryKey: ["/api/companies"] });
-  const { data: allUsers } = useQuery<any[]>({ queryKey: ["/api/users"] });
+  const { data: allUsers, isSuccess: usersLoaded, isError: usersFailed } = useQuery<any[]>({ queryKey: ["/api/users"] });
 
   const linkedAccount = allUsers?.find(u => u.workerId === worker.id) ?? null;
 
@@ -590,6 +590,10 @@ function EditWorkerDialog({ worker, onClose }: { worker: Worker; onClose: () => 
               >
                 {linkedAccount.isActive ? "Deactivate Account" : "Reactivate Account"}
               </Button>
+            </div>
+          ) : !usersLoaded ? (
+            <div role={usersFailed ? "alert" : undefined} className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground" data-testid="text-account-status-unavailable">
+              {usersFailed ? "Login status couldn't be loaded. Reload the page to try again." : "Loading login status…"}
             </div>
           ) : (
             <div className="space-y-4">

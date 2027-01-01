@@ -47,7 +47,7 @@ export async function notifyStaffWhenReady(onboardingId: string): Promise<ReadyO
     if (already) return "already_notified";
     const creator = firstRow<{ actor_user_id: string | null }>(await tx.execute(sql`
       SELECT actor_user_id FROM onboarding_audit_log
-       WHERE onboarding_id = ${onboardingId} AND event_type = 'contractor_created' ORDER BY created_at LIMIT 1`));
+       WHERE onboarding_id = ${onboardingId} AND event_type IN ('contractor_created', 'existing_contractor_onboarding_started') ORDER BY created_at LIMIT 1`));
     const recipient = creator?.actor_user_id
       ? firstRow<{ id: string }>(await tx.execute(sql`SELECT id FROM users WHERE id = ${creator.actor_user_id} AND is_active IS NOT FALSE`))
       : undefined;

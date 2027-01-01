@@ -125,8 +125,8 @@ function ReviewDialog({ row, canApprove, onClose }: { row: QueueRow; canApprove:
                 <Textarea id="a-note" maxLength={500} value={approveNote} onChange={(e) => setApproveNote(e.target.value)} placeholder="What you checked. (Don't include ID or tax numbers.)" data-testid="input-approve-note" />
                 <Label htmlFor="a-phrase">Type <span className="font-mono">{APPROVAL_PHRASE}</span> to confirm</Label>
                 <Input id="a-phrase" value={phrase} onChange={(e) => setPhrase(e.target.value)} autoComplete="off" data-testid="input-approve-phrase" />
-                <Label htmlFor="a-pw">Your password</Label>
-                <Input id="a-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" data-testid="input-approve-password" />
+                <Label htmlFor="a-pw">Your sign-in password or PIN</Label>
+                <Input id="a-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" data-testid="input-approve-password" />
                 <Button disabled={!idOk || !w9Ok || !approveNote.trim() || phrase !== APPROVAL_PHRASE || !password || submit.isPending}
                   onClick={() => submit.mutate({ decision: "approve", confirmIdVerified: idOk, confirmW9Reviewed: w9Ok, note: approveNote, confirmationPhrase: phrase, currentPassword: password })} data-testid="button-approve">
                   {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}Approve onboarding
