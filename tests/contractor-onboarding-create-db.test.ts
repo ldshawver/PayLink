@@ -141,22 +141,23 @@ async function main() {
     check("admin A creates → 201", r.status === 201, r);
     const created = r.body;
     check("next company-scoped number after 2611 → 2612", created?.employeeNumber === "2612", created);
-    check("response carries only ids, number and status", created && Object.keys(created).sort().join(",") === "employeeNumber,ok,onboardingId,status,workerId", created && Object.keys(created));
+    check("response carries only ids, number, status and delivery outcomes", created && Object.keys(created).sort().join(",") === "delivery,employeeNumber,ok,onboardingId,status,workerId", created && Object.keys(created));
     const w = (await pool.query(`SELECT * FROM workers WHERE id=$1`, [created.workerId])).rows[0];
     check("worker is in the ADMIN's company", w?.company_id === co.A, w?.company_id);
     check("client-supplied employeeNumber / status / isActive / workerType ignored", w?.employee_number === "2612" && w?.status === "inactive_temporary");
     check("fail closed: inactive invoiced contractor until verified", w?.is_active === false && w?.worker_type === "contractor" && w?.contractor_type === "invoice");
     check("names trimmed, email lower-cased", w?.first_name === "Pat" && w?.email === email.toLowerCase());
     const onb = (await pool.query(`SELECT * FROM worker_onboarding WHERE id=$1`, [created.onboardingId])).rows[0];
-    check("onboarding row: same company + worker, package contractor_hub_v2, invite_pending", onb?.company_id === co.A && onb?.worker_id === created.workerId && onb?.package_key === "contractor_hub_v2" && onb?.status === "invite_pending");
+    check("onboarding row: same company + worker, package contractor_hub_v2; no mail server → invite_failed, worker kept", onb?.company_id === co.A && onb?.worker_id === created.workerId && onb?.package_key === "contractor_hub_v2" && onb?.status === "invite_failed");
     const steps = (await pool.query(`SELECT step_key, status, required, company_id FROM onboarding_steps WHERE onboarding_id=$1 ORDER BY sequence`, [created.onboardingId])).rows;
     check("checklist: 6 required steps, all not_started, all company A", steps.map((s: any) => s.step_key).join(",") === "account_setup,contractor_agreement,government_id,emergency_contact,w9,admin_review" && steps.every((s: any) => s.status === "not_started" && s.required && s.company_id === co.A), steps);
     const audit = (await pool.query(`SELECT * FROM onboarding_audit_log WHERE onboarding_id=$1`, [created.onboardingId])).rows;
     const auditText = JSON.stringify(audit);
-    check("one audit event 'contractor_created'", audit.length === 1 && audit[0].event_type === "contractor_created");
+    check("one 'contractor_created' event, and each unsent item is recorded", audit.filter((a: any) => a.event_type === "contractor_created").length === 1
+      && audit.some((a: any) => a.event_type === "setup_invite_failed") && audit.filter((a: any) => a.event_type === "esign_not_sent").length === 2, audit.map((a: any) => a.event_type));
     check("audit carries no name or email", !/pat|doe|example\.test/i.test(auditText), auditText.slice(0, 200));
     const notif = (await pool.query(`SELECT (SELECT count(*) FROM notifications WHERE company_id=$1)::int + (SELECT count(*) FROM sms_messages WHERE company_id=$1)::int AS n`, [co.A]).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n;
-    check("nothing emailed, notified or texted (PR 1 sends nothing)", notif === 0, notif);
+    check("nothing emailed, notified or texted (no mail server here)", notif === 0, notif);
 
     console.log("\n— duplicates —");
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Other", lastName: "Name", email: email.toUpperCase() });

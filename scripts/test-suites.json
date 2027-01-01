@@ -177,7 +177,7 @@
       "prerequisites": [
         "TEST_DATABASE_URL (disposable database only)"
       ],
-      "fileCount": 69,
+      "fileCount": 72,
       "files": [
         "tests/contractor-invoice-exactly-once-db.test.ts",
         "tests/vendor-expense-cut-check-db.test.ts",
@@ -249,6 +249,7 @@
         "tests/w9-company-authorization-db.test.ts",
         "tests/cross-company-contract-signer-db.test.ts",
         "tests/onboarding-esign-delivery-db.test.ts",
+        "tests/onboarding-auto-delivery-db.test.ts",
         "tests/company-signing-authority-db.test.ts"
       ]
     },

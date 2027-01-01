@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { canAdministerContractorOnboarding } from "@/lib/roles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SigningAuthorityCard } from "@/components/contractor-onboarding/signing-authority-card";
+import { describeDelivery, type OnboardingDelivery } from "@/lib/onboarding-delivery";
+import { CompanyReadinessCard } from "@/components/contractor-onboarding/company-readiness-card";
 import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-templates-card";
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
@@ -68,9 +70,9 @@ export default function ContractorOnboardingPage() {
     queryKey: ["/api/contractor-onboarding/companies"], enabled: isAdmin, retry: false,
     select: (d: any) => (Array.isArray(d) ? d : []).filter((c: any) => typeof c?.id === "string" && c.id.length > 0),
   });
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("companyId"));
   useEffect(() => {
-    if (companyId && companies.some((c) => c.id === companyId)) return;
+    if (companies.length === 0 || (companyId && companies.some((c) => c.id === companyId))) return;
     const home = companies.find((c) => c.id === user?.companyId);
     const next = companies.length === 1 ? companies[0].id : home ? home.id : null;
     if (next !== companyId) setCompanyId(next);
@@ -101,14 +103,16 @@ export default function ContractorOnboardingPage() {
         throw new Error("");
       }
       if (!res.ok) throw new Error(body?.message || "Could not add the contractor.");
-      return body as { employeeNumber: string };
+      return body as { employeeNumber: string; delivery?: OnboardingDelivery };
     },
     onSuccess: (r) => {
       setError(null);
       setExistingWorker(null);
       setForm({ firstName: "", lastName: "", email: "" });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding"] });
-      toast({ title: "Contractor added", description: `Employee number ${r.employeeNumber}. No email has been sent yet.` });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-state"] });
+      const d = describeDelivery(r.delivery);
+      toast({ title: d.ok ? "Contractor added" : "Contractor added — some items were not sent", description: `Employee number ${r.employeeNumber}. ${d.text}`.trim(), variant: d.ok ? undefined : "destructive" });
     },
     onError: (e: Error) => setError(e.message || null),
   });
@@ -223,11 +227,13 @@ export default function ContractorOnboardingPage() {
         <p className="text-sm text-muted-foreground" data-testid="text-choose-company">Choose a company to see and manage its contractor onboarding.</p>
       )}
 
+      {isAdmin && !needsCompany && <CompanyReadinessCard companyId={companyId} />}
+
       {isAdmin && !needsCompany && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Add a contractor</CardTitle>
-            <CardDescription>They are added to {companies.find((c) => c.id === companyId)?.name ?? "your company"} and get the next employee number automatically.</CardDescription>
+            <CardDescription>They are added to {companies.find((c) => c.id === companyId)?.name ?? "your company"} and get the next employee number automatically. The account invitation, W-9 and agreement are sent right away.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={submit} className="grid gap-4 sm:grid-cols-3" noValidate>

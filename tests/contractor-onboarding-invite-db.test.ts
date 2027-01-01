@@ -146,8 +146,11 @@ async function main() {
     server = await startTestServer(url);
     const adminA = await login("adminA"), adminB = await login("adminB"), mgrA = await login("mgrA");
     const email1 = `ann-${sfx}@example.test`;
+    sink.setMode("fail"); // the automatic invitation fails, so the explicit sends below start from "never delivered"
     let r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Ann<img src=x onerror=alert(1)>", lastName: "Lee", email: email1 });
+    sink.setMode("ok");
     if (r.status !== 201) throw new Error("create failed " + r.text);
+    check("automatic invitation failure is reported and the contractor kept", r.body?.delivery?.invite?.outcome === "not_sent" && !!r.body?.workerId, r.body);
     const c1 = r.body as { workerId: string; onboardingId: string; employeeNumber: string };
     const path1 = `/api/contractor-onboarding/${c1.onboardingId}/invite`;
 
@@ -227,7 +230,7 @@ async function main() {
     console.log("\n— expiry —");
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Bo", lastName: "Exp", email: `bo-${sfx}@example.test` });
     const c2 = r.body;
-    r = await adminA.req("POST", `/api/contractor-onboarding/${c2.onboardingId}/invite`);
+    check("adding a contractor sends the invitation by itself", r.body?.delivery?.invite?.outcome === "sent" && sink.messages.length === 4, r.body);
     const tokE = decodeURIComponent(tokenFrom(decodeMail(sink.messages[3]?.raw ?? "")) ?? "");
     await pool.query(`UPDATE account_invites SET expires_at = now() - interval '1 second' WHERE relationship_id=$1 AND status='pending'`, [c2.workerId]);
     check("expired link: validate → 404", (await new Device(server.baseUrl).req("GET", `/api/account-invites/validate?token=${encodeURIComponent(tokE)}`)).status === 404);
