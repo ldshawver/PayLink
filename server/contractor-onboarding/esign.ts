@@ -281,11 +281,13 @@ export function templateSetupProblem(kind: EsignKind, setup: DocumensoTemplateSe
  */
 export async function checkDeliveryReadiness(args: {
   companyId: string; representativeUserId: string | null; live?: boolean; client?: DocumensoTemplateClient;
+  /** Setup page only: check the templates before sending is switched on. Never used to decide whether to send. */
+  beforeSwitch?: boolean;
 }): Promise<DeliveryReadiness> {
   const client = args.client ?? realClient;
   const all = (d: DocReadiness): DeliveryReadiness => ({ ready: false, documents: { w9: d, contractor_agreement: d } });
   if (!(await esignTablesReady())) return all(notReady("esign_not_configured", "Electronic signing is not available yet: database migration 0042 has not been applied."));
-  if (!isEsignSendingEnabled()) return all(notReady("esign_disabled", "Electronic signing for onboarding is turned off on this server. A platform administrator must enable it after the Documenso templates are approved."));
+  if (!args.beforeSwitch && !isEsignSendingEnabled()) return all(notReady("esign_disabled", "Electronic signing for onboarding is turned off on this server. A platform administrator must enable it after the Documenso templates are approved."));
   if (!validateDocumensoConfig().ok) return all(notReady("esign_not_configured", "Documenso is not configured on this server (URL or API key missing)."));
   const has0048 = await captureTablesReady();
   const rows = rowsOf<any>(await db.execute(sql`
@@ -387,9 +389,7 @@ async function sendOnboardingSignature(args: {
              c.name AS company_name, c.legal_name AS company_legal_name, c.address AS company_address,
              c.city AS company_city, c.state AS company_state, c.zip AS company_zip, c.email AS company_email,
              (SELECT a.actor_user_id FROM onboarding_audit_log a WHERE a.onboarding_id = o.id AND a.event_type = 'contractor_created'
-               ORDER BY a.created_at LIMIT 1) AS created_by_user_id,
-             EXISTS (SELECT 1 FROM onboarding_audit_log a WHERE a.onboarding_id = o.id AND a.event_type = 'contractor_created'
-                       AND a.after_json::jsonb ->> 'flow' = ${FULL_FLOW}) AS full_flow
+               ORDER BY a.created_at LIMIT 1) AS created_by_user_id
         FROM worker_onboarding o JOIN workers w ON w.id = o.worker_id AND w.company_id = o.company_id
         JOIN companies c ON c.id = o.company_id
        WHERE o.id = ${args.onboardingId} AND o.company_id = ${args.companyId} AND o.package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}`));
@@ -401,7 +401,9 @@ async function sendOnboardingSignature(args: {
     if (step.status === "completed") return { done: fail(409, "already_completed", `${k.label} is already complete.`) };
     const setup = firstRow<any>(await tx.execute(sql`
       SELECT status FROM onboarding_steps WHERE onboarding_id = ${o.id} AND step_key = 'account_setup'`));
-    if (setup?.status !== "completed" && !o.full_flow) return { done: fail(409, "step_blocked", "The contractor must set up their account before signing documents.") };
+    // An administrator's send is part of starting onboarding and does not wait for the account
+    // (Documenso emails the signer directly); a contractor acting for themselves has one by definition.
+    if (setup?.status !== "completed" && args.actor.type === "worker") return { done: fail(409, "step_blocked", "The contractor must set up their account before signing documents.") };
     if (!o.email) return { done: fail(409, "no_email", "Add an email address for this contractor first.") };
     const tpl = firstRow<any>(await tx.execute(sql`
       SELECT id, template_id, template_recipient_id FROM contractor_onboarding_esign_templates
@@ -483,6 +485,7 @@ async function sendOnboardingSignature(args: {
         : [contractor],
       distribute: true,
       ...(prefillFields.length ? { prefillFields } : {}),
+      ...(process.env.APP_BASE_URL ? { returnUrl: `${process.env.APP_BASE_URL.replace(/\/+$/, "")}/sign/onboarding-complete` } : {}),
     });
   } catch (e: any) {
     // Status code only — the error body may echo the signer's details.
@@ -657,13 +660,12 @@ const failureText = (code: string) =>
     : "The document was not sent. Send it again.");
 
 export function deriveDeliveryStatus(row: {
-  step_status: string; setup_done: boolean; full_flow: boolean;
+  step_status: string;
   req_status: string | null; sent_at: Date | string | null; req_updated_at: Date | string | null; req_created_at: Date | string | null; meta: string | null;
   last_event: string | null; last_event_json: string | null; last_event_at: Date | string | null;
 }): DeliveryStatus {
   const iso = (d: any) => (d ? new Date(d).toISOString() : null);
   const base = { sentAt: iso(row.sent_at), updatedAt: iso(row.req_updated_at), canSend: false, canCheck: false };
-  const sendable = row.setup_done || row.full_flow;
   if (row.step_status === "completed") return { ...base, state: "completed", code: null, message: null };
   const live = row.req_status && !["error", "voided", "declined", "expired"].includes(row.req_status) ? row.req_status : null;
   if (live === "creating") return { ...base, state: "pending_creation", code: null, message: "Being created in Documenso." };
@@ -691,23 +693,19 @@ export function deriveDeliveryStatus(row: {
     const code = row.last_event === "esign_declined" ? "declined"
       : row.last_event === "esign_verification_failed" ? String(j.reason || "verification_failed")
       : String(j.code || "provider_rejected");
-    return { ...base, state: "failed", code, message: failureText(code), canSend: sendable };
+    return { ...base, state: "failed", code, message: failureText(code), canSend: true };
   }
   if (row.req_status === "error" || row.req_status === "declined" || row.req_status === "expired") {
     const code = row.req_status === "declined" ? "declined" : "provider_rejected";
-    return { ...base, state: "failed", code, message: failureText(code), canSend: sendable };
+    return { ...base, state: "failed", code, message: failureText(code), canSend: true };
   }
-  return { ...base, state: "not_sent", code: null, message: sendable ? null : "Sent after the contractor sets up their account.", canSend: sendable };
+  return { ...base, state: "not_sent", code: null, message: null, canSend: true };
 }
 
 export async function listDeliveryStatus(companyId: string): Promise<Record<string, Record<EsignKind, DeliveryStatus>>> {
   if (!(await esignTablesReady())) return {};
   const rows = rowsOf<any>(await db.execute(sql`
     SELECT o.id AS onboarding_id, s.step_key, s.status AS step_status,
-           EXISTS (SELECT 1 FROM onboarding_steps x WHERE x.onboarding_id = o.id AND x.company_id = o.company_id
-                     AND x.step_key = 'account_setup' AND x.status = 'completed') AS setup_done,
-           EXISTS (SELECT 1 FROM onboarding_audit_log a WHERE a.onboarding_id = o.id AND a.event_type = 'contractor_created'
-                     AND a.after_json::jsonb ->> 'flow' = ${FULL_FLOW}) AS full_flow,
            r.status AS req_status, r.sent_at, r.updated_at AS req_updated_at, r.created_at AS req_created_at,
            (SELECT d.metadata_json FROM worker_onboarding_documents d WHERE d.step_id = s.id AND d.company_id = s.company_id
               AND d.metadata_json::jsonb ->> 'signatureRequestId' = r.id LIMIT 1) AS meta,
