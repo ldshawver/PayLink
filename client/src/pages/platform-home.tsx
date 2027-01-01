@@ -126,6 +126,75 @@ function TrialLengthSetting() {
   );
 }
 
+type SaasMetrics = {
+  generatedAt: string;
+  mrrCents: number;
+  arrCents: number;
+  payingCustomers: number;
+  activeNotBilled: number;
+  pastDueCustomers: number;
+  atRiskMrrCents: number;
+  activeTrials: number;
+  trialsEndingIn7Days: number;
+  newCompanies30d: number;
+  trialCohort90d: number;
+  trialConverted90d: number;
+  trialConversionRate90d: number | null;
+  churned30d: number;
+  churnRate30d: number | null;
+  averageRevenuePerCustomerCents: number | null;
+};
+
+function formatDollars(cents: number | null | undefined): string {
+  if (cents == null) return "—";
+  return (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+}
+
+function formatPercent(rate: number | null | undefined): string {
+  if (rate == null) return "—";
+  return `${Math.round(rate * 1000) / 10}%`;
+}
+
+function MetricTile({ label, value, hint, testId }: { label: string; value: string | number; hint?: string; testId: string }) {
+  return (
+    <div className="rounded-lg border p-3" data-testid={testId}>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-xl font-bold text-foreground">{value}</p>
+      {hint && <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>}
+    </div>
+  );
+}
+
+function BusinessMetrics() {
+  const { data, isLoading, isError } = useQuery<SaasMetrics>({ queryKey: ["/api/platform/saas-metrics"] });
+  return (
+    <Card data-testid="card-business-metrics">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+          <TrendingUp className="h-4 w-4 text-amber-500" /> Business metrics
+        </CardTitle>
+        <p className="text-xs text-muted-foreground">Real customers only. Demo companies are left out.</p>
+      </CardHeader>
+      <CardContent>
+        {isLoading && <p className="text-xs text-muted-foreground" data-testid="text-metrics-loading">Loading…</p>}
+        {isError && <p className="text-xs text-destructive" data-testid="text-metrics-error">Business metrics could not be loaded.</p>}
+        {data && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <MetricTile testId="metric-mrr" label="Monthly recurring revenue" value={formatDollars(data.mrrCents)} hint={`${formatDollars(data.arrCents)} a year`} />
+            <MetricTile testId="metric-paying" label="Paying customers" value={data.payingCustomers} hint={data.averageRevenuePerCustomerCents != null ? `${formatDollars(data.averageRevenuePerCustomerCents)} average a month` : undefined} />
+            <MetricTile testId="metric-trials" label="Active trials" value={data.activeTrials} hint={`${data.trialsEndingIn7Days} end within 7 days`} />
+            <MetricTile testId="metric-conversion" label="Trial conversion, 90 days" value={formatPercent(data.trialConversionRate90d)} hint={`${data.trialConverted90d} of ${data.trialCohort90d} ended trials`} />
+            <MetricTile testId="metric-churn" label="Churn, 30 days" value={formatPercent(data.churnRate30d)} hint={`${data.churned30d} cancelled or suspended`} />
+            <MetricTile testId="metric-at-risk" label="Payment problems" value={data.pastDueCustomers} hint={`${formatDollars(data.atRiskMrrCents)} a month at risk`} />
+            <MetricTile testId="metric-new" label="New companies, 30 days" value={data.newCompanies30d} />
+            <MetricTile testId="metric-not-billed" label="Active but not billed" value={data.activeNotBilled} hint="Legacy or comped" />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function PlatformHomePage() {
   const { data: licenses = [] } = useQuery<any[]>({ queryKey: ["/api/license-requests"] });
   const { data: projects = [] } = useQuery<any[]>({ queryKey: ["/api/onboarding-projects"] });
@@ -162,6 +231,8 @@ export default function PlatformHomePage() {
           <StatCard label="Active Onboarding Projects" value={activeProjects} icon={ClipboardCheck} href="/platform/onboarding-projects" color="bg-green-600" />
           <StatCard label="Tenants" value={totalTenants} icon={Building2} href="/platform/tenants" color="bg-slate-600" />
         </div>
+
+        <BusinessMetrics />
 
         {/* Module Grid */}
         <div>
