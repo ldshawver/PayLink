@@ -21,6 +21,7 @@ import { purgeExpiredDemoCompanyInTransaction } from "./demo-tenant-purge";
 import { mapSubscriptionStatusToTenantStatus } from "../tenant-context";
 import { runJobBoardMaintenance } from "../job-board/service";
 import { drainWelcomeOutbox, welcomeEmailEnabled } from "../contractor-onboarding/welcome";
+import { recordJobRun } from "./job-health";
 
 const DAY_MS   = 24 * 60 * 60 * 1000;
 const HOUR_MS  = 60 * 60 * 1000;
@@ -52,11 +53,16 @@ function scheduleJob(
       return;
     }
     isRunning = true;
+    const startedAt = new Date();
     handler()
-      .catch((e: unknown) => {
-        const msg = e instanceof Error ? e.message : String(e);
-        console.warn(`[Orchestrator][${name}] Error: ${msg}`);
-      })
+      .then(
+        () => recordJobRun(name, intervalMs, startedAt, { ok: true }),
+        (e: unknown) => {
+          const msg = e instanceof Error ? e.message : String(e);
+          console.warn(`[Orchestrator][${name}] Error: ${msg}`);
+          return recordJobRun(name, intervalMs, startedAt, { ok: false, error: msg });
+        },
+      )
       .finally(() => { isRunning = false; });
   };
 
