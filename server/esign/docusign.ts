@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { assertNotDemo } from "../demo-guard";
 import type {
   ESignProviderAdapter,
   CreatePackageOptions,
@@ -43,6 +44,7 @@ function getConfig(companyConfig?: CompanyESignConfig) {
 }
 
 async function docusignFetch(path: string, options: RequestInit = {}, companyConfig?: CompanyESignConfig): Promise<unknown> {
+  assertNotDemo("E-signature (DocuSign)");
   const config = getConfig(companyConfig);
   const url = `${config.baseUrl}/v2.1/accounts/${config.accountId}${path}`;
   const headers: Record<string, string> = {

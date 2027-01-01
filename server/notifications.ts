@@ -3,6 +3,7 @@ import { storage } from "./storage";
 import { decryptSecret } from "./cryptoUtils";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
+import { isDemoContext } from "./demo-guard";
 import { buildTwilioMessageParams } from "./twilio-sms-webhooks";
 
 /**
@@ -62,6 +63,10 @@ function deriveSmtpHost(email?: string): string | undefined {
  * Returns null if configuration is missing.
  */
 export async function getTransporter(): Promise<{ transporter: nodemailer.Transporter; fromAddress: string } | null> {
+  // Demo sessions never reach a real mailbox: the JSON transport "sends" nothing.
+  if (isDemoContext()) {
+    return { transporter: nodemailer.createTransport({ jsonTransport: true }), fromAddress: "demo@mypaylink.app" };
+  }
   try {
     const dbCfg = await storage.getSmtpConfig();
     if (dbCfg?.isConfigured && dbCfg.host && dbCfg.username) {
@@ -203,6 +208,10 @@ export async function sendViaTwilio(to: string, body: string): Promise<void> {
   if (/(^|[\s(<])\/(uploads|api)\//i.test(body)) {
     console.error("[SMS][BLOCKED] Message body contains a relative non-app document path.", body.slice(0, 120));
     throw new Error("SMS blocked: message body contains a non-app document URL");
+  }
+  if (isDemoContext()) {
+    console.log("[SMS][DEMO] Outbound SMS suppressed for a demo session.");
+    return;
   }
   const creds = await getTwilioCredentials();
   if (!creds) throw new Error("Twilio not configured");

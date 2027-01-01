@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { assertNotDemo } from "../demo-guard";
 import type {
   ESignProviderAdapter,
   CreatePackageOptions,
@@ -56,6 +57,7 @@ function getConfig(companyConfig?: CompanyESignConfig) {
 }
 
 async function acrobatFetch(path: string, options: RequestInit = {}, companyConfig?: CompanyESignConfig): Promise<unknown> {
+  assertNotDemo("E-signature (Adobe Acrobat Sign)");
   const config = getConfig(companyConfig);
   const url = `${config.baseUrl}${path}`;
   const headers: Record<string, string> = {
@@ -115,6 +117,7 @@ export class AcrobatSignAdapter implements ESignProviderAdapter {
     const formBody = Buffer.concat([formHeader, fileBuffer, formFooter]);
 
     const config = getConfig(companyConfig);
+    assertNotDemo("E-signature (Adobe Acrobat Sign)");
     const transientDocResponse = await fetch(`${config.baseUrl}/transientDocuments`, {
       method: "POST",
       headers: {

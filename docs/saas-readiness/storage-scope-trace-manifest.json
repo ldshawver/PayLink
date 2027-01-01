@@ -8,7 +8,7 @@
       "id": "DELETE /api/agreement-templates/:id",
       "method": "DELETE",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:38390",
+      "source": "server/routes.ts:38419",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -37,7 +37,7 @@
       "id": "DELETE /api/automation-rules/:id",
       "method": "DELETE",
       "path": "/api/automation-rules/:id",
-      "source": "server/routes.ts:33066",
+      "source": "server/routes.ts:33093",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -181,7 +181,7 @@
       "id": "DELETE /api/contractor-documents/:id",
       "method": "DELETE",
       "path": "/api/contractor-documents/:id",
-      "source": "server/routes.ts:37357",
+      "source": "server/routes.ts:37386",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -324,7 +324,7 @@
       "id": "DELETE /api/device-tokens",
       "method": "DELETE",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:35593",
+      "source": "server/routes.ts:35620",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -833,7 +833,7 @@
       "id": "DELETE /api/recurring-billing/:id",
       "method": "DELETE",
       "path": "/api/recurring-billing/:id",
-      "source": "server/routes.ts:31890",
+      "source": "server/routes.ts:31917",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1092,7 +1092,7 @@
       "id": "DELETE /api/system-documents/:id",
       "method": "DELETE",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:37052",
+      "source": "server/routes.ts:37081",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1121,7 +1121,7 @@
       "id": "DELETE /api/tenants/:id/companies/:companyId",
       "method": "DELETE",
       "path": "/api/tenants/:id/companies/:companyId",
-      "source": "server/routes.ts:38239",
+      "source": "server/routes.ts:38268",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1140,7 +1140,7 @@
       "id": "DELETE /api/trade-transactions/:id",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:37113",
+      "source": "server/routes.ts:37142",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1178,7 +1178,7 @@
       "id": "DELETE /api/trade-transactions/:id/attachments/:attachId",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id/attachments/:attachId",
-      "source": "server/routes.ts:37194",
+      "source": "server/routes.ts:37223",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1207,7 +1207,7 @@
       "id": "DELETE /api/trade-transactions/:id/items/:itemId",
       "method": "DELETE",
       "path": "/api/trade-transactions/:id/items/:itemId",
-      "source": "server/routes.ts:37169",
+      "source": "server/routes.ts:37198",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1388,7 +1388,7 @@
       "id": "GET /api/admin/license-requests",
       "method": "GET",
       "path": "/api/admin/license-requests",
-      "source": "server/routes.ts:36418",
+      "source": "server/routes.ts:36447",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1407,7 +1407,7 @@
       "id": "GET /api/admin/notification-status",
       "method": "GET",
       "path": "/api/admin/notification-status",
-      "source": "server/routes.ts:35964",
+      "source": "server/routes.ts:35991",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1445,7 +1445,7 @@
       "id": "GET /api/admin/notification-templates",
       "method": "GET",
       "path": "/api/admin/notification-templates",
-      "source": "server/routes.ts:35878",
+      "source": "server/routes.ts:35905",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1464,7 +1464,7 @@
       "id": "GET /api/admin/sms-config",
       "method": "GET",
       "path": "/api/admin/sms-config",
-      "source": "server/routes.ts:36239",
+      "source": "server/routes.ts:36267",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1502,7 +1502,7 @@
       "id": "GET /api/admin/smtp-config",
       "method": "GET",
       "path": "/api/admin/smtp-config",
-      "source": "server/routes.ts:36056",
+      "source": "server/routes.ts:36083",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1540,7 +1540,7 @@
       "id": "GET /api/agreement-templates/:id",
       "method": "GET",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:38366",
+      "source": "server/routes.ts:38395",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1569,7 +1569,7 @@
       "id": "GET /api/app-doctor/repair-tickets",
       "method": "GET",
       "path": "/api/app-doctor/repair-tickets",
-      "source": "server/routes.ts:34109",
+      "source": "server/routes.ts:34136",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1598,7 +1598,7 @@
       "id": "GET /api/app-doctor/reports",
       "method": "GET",
       "path": "/api/app-doctor/reports",
-      "source": "server/routes.ts:33679",
+      "source": "server/routes.ts:33706",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1627,7 +1627,7 @@
       "id": "GET /api/audit-log",
       "method": "GET",
       "path": "/api/audit-log",
-      "source": "server/routes.ts:37590",
+      "source": "server/routes.ts:37619",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1665,7 +1665,7 @@
       "id": "GET /api/audit-log/export-csv",
       "method": "GET",
       "path": "/api/audit-log/export-csv",
-      "source": "server/routes.ts:37635",
+      "source": "server/routes.ts:37664",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1703,7 +1703,7 @@
       "id": "GET /api/auth/mfa/status",
       "method": "GET",
       "path": "/api/auth/mfa/status",
-      "source": "server/routes.ts:43103",
+      "source": "server/routes.ts:43132",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1884,7 +1884,7 @@
       "id": "GET /api/compliance/company/:companyId",
       "method": "GET",
       "path": "/api/compliance/company/:companyId",
-      "source": "server/routes.ts:43711",
+      "source": "server/routes.ts:43740",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -1922,7 +1922,7 @@
       "id": "GET /api/compliance/jurisdictions",
       "method": "GET",
       "path": "/api/compliance/jurisdictions",
-      "source": "server/routes.ts:43678",
+      "source": "server/routes.ts:43707",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -1951,7 +1951,7 @@
       "id": "GET /api/compliance/wage-orders",
       "method": "GET",
       "path": "/api/compliance/wage-orders",
-      "source": "server/routes.ts:43688",
+      "source": "server/routes.ts:43717",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -2076,7 +2076,7 @@
       "id": "GET /api/contractor-documents/:id/download",
       "method": "GET",
       "path": "/api/contractor-documents/:id/download",
-      "source": "server/routes.ts:37326",
+      "source": "server/routes.ts:37355",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -2748,7 +2748,7 @@
       "id": "GET /api/device-tokens",
       "method": "GET",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:35605",
+      "source": "server/routes.ts:35632",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -2892,7 +2892,7 @@
       "id": "GET /api/document-retention/compute",
       "method": "GET",
       "path": "/api/document-retention/compute",
-      "source": "server/routes.ts:32782",
+      "source": "server/routes.ts:32809",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -2911,7 +2911,7 @@
       "id": "GET /api/document-versions",
       "method": "GET",
       "path": "/api/document-versions",
-      "source": "server/routes.ts:32451",
+      "source": "server/routes.ts:32478",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -3187,7 +3187,7 @@
       "id": "GET /api/esign/providers",
       "method": "GET",
       "path": "/api/esign/providers",
-      "source": "server/routes.ts:35144",
+      "source": "server/routes.ts:35171",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -3322,7 +3322,7 @@
       "id": "GET /api/feature-registry/log",
       "method": "GET",
       "path": "/api/feature-registry/log",
-      "source": "server/routes.ts:42712",
+      "source": "server/routes.ts:42741",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -3341,7 +3341,7 @@
       "id": "GET /api/feature-registry/tenant/:companyId",
       "method": "GET",
       "path": "/api/feature-registry/tenant/:companyId",
-      "source": "server/routes.ts:42644",
+      "source": "server/routes.ts:42673",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -3838,7 +3838,7 @@
       "id": "GET /api/messages",
       "method": "GET",
       "path": "/api/messages",
-      "source": "server/routes.ts:36450",
+      "source": "server/routes.ts:36479",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -3867,7 +3867,7 @@
       "id": "GET /api/messages/:id",
       "method": "GET",
       "path": "/api/messages/:id",
-      "source": "server/routes.ts:36613",
+      "source": "server/routes.ts:36642",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -3896,7 +3896,7 @@
       "id": "GET /api/messages/unread-count",
       "method": "GET",
       "path": "/api/messages/unread-count",
-      "source": "server/routes.ts:36521",
+      "source": "server/routes.ts:36550",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4307,7 +4307,7 @@
       "id": "GET /api/notification-preferences",
       "method": "GET",
       "path": "/api/notification-preferences",
-      "source": "server/routes.ts:35616",
+      "source": "server/routes.ts:35643",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4345,7 +4345,7 @@
       "id": "GET /api/onboarding-packet-steps",
       "method": "GET",
       "path": "/api/onboarding-packet-steps",
-      "source": "server/routes.ts:32876",
+      "source": "server/routes.ts:32903",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4374,7 +4374,7 @@
       "id": "GET /api/onboarding-packets/:id",
       "method": "GET",
       "path": "/api/onboarding-packets/:id",
-      "source": "server/routes.ts:32858",
+      "source": "server/routes.ts:32885",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4412,7 +4412,7 @@
       "id": "GET /api/onboarding/portal/:token",
       "method": "GET",
       "path": "/api/onboarding/portal/:token",
-      "source": "server/routes.ts:38718",
+      "source": "server/routes.ts:38747",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4600,7 +4600,7 @@
       "id": "GET /api/permissions/audit-log",
       "method": "GET",
       "path": "/api/permissions/audit-log",
-      "source": "server/routes.ts:37582",
+      "source": "server/routes.ts:37611",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4629,7 +4629,7 @@
       "id": "GET /api/permissions/export-csv",
       "method": "GET",
       "path": "/api/permissions/export-csv",
-      "source": "server/routes.ts:37824",
+      "source": "server/routes.ts:37853",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4667,7 +4667,7 @@
       "id": "GET /api/permissions/matrix",
       "method": "GET",
       "path": "/api/permissions/matrix",
-      "source": "server/routes.ts:37508",
+      "source": "server/routes.ts:37537",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4723,7 +4723,7 @@
       "id": "GET /api/platform/audit/billing",
       "method": "GET",
       "path": "/api/platform/audit/billing",
-      "source": "server/routes.ts:40075",
+      "source": "server/routes.ts:40104",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4742,7 +4742,7 @@
       "id": "GET /api/platform/audit/contracts",
       "method": "GET",
       "path": "/api/platform/audit/contracts",
-      "source": "server/routes.ts:39994",
+      "source": "server/routes.ts:40023",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4761,7 +4761,7 @@
       "id": "GET /api/platform/audit/deploy",
       "method": "GET",
       "path": "/api/platform/audit/deploy",
-      "source": "server/routes.ts:39911",
+      "source": "server/routes.ts:39940",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4780,7 +4780,7 @@
       "id": "GET /api/platform/audit/export",
       "method": "GET",
       "path": "/api/platform/audit/export",
-      "source": "server/routes.ts:40255",
+      "source": "server/routes.ts:40284",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4799,7 +4799,7 @@
       "id": "GET /api/platform/audit/features",
       "method": "GET",
       "path": "/api/platform/audit/features",
-      "source": "server/routes.ts:39952",
+      "source": "server/routes.ts:39981",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4818,7 +4818,7 @@
       "id": "GET /api/platform/audit/integrations",
       "method": "GET",
       "path": "/api/platform/audit/integrations",
-      "source": "server/routes.ts:39756",
+      "source": "server/routes.ts:39785",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4837,7 +4837,7 @@
       "id": "GET /api/platform/audit/licensing",
       "method": "GET",
       "path": "/api/platform/audit/licensing",
-      "source": "server/routes.ts:40030",
+      "source": "server/routes.ts:40059",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4856,7 +4856,7 @@
       "id": "GET /api/platform/audit/logs/app",
       "method": "GET",
       "path": "/api/platform/audit/logs/app",
-      "source": "server/routes.ts:40129",
+      "source": "server/routes.ts:40158",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4875,7 +4875,7 @@
       "id": "GET /api/platform/audit/logs/deploy",
       "method": "GET",
       "path": "/api/platform/audit/logs/deploy",
-      "source": "server/routes.ts:40182",
+      "source": "server/routes.ts:40211",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4894,7 +4894,7 @@
       "id": "GET /api/platform/audit/migrations",
       "method": "GET",
       "path": "/api/platform/audit/migrations",
-      "source": "server/routes.ts:39878",
+      "source": "server/routes.ts:39907",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4913,7 +4913,7 @@
       "id": "GET /api/platform/audit/npm-audit",
       "method": "GET",
       "path": "/api/platform/audit/npm-audit",
-      "source": "server/routes.ts:40424",
+      "source": "server/routes.ts:40453",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4932,7 +4932,7 @@
       "id": "GET /api/platform/audit/permissions",
       "method": "GET",
       "path": "/api/platform/audit/permissions",
-      "source": "server/routes.ts:39896",
+      "source": "server/routes.ts:39925",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4951,7 +4951,7 @@
       "id": "GET /api/platform/audit/readiness",
       "method": "GET",
       "path": "/api/platform/audit/readiness",
-      "source": "server/routes.ts:40499",
+      "source": "server/routes.ts:40528",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4970,7 +4970,7 @@
       "id": "GET /api/platform/audit/roles",
       "method": "GET",
       "path": "/api/platform/audit/roles",
-      "source": "server/routes.ts:39813",
+      "source": "server/routes.ts:39842",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -4989,7 +4989,7 @@
       "id": "GET /api/platform/audit/routes",
       "method": "GET",
       "path": "/api/platform/audit/routes",
-      "source": "server/routes.ts:39845",
+      "source": "server/routes.ts:39874",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5008,7 +5008,7 @@
       "id": "GET /api/platform/audit/security",
       "method": "GET",
       "path": "/api/platform/audit/security",
-      "source": "server/routes.ts:40469",
+      "source": "server/routes.ts:40498",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5027,7 +5027,7 @@
       "id": "GET /api/platform/audit/system",
       "method": "GET",
       "path": "/api/platform/audit/system",
-      "source": "server/routes.ts:39740",
+      "source": "server/routes.ts:39769",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5046,7 +5046,7 @@
       "id": "GET /api/platform/audit/tenants",
       "method": "GET",
       "path": "/api/platform/audit/tenants",
-      "source": "server/routes.ts:39864",
+      "source": "server/routes.ts:39893",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5065,7 +5065,7 @@
       "id": "GET /api/platform/companies/:companyId/license",
       "method": "GET",
       "path": "/api/platform/companies/:companyId/license",
-      "source": "server/routes.ts:37777",
+      "source": "server/routes.ts:37806",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -5084,7 +5084,7 @@
       "id": "GET /api/platform/licenses",
       "method": "GET",
       "path": "/api/platform/licenses",
-      "source": "server/routes.ts:37757",
+      "source": "server/routes.ts:37786",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5103,7 +5103,7 @@
       "id": "GET /api/platform/support-sessions",
       "method": "GET",
       "path": "/api/platform/support-sessions",
-      "source": "server/routes.ts:38037",
+      "source": "server/routes.ts:38066",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -5170,7 +5170,7 @@
       "id": "GET /api/provisioning/tenants/:companyId",
       "method": "GET",
       "path": "/api/provisioning/tenants/:companyId",
-      "source": "server/routes.ts:38277",
+      "source": "server/routes.ts:38306",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -5189,7 +5189,7 @@
       "id": "GET /api/provisioning/tenants/:companyId/audit",
       "method": "GET",
       "path": "/api/provisioning/tenants/:companyId/audit",
-      "source": "server/routes.ts:38284",
+      "source": "server/routes.ts:38313",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -5465,7 +5465,7 @@
       "id": "GET /api/signing-documents/:id/audit-trail",
       "method": "GET",
       "path": "/api/signing-documents/:id/audit-trail",
-      "source": "server/routes.ts:32146",
+      "source": "server/routes.ts:32173",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5503,7 +5503,7 @@
       "id": "GET /api/signing-documents/:id/download-signed",
       "method": "GET",
       "path": "/api/signing-documents/:id/download-signed",
-      "source": "server/routes.ts:32127",
+      "source": "server/routes.ts:32154",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5559,7 +5559,7 @@
       "id": "GET /api/system-documents",
       "method": "GET",
       "path": "/api/system-documents",
-      "source": "server/routes.ts:37022",
+      "source": "server/routes.ts:37051",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5588,7 +5588,7 @@
       "id": "GET /api/system-documents/:id",
       "method": "GET",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:37029",
+      "source": "server/routes.ts:37058",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5729,7 +5729,7 @@
       "id": "GET /api/trade-transactions/:id",
       "method": "GET",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:37084",
+      "source": "server/routes.ts:37113",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5758,7 +5758,7 @@
       "id": "GET /api/trade-transactions/:id/attachments",
       "method": "GET",
       "path": "/api/trade-transactions/:id/attachments",
-      "source": "server/routes.ts:37177",
+      "source": "server/routes.ts:37206",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5787,7 +5787,7 @@
       "id": "GET /api/trade-transactions/:id/audit-logs",
       "method": "GET",
       "path": "/api/trade-transactions/:id/audit-logs",
-      "source": "server/routes.ts:37202",
+      "source": "server/routes.ts:37231",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -5816,7 +5816,7 @@
       "id": "GET /api/trade-transactions/:id/items",
       "method": "GET",
       "path": "/api/trade-transactions/:id/items",
-      "source": "server/routes.ts:37157",
+      "source": "server/routes.ts:37186",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -6247,7 +6247,7 @@
       "id": "PATCH /api/admin/license-requests/:id/status",
       "method": "PATCH",
       "path": "/api/admin/license-requests/:id/status",
-      "source": "server/routes.ts:36430",
+      "source": "server/routes.ts:36459",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -6266,7 +6266,7 @@
       "id": "PATCH /api/agreement-templates/:id",
       "method": "PATCH",
       "path": "/api/agreement-templates/:id",
-      "source": "server/routes.ts:38382",
+      "source": "server/routes.ts:38411",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -6295,7 +6295,7 @@
       "id": "PATCH /api/automation-rules/:id",
       "method": "PATCH",
       "path": "/api/automation-rules/:id",
-      "source": "server/routes.ts:33058",
+      "source": "server/routes.ts:33085",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -6419,7 +6419,7 @@
       "id": "PATCH /api/compliance/company/:companyId/profile",
       "method": "PATCH",
       "path": "/api/compliance/company/:companyId/profile",
-      "source": "server/routes.ts:43728",
+      "source": "server/routes.ts:43757",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -7181,7 +7181,7 @@
       "id": "PATCH /api/messages/:id/read",
       "method": "PATCH",
       "path": "/api/messages/:id/read",
-      "source": "server/routes.ts:37000",
+      "source": "server/routes.ts:37029",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7333,7 +7333,7 @@
       "id": "PATCH /api/notifications/:id",
       "method": "PATCH",
       "path": "/api/notifications/:id",
-      "source": "server/routes.ts:33090",
+      "source": "server/routes.ts:33117",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7362,7 +7362,7 @@
       "id": "PATCH /api/onboarding-packets/:id",
       "method": "PATCH",
       "path": "/api/onboarding-packets/:id",
-      "source": "server/routes.ts:32867",
+      "source": "server/routes.ts:32894",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7458,7 +7458,7 @@
       "id": "PATCH /api/provisioning/tenants/:companyId/gates",
       "method": "PATCH",
       "path": "/api/provisioning/tenants/:companyId/gates",
-      "source": "server/routes.ts:38337",
+      "source": "server/routes.ts:38366",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -7583,7 +7583,7 @@
       "id": "PATCH /api/recurring-billing/:id",
       "method": "PATCH",
       "path": "/api/recurring-billing/:id",
-      "source": "server/routes.ts:31882",
+      "source": "server/routes.ts:31909",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7878,7 +7878,7 @@
       "id": "PATCH /api/system-documents/:id",
       "method": "PATCH",
       "path": "/api/system-documents/:id",
-      "source": "server/routes.ts:37044",
+      "source": "server/routes.ts:37073",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7907,7 +7907,7 @@
       "id": "PATCH /api/tenants/:id",
       "method": "PATCH",
       "path": "/api/tenants/:id",
-      "source": "server/routes.ts:38009",
+      "source": "server/routes.ts:38038",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -7936,7 +7936,7 @@
       "id": "PATCH /api/trade-transactions/:id",
       "method": "PATCH",
       "path": "/api/trade-transactions/:id",
-      "source": "server/routes.ts:37102",
+      "source": "server/routes.ts:37131",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8327,7 +8327,7 @@
       "id": "POST /api/admin/provision-demo",
       "method": "POST",
       "path": "/api/admin/provision-demo",
-      "source": "server/routes.ts:30344",
+      "source": "server/routes.ts:30371",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8346,7 +8346,7 @@
       "id": "POST /api/admin/test-notification",
       "method": "POST",
       "path": "/api/admin/test-notification",
-      "source": "server/routes.ts:35910",
+      "source": "server/routes.ts:35937",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8365,7 +8365,7 @@
       "id": "POST /api/admin/test-sms",
       "method": "POST",
       "path": "/api/admin/test-sms",
-      "source": "server/routes.ts:35852",
+      "source": "server/routes.ts:35879",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8384,7 +8384,7 @@
       "id": "POST /api/agreement-templates",
       "method": "POST",
       "path": "/api/agreement-templates",
-      "source": "server/routes.ts:38374",
+      "source": "server/routes.ts:38403",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8496,7 +8496,7 @@
       "id": "POST /api/auth/issue-restore-token",
       "method": "POST",
       "path": "/api/auth/issue-restore-token",
-      "source": "server/routes.ts:35693",
+      "source": "server/routes.ts:35720",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8515,7 +8515,7 @@
       "id": "POST /api/auth/mfa/enroll",
       "method": "POST",
       "path": "/api/auth/mfa/enroll",
-      "source": "server/routes.ts:42980",
+      "source": "server/routes.ts:43009",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8544,7 +8544,7 @@
       "id": "POST /api/auth/mfa/verify",
       "method": "POST",
       "path": "/api/auth/mfa/verify",
-      "source": "server/routes.ts:43120",
+      "source": "server/routes.ts:43149",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8563,7 +8563,7 @@
       "id": "POST /api/automation-rules",
       "method": "POST",
       "path": "/api/automation-rules",
-      "source": "server/routes.ts:33051",
+      "source": "server/routes.ts:33078",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -8592,7 +8592,7 @@
       "id": "POST /api/billing/activate",
       "method": "POST",
       "path": "/api/billing/activate",
-      "source": "server/routes.ts:30732",
+      "source": "server/routes.ts:30759",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -9254,7 +9254,7 @@
       "id": "POST /api/contractor-documents/upload",
       "method": "POST",
       "path": "/api/contractor-documents/upload",
-      "source": "server/routes.ts:37237",
+      "source": "server/routes.ts:37266",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -10629,7 +10629,7 @@
       "id": "POST /api/device-tokens",
       "method": "POST",
       "path": "/api/device-tokens",
-      "source": "server/routes.ts:35576",
+      "source": "server/routes.ts:35603",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -10754,7 +10754,7 @@
       "id": "POST /api/document-versions",
       "method": "POST",
       "path": "/api/document-versions",
-      "source": "server/routes.ts:32460",
+      "source": "server/routes.ts:32487",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -10810,7 +10810,7 @@
       "id": "POST /api/documents/:id/send-for-signature",
       "method": "POST",
       "path": "/api/documents/:id/send-for-signature",
-      "source": "server/routes.ts:31981",
+      "source": "server/routes.ts:32008",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -11485,7 +11485,7 @@
       "id": "POST /api/feature-registry/activate",
       "method": "POST",
       "path": "/api/feature-registry/activate",
-      "source": "server/routes.ts:42745",
+      "source": "server/routes.ts:42774",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -11523,7 +11523,7 @@
       "id": "POST /api/feature-registry/bulk-activate",
       "method": "POST",
       "path": "/api/feature-registry/bulk-activate",
-      "source": "server/routes.ts:42800",
+      "source": "server/routes.ts:42829",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -11838,7 +11838,7 @@
       "id": "POST /api/invoice-approval-workflows",
       "method": "POST",
       "path": "/api/invoice-approval-workflows",
-      "source": "server/routes.ts:32993",
+      "source": "server/routes.ts:33020",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -11876,7 +11876,7 @@
       "id": "POST /api/invoice-templates",
       "method": "POST",
       "path": "/api/invoice-templates",
-      "source": "server/routes.ts:31046",
+      "source": "server/routes.ts:31073",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -11905,7 +11905,7 @@
       "id": "POST /api/invoices",
       "method": "POST",
       "path": "/api/invoices",
-      "source": "server/routes.ts:31097",
+      "source": "server/routes.ts:31124",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -12762,7 +12762,7 @@
       "id": "POST /api/messages/:id/reply",
       "method": "POST",
       "path": "/api/messages/:id/reply",
-      "source": "server/routes.ts:36930",
+      "source": "server/routes.ts:36959",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -13125,7 +13125,7 @@
       "id": "POST /api/onboarding/portal/:token/sign",
       "method": "POST",
       "path": "/api/onboarding/portal/:token/sign",
-      "source": "server/routes.ts:38787",
+      "source": "server/routes.ts:38816",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -13172,7 +13172,7 @@
       "id": "POST /api/onboarding/portal/:token/steps/:stepId/complete",
       "method": "POST",
       "path": "/api/onboarding/portal/:token/steps/:stepId/complete",
-      "source": "server/routes.ts:38748",
+      "source": "server/routes.ts:38777",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -13657,7 +13657,7 @@
       "id": "POST /api/payment-method-configs",
       "method": "POST",
       "path": "/api/payment-method-configs",
-      "source": "server/routes.ts:31507",
+      "source": "server/routes.ts:31534",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -13686,7 +13686,7 @@
       "id": "POST /api/payments",
       "method": "POST",
       "path": "/api/payments",
-      "source": "server/routes.ts:31454",
+      "source": "server/routes.ts:31481",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -13742,7 +13742,7 @@
       "id": "POST /api/payments/calculate-fee",
       "method": "POST",
       "path": "/api/payments/calculate-fee",
-      "source": "server/routes.ts:31523",
+      "source": "server/routes.ts:31550",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14237,7 +14237,7 @@
       "id": "POST /api/permissions/check",
       "method": "POST",
       "path": "/api/permissions/check",
-      "source": "server/routes.ts:37857",
+      "source": "server/routes.ts:37886",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -14256,7 +14256,7 @@
       "id": "POST /api/platform/audit/contracts/:companyId/sign",
       "method": "POST",
       "path": "/api/platform/audit/contracts/:companyId/sign",
-      "source": "server/routes.ts:40215",
+      "source": "server/routes.ts:40244",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14275,7 +14275,7 @@
       "id": "POST /api/platform/audit/licensing/:companyId/gate-override",
       "method": "POST",
       "path": "/api/platform/audit/licensing/:companyId/gate-override",
-      "source": "server/routes.ts:40242",
+      "source": "server/routes.ts:40271",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14294,7 +14294,7 @@
       "id": "POST /api/platform/support-sessions",
       "method": "POST",
       "path": "/api/platform/support-sessions",
-      "source": "server/routes.ts:38077",
+      "source": "server/routes.ts:38106",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14323,7 +14323,7 @@
       "id": "POST /api/platform/support-sessions/:id/end",
       "method": "POST",
       "path": "/api/platform/support-sessions/:id/end",
-      "source": "server/routes.ts:38113",
+      "source": "server/routes.ts:38142",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -14419,7 +14419,7 @@
       "id": "POST /api/portal/generate-token",
       "method": "POST",
       "path": "/api/portal/generate-token",
-      "source": "server/routes.ts:34395",
+      "source": "server/routes.ts:34422",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14534,7 +14534,7 @@
       "id": "POST /api/provisioning/event",
       "method": "POST",
       "path": "/api/provisioning/event",
-      "source": "server/routes.ts:38301",
+      "source": "server/routes.ts:38330",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14572,7 +14572,7 @@
       "id": "POST /api/provisioning/tenants/:companyId/retry",
       "method": "POST",
       "path": "/api/provisioning/tenants/:companyId/retry",
-      "source": "server/routes.ts:38320",
+      "source": "server/routes.ts:38349",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -14736,7 +14736,7 @@
       "id": "POST /api/recurring-billing",
       "method": "POST",
       "path": "/api/recurring-billing",
-      "source": "server/routes.ts:31875",
+      "source": "server/routes.ts:31902",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -15767,7 +15767,7 @@
       "id": "POST /api/signing-documents/:id/resend",
       "method": "POST",
       "path": "/api/signing-documents/:id/resend",
-      "source": "server/routes.ts:32097",
+      "source": "server/routes.ts:32124",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -15823,7 +15823,7 @@
       "id": "POST /api/signing-documents/:id/void",
       "method": "POST",
       "path": "/api/signing-documents/:id/void",
-      "source": "server/routes.ts:32112",
+      "source": "server/routes.ts:32139",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -15917,7 +15917,7 @@
       "id": "POST /api/system-documents",
       "method": "POST",
       "path": "/api/system-documents",
-      "source": "server/routes.ts:37037",
+      "source": "server/routes.ts:37066",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16013,7 +16013,7 @@
       "id": "POST /api/tenants",
       "method": "POST",
       "path": "/api/tenants",
-      "source": "server/routes.ts:37937",
+      "source": "server/routes.ts:37966",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16032,7 +16032,7 @@
       "id": "POST /api/tenants/:id/companies",
       "method": "POST",
       "path": "/api/tenants/:id/companies",
-      "source": "server/routes.ts:38207",
+      "source": "server/routes.ts:38236",
       "targetReasons": [
         "client-supplied-companyId"
       ],
@@ -16228,7 +16228,7 @@
       "id": "POST /api/trade-transactions",
       "method": "POST",
       "path": "/api/trade-transactions",
-      "source": "server/routes.ts:37092",
+      "source": "server/routes.ts:37121",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16266,7 +16266,7 @@
       "id": "POST /api/trade-transactions/:id/approve",
       "method": "POST",
       "path": "/api/trade-transactions/:id/approve",
-      "source": "server/routes.ts:37151",
+      "source": "server/routes.ts:37180",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16285,7 +16285,7 @@
       "id": "POST /api/trade-transactions/:id/attachments",
       "method": "POST",
       "path": "/api/trade-transactions/:id/attachments",
-      "source": "server/routes.ts:37182",
+      "source": "server/routes.ts:37211",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16332,7 +16332,7 @@
       "id": "POST /api/trade-transactions/:id/cancel",
       "method": "POST",
       "path": "/api/trade-transactions/:id/cancel",
-      "source": "server/routes.ts:37154",
+      "source": "server/routes.ts:37183",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16351,7 +16351,7 @@
       "id": "POST /api/trade-transactions/:id/complete",
       "method": "POST",
       "path": "/api/trade-transactions/:id/complete",
-      "source": "server/routes.ts:37153",
+      "source": "server/routes.ts:37182",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16370,7 +16370,7 @@
       "id": "POST /api/trade-transactions/:id/items",
       "method": "POST",
       "path": "/api/trade-transactions/:id/items",
-      "source": "server/routes.ts:37162",
+      "source": "server/routes.ts:37191",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16399,7 +16399,7 @@
       "id": "POST /api/trade-transactions/:id/reject",
       "method": "POST",
       "path": "/api/trade-transactions/:id/reject",
-      "source": "server/routes.ts:37152",
+      "source": "server/routes.ts:37181",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16418,7 +16418,7 @@
       "id": "POST /api/trade-transactions/:id/submit",
       "method": "POST",
       "path": "/api/trade-transactions/:id/submit",
-      "source": "server/routes.ts:37150",
+      "source": "server/routes.ts:37179",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16759,7 +16759,7 @@
       "id": "POST /api/worker-agreements",
       "method": "POST",
       "path": "/api/worker-agreements",
-      "source": "server/routes.ts:38420",
+      "source": "server/routes.ts:38449",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16903,7 +16903,7 @@
       "id": "PUT /api/admin/notification-templates/:eventType",
       "method": "PUT",
       "path": "/api/admin/notification-templates/:eventType",
-      "source": "server/routes.ts:35887",
+      "source": "server/routes.ts:35914",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16941,7 +16941,7 @@
       "id": "PUT /api/notification-preferences",
       "method": "PUT",
       "path": "/api/notification-preferences",
-      "source": "server/routes.ts:35628",
+      "source": "server/routes.ts:35655",
       "targetReasons": [
         "low-confidence-global-self-service"
       ],
@@ -16979,7 +16979,7 @@
       "id": "PUT /api/platform/companies/:companyId/license",
       "method": "PUT",
       "path": "/api/platform/companies/:companyId/license",
-      "source": "server/routes.ts:37795",
+      "source": "server/routes.ts:37824",
       "targetReasons": [
         "client-supplied-companyId"
       ],

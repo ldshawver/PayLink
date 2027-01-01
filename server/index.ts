@@ -13,6 +13,7 @@ import fs from "fs";
 import { startWorkerOrchestrator, shutdownOrchestrator } from "./workers/orchestrator";
 import { requestDiagnostics, registerDiagnosticsRoutes, globalErrorHandler } from "./diagnostics";
 import { issueCsrfToken } from "./security-middleware";
+import { demoContextMiddleware } from "./demo-guard";
 import {
   enforceSessionControls,
   resolveSessionSecret,
@@ -316,6 +317,10 @@ app.use((req, res, next) => {
     next();
   });
 });
+
+// Demo sessions run inside a demo context so outbound email, SMS, e-signature
+// and payment calls are suppressed at the integration layer (server/demo-guard.ts).
+app.use(demoContextMiddleware);
 
 // Concierge Launch Option A, blocker 3 — issue the CSRF double-submit cookie
 // for every session-authenticated request (no-op once a token exists).
