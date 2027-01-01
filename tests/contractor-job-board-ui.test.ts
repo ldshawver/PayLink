@@ -6,7 +6,7 @@
 import {
   APPLICANT_EDITABLE, APPLICANT_WITHDRAWABLE, APPLICATION_ACKNOWLEDGEMENTS, APPLICATION_ACTIONS_FROM, BID_REVIEW_FROM,
   CLASSIFICATION_NOTICE as CLIENT_NOTICE, CONTRACTOR_EDITABLE, CONTRACTOR_WITHDRAWABLE, EMPLOYMENT_INDICATOR_LABELS as CLIENT_LABELS,
-  EMPTY_FILTERS, POST_ACTIONS, applicationFormFrom, applicationPayload, applicationSubmitProblem, applyJobFilters, bidFormFrom,
+  EMPTY_FILTERS, POST_ACTIONS, PROPOSAL_QUEUE_GROUPS, acceptBlockedReason, applicationFormFrom, applicationPayload, applicationSubmitProblem, applyJobFilters, bidFormFrom,
   bidPayload, bidSubmitProblem, classificationBadge, clientEmploymentIndicators, compensationLabel, compensationTypesFor,
   defaultOpportunity, formFromPost, jobBoardViewsFor, opportunityChoicesFor, postBadges, postPayload, schedulesFor,
   type ApplicationStatus, type BidStatus, type JobPost,
@@ -194,5 +194,15 @@ ok("search matches skills", ids({ search: "quickbooks" }) === "p3");
 ok("range label", compensationLabel(stored) === "$100 – $250");
 ok("salary label", compensationLabel({ ...stored, compensationType: "salary", compensationMin: "52000", compensationMax: "60000" }) === "$52,000–$60,000/yr");
 ok("undisclosed label never shows amounts", compensationLabel({ ...stored, compensationType: "undisclosed" }) === "Undisclosed");
+
+// ── Proposal review queue ───────────────────────────────────────────────────
+for (const st of BID_STATUSES) {
+  const groups = PROPOSAL_QUEUE_GROUPS.filter((g) => (g.statuses as string[]).includes(st)).length;
+  ok(`queue: ${st} is in ${st === "draft" ? "no group" : "exactly one group"}`, groups === (st === "draft" ? 0 : 1));
+}
+const queuedBid = (status: BidStatus, jobStatus: string) => ({ id: "b", jobPostId: "p", companyId: "c", status, post: { status: jobStatus } }) as any;
+ok("queue: a proposal on an open job can be accepted", acceptBlockedReason(queuedBid("submitted", "published")) === null);
+ok("queue: a proposal on a closed job says why it cannot be accepted", /closed\. Reopen it/.test(acceptBlockedReason(queuedBid("submitted", "closed")) ?? ""));
+ok("queue: no accept warning once declined", acceptBlockedReason(queuedBid("rejected", "closed")) === null);
 
 console.log(`\nJob board UI: ${passed} checks passed.`);

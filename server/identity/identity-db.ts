@@ -112,7 +112,7 @@ export function generateInviteToken(): string {
 
 export const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days, matches contract signer tokens
 
-export type RelationshipKind = "employee" | "contractor" | "vendor" | "customer_owner" | "platform";
+export type RelationshipKind = "employee" | "contractor" | "vendor" | "customer_owner" | "company_owner" | "platform";
 
 /**
  * The `identity_links.subject_type` an accepted invite of a given relationship
