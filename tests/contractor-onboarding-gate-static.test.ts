@@ -168,10 +168,10 @@ check("public signing completion runs the shared gate after the token checks and
 const fnOf = (route: string) => { const i = routes.indexOf(`app.post("${route}"`); return routes.slice(i, routes.indexOf("\n  });", i)); };
 const repairFn = fnOf("/api/contractor-hub/repair-proposal-contracts");
 check("batch repair gates each proposal before creating its contract",
-  /gateAllowsStoredContractor\("proposal_repair_contracts_batch", p\.contractor_id, p\.company_id/.test(repairFn) && repairFn.indexOf("gateAllowsStoredContractor") < repairFn.indexOf("INSERT INTO contractor_contracts"));
+  /gateAllowsStoredContractor\("proposal_repair_contracts_batch", p\.contractor_id, p\.company_id/.test(repairFn) && repairFn.indexOf("gateAllowsStoredContractor") < repairFn.indexOf("ensureContractForProposal(") && repairFn.includes("ensureContractForProposal("));
 const backfillFn = fnOf("/api/contractor-hub/backfill-documents");
 check("backfill gates contract creation and invoice creation per record",
-  backfillFn.indexOf('gateAllowsStoredContractor("backfill_contract"') > 0 && backfillFn.indexOf('gateAllowsStoredContractor("backfill_contract"') < backfillFn.indexOf("INSERT INTO contractor_contracts")
+  backfillFn.indexOf('gateAllowsStoredContractor("backfill_contract"') > 0 && backfillFn.indexOf('gateAllowsStoredContractor("backfill_contract"') < backfillFn.indexOf("ensureContractForProposal(")
   && backfillFn.indexOf('gateAllowsStoredContractor("backfill_invoice"') > 0 && backfillFn.indexOf('gateAllowsStoredContractor("backfill_invoice"') < backfillFn.indexOf("autoCreateContractInvoiceExactlyOnce"));
 check("the portal refusal carries no step codes", /res\.status\(409\)\.json\(\{ code: GATE_ERROR_CODE, message: "[^"]+" \}\)/.test(portalFn));
 

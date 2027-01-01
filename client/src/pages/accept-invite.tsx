@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { getCsrfToken } from "@/lib/queryClient";
 
 type ValidateState =
   | { phase: "loading" }
@@ -28,6 +29,7 @@ export default function AcceptInvitePage() {
   const [confirm, setConfirm] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [newAccount, setNewAccount] = useState(false);
 
   useEffect(() => {
     if (!token) { setState({ phase: "invalid", message: "This link is missing its invite token." }); return; }
@@ -73,7 +75,7 @@ export default function AcceptInvitePage() {
     <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Set up your account</CardTitle>
+          <CardTitle>{state.phase === "valid" && state.relationshipKind === "company_owner" && !newAccount ? "Confirm company ownership" : "Set up your account"}</CardTitle>
         </CardHeader>
         <CardContent>
           {state.phase === "loading" && (
@@ -91,7 +93,11 @@ export default function AcceptInvitePage() {
             </div>
           )}
 
-          {state.phase === "valid" && (
+          {state.phase === "valid" && state.relationshipKind === "company_owner" && !newAccount && (
+            <OwnerConfirm token={token} companyName={state.companyName} email={state.email} onNewAccount={() => setNewAccount(true)} />
+          )}
+
+          {state.phase === "valid" && (state.relationshipKind !== "company_owner" || newAccount) && (
             <form onSubmit={submit} className="space-y-4" data-testid="accept-invite-form">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
                 <div className="flex items-center gap-1.5 font-medium"><CheckCircle2 className="h-4 w-4 text-green-600" /> Invite confirmed</div>
@@ -124,5 +130,79 @@ export default function AcceptInvitePage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * Ownership of a company is taken by its recipient: signed in to their own
+ * administrator account, they confirm with their password. Nothing changes until then.
+ */
+function OwnerConfirm({ token, companyName, email, onNewAccount }: { token: string; companyName: string | null; email: string; onNewAccount: () => void }) {
+  const [me, setMe] = useState<{ username: string } | null | undefined>(undefined);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" }).then(async (r) => {
+      const b = r.ok ? await r.json().catch(() => null) : null;
+      const u = b?.user ?? b;
+      setMe(u?.username ? { username: u.username } : null);
+    }).catch(() => setMe(null));
+  }, []);
+  async function post(url: string, body: unknown) {
+    const r = await fetch(url, {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" }, body: JSON.stringify(body),
+    });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.message || "That did not work. Try again.");
+    return b;
+  }
+  async function confirm(e: React.FormEvent) {
+    e.preventDefault();
+    setError(""); setBusy(true);
+    try {
+      if (!me) { await post("/api/auth/login", { username, password }); setMe({ username }); }
+      const r = await post("/api/company-ownership/accept", { token, currentPassword: password });
+      setDone(String(r.companyId));
+    } catch (err: any) { setError(err?.message || "That did not work. Try again."); }
+    setBusy(false);
+  }
+  async function signOut() {
+    setError("");
+    try { await post("/api/auth/logout", {}); } catch { /* the sign-in form below still works */ }
+    setMe(null); setPassword("");
+  }
+  const company = companyName || "this company";
+  if (done) {
+    return (
+      <div className="space-y-4" data-testid="owner-confirmed">
+        <p className="text-sm">You are now an owner of <span className="font-medium">{company}</span>. Next, decide who can sign agreements for it.</p>
+        <Button className="w-full" onClick={() => { window.location.href = `/app/contractor-hub/onboarding?companyId=${encodeURIComponent(done)}`; }}>Continue company setup</Button>
+      </div>
+    );
+  }
+  if (me === undefined) return <Loader2 className="h-4 w-4 animate-spin" />;
+  return (
+    <form onSubmit={confirm} className="space-y-4" data-testid="owner-confirm-form">
+      <p className="text-sm">You have been asked to become an owner of <span className="font-medium">{company}</span>. An owner decides who can sign agreements for the company. This address ({email}) will be added to your account.</p>
+      {me ? (
+        <p className="text-sm text-muted-foreground">Signed in as <span className="font-medium">{me.username}</span>. <button type="button" className="underline" onClick={signOut}>Use another account</button></p>
+      ) : (
+        <div className="space-y-1.5">
+          <Label htmlFor="oc-username">Username</Label>
+          <Input id="oc-username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required data-testid="input-owner-username" />
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <Label htmlFor="oc-password">{me ? "Your password or PIN" : "Password"}</Label>
+        <Input id="oc-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required data-testid="input-owner-password" />
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive" data-testid="text-owner-error">{error}</p>}
+      <Button type="submit" className="w-full" disabled={busy} data-testid="button-confirm-ownership">{busy && <Loader2 className="h-4 w-4 animate-spin mr-2" />}Confirm ownership</Button>
+      {!me && <Button type="button" variant="outline" className="w-full" onClick={onNewAccount} data-testid="button-owner-new-account">I don't have an account</Button>}
+    </form>
   );
 }
