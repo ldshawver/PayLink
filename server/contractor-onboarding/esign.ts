@@ -281,11 +281,13 @@ export function templateSetupProblem(kind: EsignKind, setup: DocumensoTemplateSe
  */
 export async function checkDeliveryReadiness(args: {
   companyId: string; representativeUserId: string | null; live?: boolean; client?: DocumensoTemplateClient;
+  /** Setup page only: check the templates before sending is switched on. Never used to decide whether to send. */
+  beforeSwitch?: boolean;
 }): Promise<DeliveryReadiness> {
   const client = args.client ?? realClient;
   const all = (d: DocReadiness): DeliveryReadiness => ({ ready: false, documents: { w9: d, contractor_agreement: d } });
   if (!(await esignTablesReady())) return all(notReady("esign_not_configured", "Electronic signing is not available yet: database migration 0042 has not been applied."));
-  if (!isEsignSendingEnabled()) return all(notReady("esign_disabled", "Electronic signing for onboarding is turned off on this server. A platform administrator must enable it after the Documenso templates are approved."));
+  if (!args.beforeSwitch && !isEsignSendingEnabled()) return all(notReady("esign_disabled", "Electronic signing for onboarding is turned off on this server. A platform administrator must enable it after the Documenso templates are approved."));
   if (!validateDocumensoConfig().ok) return all(notReady("esign_not_configured", "Documenso is not configured on this server (URL or API key missing)."));
   const has0048 = await captureTablesReady();
   const rows = rowsOf<any>(await db.execute(sql`

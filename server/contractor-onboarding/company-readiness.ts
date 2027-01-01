@@ -46,8 +46,8 @@ export async function companyReadiness(args: { companyId: string; viewerUserId: 
     owners.length ? "The company owner must give someone signing authority under “Who can sign for the company”." : "Set a company owner first. The owner then decides who may sign.");
 
   const server = await esignServerStatus();
-  const serverReady = server.tablesReady && server.documensoConfigured && server.sendingEnabled;
-  const docs = await checkDeliveryReadiness({ companyId, representativeUserId: args.viewerUserId, live: true });
+  const serverReady = server.tablesReady && server.documensoConfigured;
+  const docs = await checkDeliveryReadiness({ companyId, representativeUserId: args.viewerUserId, live: true, beforeSwitch: true });
   const template = (key: ReadinessKey, label: string, d: DocReadiness, otherwise: string) => {
     // The signer is its own item, so a template waiting only for one is itself ready.
     const ready = d.ready || d.code === "countersigner_not_configured";

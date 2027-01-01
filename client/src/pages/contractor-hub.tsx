@@ -9072,7 +9072,7 @@ export default function ContractorHubPage() {
                   <div className="space-y-2" data-testid="proposals-job-board">
                     <h2 className="text-base font-semibold">{jobViews.canManage ? "Job Board proposals" : "Job proposals and applications"}</h2>
                     <p className="text-xs text-muted-foreground">{jobViews.canManage
-                      ? "Every proposal contractors submitted for your jobs. Accepting one creates its contract proposal below."
+                      ? "Every proposal contractors submitted for your jobs. Accepting one approves it and creates its contract."
                       : "Review job submissions here. Awarded job proposals become separate contract proposals below."}</p>
                     {jobViews.canManage
                       ? <ProposalReviewQueue onNavigate={(s, id) => handleSectionChange(s, id)} />
