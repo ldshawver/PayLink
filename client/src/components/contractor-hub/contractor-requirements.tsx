@@ -14,6 +14,7 @@
  * Both read GET endpoints backed by server/contractor-onboarding/eligibility.ts.
  * The server's marketplace gate remains the only authorization.
  */
+import { describeDelivery } from "@/lib/onboarding-delivery";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -146,7 +147,11 @@ export function ContractorAccessPanel({ workerId }: { workerId: string }) {
   const [confirmExempt, setConfirmExempt] = useState(false);
   const start = useMutation({
     mutationFn: () => call("POST", `/api/workers/${workerId}/contractor-onboarding/start`, { confirmEndsLegacyExemption: confirmExempt }),
-    onSuccess: (r: any) => { refresh(); toast({ title: r?.outcome === "already_started" ? "Contractor onboarding is up to date" : "Contractor onboarding started" }); },
+    onSuccess: (r: any) => {
+      refresh();
+      const d = describeDelivery(r?.delivery);
+      toast({ title: r?.outcome === "already_started" ? "Contractor onboarding is up to date" : "Contractor onboarding started", description: d.text || undefined, variant: d.ok ? undefined : "destructive" });
+    },
     onError: (e: any) => toast({ title: e?.message || "Could not start onboarding", variant: "destructive" }),
   });
   const send = useMutation({

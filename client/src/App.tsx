@@ -66,6 +66,7 @@ const ApplicantPortalPage = lazy(() => import("@/pages/applicant-portal"));
 const ContractorAccessRequestsPage = lazy(() => import("@/pages/contractor-access-requests"));
 const ContractorOnboardingPage = lazy(() => import("@/pages/contractor-onboarding"));
 const MyOnboardingPage = lazy(() => import("@/pages/my-onboarding"));
+const OnboardingSignedPage = lazy(() => import("@/pages/onboarding-signed"));
 const VendorManagementPage = lazy(() => import("@/pages/vendor-management"));
 const VendorPortalPage = lazy(() => import("@/pages/vendor-portal"));
 const NotificationSettingsPage = lazy(() => import("@/pages/notification-settings"));
@@ -692,6 +693,16 @@ function AppContent() {
       <Suspense fallback={<PageLoader />}>
         <PayInvoicePage />
       </Suspense>
+    );
+  }
+
+  if (location.startsWith("/sign/onboarding-complete")) {
+    return (
+      <AppErrorBoundary area="onboarding_signed">
+        <Suspense fallback={<PageLoader />}>
+          <OnboardingSignedPage />
+        </Suspense>
+      </AppErrorBoundary>
     );
   }
 

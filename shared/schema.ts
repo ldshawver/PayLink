@@ -5301,7 +5301,7 @@ export const accountInvites = pgTable("account_invites", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id"), // null only for platform-level invites (not used in PR 1)
   email: text("email").notNull(), // stored lower-cased; the invite is bound to this address
-  relationshipKind: text("relationship_kind").notNull().default("employee"), // employee | contractor | vendor | customer_owner | platform
+  relationshipKind: text("relationship_kind").notNull().default("employee"), // employee | contractor | vendor | customer_owner | company_owner | platform
   relationshipId: varchar("relationship_id"), // worker_id / vendor_id / customer_id this invite will link on accept
   role: text("role").notNull().default("employee"), // role to grant on the resulting users row
   tokenHash: text("token_hash").notNull(), // sha256(rawToken) — raw token is never stored

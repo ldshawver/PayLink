@@ -186,13 +186,17 @@ async function main() {
     const myBids = (await svc.listMyBids(deps, KYLE) as any).body;
     ok("My Proposals lists only my bid, labelled with the paying company", myBids.length === 1 && myBids[0].id === kyleBid.body.id && myBids[0].companyId === co.props);
     okR("bid attachment by its owner (cross-company)", await svc.addBidAttachment(deps, KYLE, kyleBid.body.id, { originalname: "rate.pdf", mimetype: "application/pdf", size: 9, buffer: Buffer.from("%PDF-1.4\n") }), 201);
+    ok("cross-company submitted bid appears in worker summary", (await svc.workerSummary(deps, KYLE) as any).body.activeProposals === 1);
+    ok("another tenant has no active bid", (await svc.workerSummary(deps, OUTSIDER) as any).body.activeProposals === 0);
     // Admin review + negotiation
     okR("Inc admin cannot see Properties' bids", await svc.listBidsForPost(deps, ADMIN_I, job.id), 404);
     okR("Properties admin lists both bids", await svc.listBidsForPost(deps, ADMIN_P, job.id), 200);
     okR("Properties admin requests a revision", await svc.reviewBid(deps, ADMIN_P, kyleBid.body.id, "request_revision", { note: "Lower the rate to 24" }), 200);
+    ok("revision requested appears in worker summary", (await svc.workerSummary(deps, KYLE) as any).body.revisionRequested === 1);
     okR("Inc admin cannot review it", await svc.reviewBid(deps, ADMIN_I, kyleBid.body.id, "shortlist"), 404);
     okR("contractor revises the rate", await svc.updateBid(deps, KYLE, kyleBid.body.id, { hourlyRate: 24 }), 200);
     okR("contractor resubmits", await svc.submitBid(deps, KYLE, kyleBid.body.id), 200);
+    ok("resubmission clears revision count", (await svc.workerSummary(deps, KYLE) as any).body.revisionRequested === 0);
     okR("Properties admin shortlists", await svc.reviewBid(deps, ADMIN_P, kyleBid.body.id, "shortlist"), 200);
 
     // ── Gate (same-tenant payer + grandfathering) ────────────────────────────

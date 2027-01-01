@@ -54,6 +54,7 @@ export function SigningAuthorityCard({ companyId = null }: { companyId?: string 
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/signing-authority"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/esign-readiness"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-onboarding/company-readiness"] });
       toast(revoke
         ? { title: "Signing authority revoked", description: r.awaitingSignature ? `${r.awaitingSignature} unfinished agreement(s) name this person. If they sign from now on, the agreement is refused.` : undefined }
         : { title: "Signing authority given" });
