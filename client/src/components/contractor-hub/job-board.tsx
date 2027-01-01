@@ -16,6 +16,7 @@
  * an Idempotency-Key reused on retry so a double-click cannot create a second
  * proposal).
  */
+import { WorkflowNote } from "./workflow-note";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient, getCsrfToken, API_BASE_URL } from "@/lib/queryClient";
@@ -1247,7 +1248,7 @@ function useBidReview(all: JobBid[], postFor: (b: JobBid) => JobPost | undefined
 
       {awardFor && postFor(awardFor) && (
         <AwardDialog post={postFor(awardFor)!} bid={awardFor} onClose={() => setAwardFor(null)}
-          onAwarded={(proposalId) => { setAwardFor(null); setDetail(null); if (proposalId) onNavigate("proposals", proposalId); }} />
+          onAwarded={(contractId) => { setAwardFor(null); setDetail(null); if (contractId) onNavigate("contracts", contractId); }} />
       )}
     </>
   );
@@ -1328,6 +1329,7 @@ export function ProposalReviewQueue({ onNavigate }: { onNavigate: JobBoardNaviga
               {b.scopeAndDeliverables && <p className="text-sm whitespace-pre-line line-clamp-3">{b.scopeAndDeliverables}</p>}
               {b.status === "revision_requested" && b.revisionRequestNote && <p className="text-xs">Requested change: {b.revisionRequestNote}</p>}
               {blocked && <p className="text-xs text-amber-700 dark:text-amber-300">{blocked}</p>}
+              <WorkflowNote workflow={b.workflow} viewer="administrator" showContractLink={false} />
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground mr-auto"><Paperclip className="h-3 w-3 inline mr-1" />{b.attachmentCount ? `${b.attachmentCount} attachment${b.attachmentCount > 1 ? "s" : ""}` : "No attachments"}</span>
                 <Button size="sm" variant="outline" onClick={() => setDetail(b)} data-testid={`btn-queue-view-${b.id}`}><Eye className="h-3.5 w-3.5 mr-1" />Review</Button>
@@ -1335,7 +1337,7 @@ export function ProposalReviewQueue({ onNavigate }: { onNavigate: JobBoardNaviga
                 {canDo("reject", b.status) && <Button size="sm" variant="outline" className="text-destructive" disabled={review.isPending} onClick={() => setNoteFor({ bid: b, action: "reject" })} data-testid={`btn-queue-decline-${b.id}`}><Ban className="h-3.5 w-3.5 mr-1" />Decline</Button>}
                 {canDo("award", b.status) && !blocked && <Button size="sm" onClick={() => setAwardFor(b)} data-testid={`btn-queue-accept-${b.id}`}><Award className="h-3.5 w-3.5 mr-1" />Accept</Button>}
                 {b.convertedContractId
-                  ? <Button size="sm" variant="outline" onClick={() => onNavigate("contracts", b.convertedContractId!)}><FileText className="h-3.5 w-3.5 mr-1" />Contract</Button>
+                  ? <Button size="sm" variant="outline" onClick={() => onNavigate("contracts", b.convertedContractId!)} data-testid={`btn-queue-contract-${b.id}`}><FileText className="h-3.5 w-3.5 mr-1" />Contract</Button>
                   : b.convertedProposalId && <Button size="sm" variant="outline" onClick={() => onNavigate("proposals", b.convertedProposalId!)}><FileText className="h-3.5 w-3.5 mr-1" />Contract proposal</Button>}
               </div>
             </CardContent>
@@ -1450,23 +1452,24 @@ function NoteDialog({ title, description, required, confirmLabel, pending, onCan
   );
 }
 
-function AwardDialog({ post, bid, onClose, onAwarded }: { post: JobPost; bid: JobBid; onClose: () => void; onAwarded: (proposalId: string | null) => void }) {
+function AwardDialog({ post, bid, onClose, onAwarded }: { post: JobPost; bid: JobBid; onClose: () => void; onAwarded: (contractId: string | null) => void }) {
   const { toast } = useToast();
   // One key per dialog: a retry (double click, flaky network) replays the same award, never a second proposal.
   const [key] = useState(newIdempotencyKey);
   const max = post.numberOfOpenings ?? null;
   const willClose = max != null && (post.filledCount ?? 0) + 1 >= max;
   const award = useMutation({
-    mutationFn: () => jobSend<{ replayed: boolean; proposalId: string | null; post: JobPost }>(
+    mutationFn: () => jobSend<{ replayed: boolean; proposalId: string | null; contractId: string | null; contractPhase?: { sent: boolean; message: string }; post: JobPost }>(
       "POST", `/api/contractor-job-bids/${bid.id}/award`, { json: {}, headers: { "Idempotency-Key": key } }),
     onSuccess: (r) => {
       refreshJobBoard();
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-contracts"] });
       toast({
-        title: r.replayed ? "Already awarded" : "Proposal awarded",
-        description: `A draft contractor proposal was created for ${bid.contractorName || "the contractor"}.${r.post?.status === "closed" ? " The posting is now closed." : ""}`,
+        title: r.contractPhase?.sent ? "Approved. Contract sent for signature" : "Approved. Contract created",
+        description: `${r.contractPhase && !r.contractPhase.sent ? r.contractPhase.message : ""}${r.post?.status === "closed" ? " The posting is now closed." : ""}`.trim() || undefined,
       });
-      onAwarded(r.proposalId);
+      onAwarded(r.contractId);
     },
     onError: (e: any) => toast({ title: e?.message || "Award failed", variant: "destructive" }),
   });
@@ -1476,7 +1479,7 @@ function AwardDialog({ post, bid, onClose, onAwarded }: { post: JobPost; bid: Jo
         <DialogHeader>
           <DialogTitle>Award to {bid.contractorName || "this contractor"}?</DialogTitle>
           <DialogDescription>
-            This creates a draft contractor proposal in Proposals from the submitted terms ({bidPrice(bid, post.currency || "USD")}). Contract and invoicing follow the normal proposal workflow.
+            This approves the submitted terms ({bidPrice(bid, post.currency || "USD")}) and creates the contract. If company signing is set up, the contract is sent to both signers now. Nothing is paid.
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-md border p-3 text-sm space-y-1">
@@ -2321,11 +2324,12 @@ function WorkerJobBoard({ user, initialJobId, onNavigate, initialTab }: { user: 
           {canPropose && (
             <TabsContent value="proposals">
               <MyBidList bids={bids} loading={mine.isLoading} empty="You haven't sent any proposals." onOpen={setOpenId}
-                extra={(b) => b.convertedProposalId ? (
+                extra={(b) => b.convertedProposalId ? (<>
+                  <WorkflowNote workflow={b.workflow} viewer="contractor" showContractLink={false} />
                   <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onNavigate(b.convertedContractId ? "contracts" : "proposals", b.convertedContractId ?? b.convertedProposalId!); }}>
-                    <FileText className="h-3.5 w-3.5 mr-1" />{b.convertedContractId ? "Open contract" : "Review proposal"}
+                    <FileText className="h-3.5 w-3.5 mr-1" />{b.convertedContractId ? "Open contract" : "View proposal"}
                   </Button>
-                ) : null} />
+                </>) : null} />
             </TabsContent>
           )}
           <TabsContent value="applications"><MyApplicationList apps={apps} loading={myApps.isLoading} onOpen={setOpenId} /></TabsContent>
@@ -2505,10 +2509,10 @@ function ContractorBidPanel({ post, onNavigate }: { post: JobPost; onNavigate: J
     return (
       <Card className="mt-3 border-green-300"><CardContent className="p-4 space-y-2">
         <p className="flex items-center gap-2 font-medium"><CheckCircle className="h-4 w-4 text-green-600" />You were awarded this work</p>
-        <p className="text-sm text-muted-foreground">Your submission became a contractor proposal. Review and accept it to move to a contract.</p>
+        <p className="text-sm text-muted-foreground">The company approved your proposal. You don't need to submit anything again. You will get an email when the contract is ready to sign.</p>
         {existing.convertedProposalId && (
           <Button size="sm" onClick={() => onNavigate(existing.convertedContractId ? "contracts" : "proposals", existing.convertedContractId ?? existing.convertedProposalId!)} data-testid="btn-my-bid-open-proposal">
-            <FileText className="h-3.5 w-3.5 mr-1" />{existing.convertedContractId ? "Open contract" : "Review proposal"}
+            <FileText className="h-3.5 w-3.5 mr-1" />{existing.convertedContractId ? "Open contract" : "View proposal"}
           </Button>
         )}
       </CardContent></Card>

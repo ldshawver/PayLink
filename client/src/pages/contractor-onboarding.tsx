@@ -18,12 +18,13 @@ import { EsignTemplatesCard } from "@/components/contractor-onboarding/esign-tem
 import { PrivateDocsButton } from "@/components/contractor-onboarding/private-docs-dialog";
 import { ReviewQueueCard } from "@/components/contractor-onboarding/review-queue";
 import { ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
+import { onboardingNext } from "@/lib/onboarding-next";
 import { FileSignature, Loader2, Mail, UserPlus } from "lucide-react";
 
 type Step = { key: string; title: string; status: string; assignedToRole: string };
 type Row = {
   workerId: string; onboardingId: string; firstName: string; lastName: string; email: string | null;
-  employeeNumber: string | null; status: string; createdAt: string; steps: Step[];
+  employeeNumber: string | null; status: string; createdAt: string; steps: Step[]; emailVerified?: boolean;
 };
 
 /** Server-derived delivery status of one onboarding document (esign.ts deriveDeliveryStatus). */
@@ -86,7 +87,7 @@ export default function ContractorOnboardingPage() {
   };
 
   const { data, isLoading } = useQuery<Row[]>({
-    queryKey: ["/api/contractor-onboarding", companyId], queryFn: () => getScoped("/api/contractor-onboarding"), enabled: !needsCompany,
+    queryKey: ["/api/contractor-onboarding", companyId], queryFn: () => getScoped("/api/contractor-onboarding"), enabled: !needsCompany, refetchInterval: 60000,
   });
 
   const create = useMutation({
@@ -275,21 +276,28 @@ export default function ContractorOnboardingPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Number</TableHead><TableHead>Name</TableHead><TableHead>Status</TableHead><TableHead>Checklist</TableHead>{isAdmin && <TableHead />}
+                    <TableHead>Number</TableHead><TableHead>Name</TableHead><TableHead>Status</TableHead><TableHead>Next step</TableHead><TableHead>Checklist</TableHead>{isAdmin && <TableHead />}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.map((r) => {
                     const done = r.steps.filter((s) => s.status === "completed").length;
+                    const next = onboardingNext(r, esignState?.[r.onboardingId]);
                     return (
                       <TableRow key={r.onboardingId} data-testid={`row-onboarding-${r.onboardingId}`}>
                         <TableCell className="font-mono">{r.employeeNumber}</TableCell>
-                        <TableCell>{r.firstName} {r.lastName}<div className="text-xs text-muted-foreground">{r.email}</div></TableCell>
-                        <TableCell><Badge variant="secondary">{STATUS_LABEL[r.status] ?? r.status}</Badge></TableCell>
+                        <TableCell>{r.firstName} {r.lastName}<div className="text-xs text-muted-foreground">{r.email}</div>
+                          <div className="text-xs text-muted-foreground" data-testid={`text-email-verified-${r.onboardingId}`}>{r.emailVerified ? "Email verified" : "Email not verified yet"}</div></TableCell>
+                        <TableCell><Badge variant={r.status === "invite_failed" ? "destructive" : "secondary"}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
+                          {r.status === "invite_failed" && <p className="text-xs text-destructive mt-1">The email server did not accept the invitation. Check the address, then send it again.</p>}</TableCell>
+                        <TableCell className="text-sm max-w-64" data-testid={`text-next-${r.onboardingId}`}>
+                          <span className="font-medium">{next.who}</span>
+                          <div className="text-xs text-muted-foreground">{next.action}</div>
+                        </TableCell>
                         <TableCell>
                           <span className="text-sm">{done} of {r.steps.length} complete</span>
                           <ul className="mt-1 text-xs text-muted-foreground space-y-0.5">
-                            {r.steps.filter((s) => s.status !== "completed").map((s) => <li key={s.key}>• {s.title}</li>)}
+                            {r.steps.filter((s) => s.status !== "completed").map((s) => <li key={s.key}>• {s.title}{s.status === "submitted" ? " (received, needs review)" : ""}</li>)}
                           </ul>
                         </TableCell>
                         {isAdmin && (

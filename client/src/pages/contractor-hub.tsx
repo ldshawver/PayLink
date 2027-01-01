@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, Component } from "react";
+import { WorkflowNote, type Workflow } from "@/components/contractor-hub/workflow-note";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest, getCsrfToken } from "@/lib/queryClient";
@@ -113,6 +114,7 @@ interface Proposal {
   workflowLastEvent?: string | null;
   workflowError?: string | null;
   workflowStage?: string | null;
+  workflow?: Workflow;
 }
 
 interface ContractorBranding {
@@ -1131,16 +1133,16 @@ function ProposalDetailPanel({
   const latestCounter = negotiations.filter(n => n.status === "pending" && n.direction === "company_to_contractor").slice(-1)[0];
 
   const actionMutation = useMutation({
-    mutationFn: ({ action, body }: { action: string; body?: any }) =>
-      apiRequest("POST", `/api/contractor-proposals/${proposal.id}/${action}`, body || {}),
-    onSuccess: (_data, vars) => {
+    mutationFn: async ({ action, body }: { action: string; body?: any }) =>
+      (await apiRequest("POST", `/api/contractor-proposals/${proposal.id}/${action}`, body || {})).json().catch(() => null),
+    onSuccess: (data: any, vars) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-contracts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-invoices"] });
       refetchEvents();
       setRejectOpen(false); setRevisionOpen(false); setCounterOpen(false);
       setCommentText("");
-      toast({ title:
-        vars.action === "accept" ? "Proposal approved" :
+      toast(vars.action === "accept" ? approvalToast(data) : { title:
         vars.action === "reject" ? "Proposal rejected" :
         vars.action === "request-revision" ? "Revision requested" :
         vars.action === "counter" ? "Counter offer sent" :
@@ -1159,12 +1161,12 @@ function ProposalDetailPanel({
   });
 
   const repairContractMutation = useMutation({
-    mutationFn: () => apiRequest("POST", `/api/contractor-proposals/${proposal.id}/repair-contract`, {}),
+    mutationFn: async () => (await apiRequest("POST", `/api/contractor-proposals/${proposal.id}/repair-contract`, {})).json(),
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-proposals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-contracts"] });
       refetchEvents();
-      toast({ title: data?.repaired ? "Missing contract created" : "Proposal re-linked to contract" });
+      toast({ title: data?.contractPhase?.sent ? "Contract sent for signature" : data?.repaired ? "Missing contract created" : "Proposal linked to its contract", description: data?.contractPhase && !data.contractPhase.sent ? data.contractPhase.message : undefined });
       onRefresh();
     },
     onError: (e: any) => toast({ title: e?.message || "Failed to repair contract", variant: "destructive" }),
@@ -1485,6 +1487,7 @@ function ProposalDetailPanel({
 
         {isFinalizedProposal && (
           <div className="shrink-0 border-b bg-muted/20 px-6 py-3" data-testid="panel-proposal-workflow-diagnostics">
+            <div className="mb-2"><WorkflowNote workflow={proposal.workflow} viewer={isAdmin ? "administrator" : "contractor"} /></div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
               <div><span className="text-muted-foreground">Proposal ID</span><div className="font-mono truncate">{proposal.id}</div></div>
               <div><span className="text-muted-foreground">Contract ID</span><div className="font-mono truncate">{proposalContractId || "Missing"}</div></div>
@@ -5020,8 +5023,9 @@ function ContractDetailPanel({
   const canSendViaDocumenso = canShowSignatureActions;
   const documensoDisabledReason = getDocumensoDisabledReason({
     role: currentUserRole,
-    signerCount: signers.length,
-    signerEmailCount,
+    // A draft with no signers can still be sent: the server adds the contractor and the company's authorized signer.
+    signerCount: signers.length || (contract.status === "draft" ? 1 : 0),
+    signerEmailCount: signers.length ? signerEmailCount : contract.status === "draft" ? 1 : 0,
     isPending: sendViaDocumensoMutation.isPending,
   });
   // Manual Activate is reserved for imported/manual (non-Documenso) contracts — a Documenso-backed
@@ -5051,6 +5055,7 @@ function ContractDetailPanel({
                 <ContractBadge status={contract.status} />
                 {isExpiringSoon && <span className="text-xs bg-orange-100 text-orange-700 rounded px-1.5 py-0.5">Expiring in {daysUntilExpiry}d</span>}
               </div>
+              <WorkflowNote workflow={(contract as any).workflow} viewer={isAdmin ? "administrator" : "contractor"} showContractLink={false} />
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
               {/* Single primary signing action. */}
@@ -5861,7 +5866,7 @@ function ContractsSection({ isAdmin, currentUserRole, reminderEntityIds = new Se
         <div className="text-center py-12 text-muted-foreground border border-dashed rounded-lg">
           <FileSignature className="h-10 w-10 mx-auto mb-3 opacity-30" />
           <p className="font-medium">{contracts.length === 0 ? "No contracts yet" : "No contracts match your filter"}</p>
-          <p className="text-xs mt-1">{contracts.length === 0 ? "Contracts are generated when an approved proposal is converted. Go to Proposals to approve and convert one." : "Try adjusting your search or filter."}</p>
+          <p className="text-xs mt-1">{contracts.length === 0 ? "A contract is created automatically when a proposal is approved." : "Try adjusting your search or filter."}</p>
           {isAdmin && contracts.length === 0 && onCreateProposal && (
             <Button variant="outline" size="sm" className="mt-3" onClick={onCreateProposal} data-testid="btn-admin-contract-proposal">
               <Plus className="h-4 w-4 mr-1" /> Create Proposal (converts to contract)
@@ -5900,6 +5905,7 @@ function ContractsSection({ isAdmin, currentUserRole, reminderEntityIds = new Se
                       {c.endDate && <><span>·</span><span>End {fmtDate(c.endDate)}</span></>}
                       {totalVal && <><span>·</span><span className="font-semibold text-foreground">{fmt(totalVal)}</span></>}
                     </div>
+                    <WorkflowNote workflow={(c as any).workflow} viewer={isAdmin ? "administrator" : "contractor"} showContractLink={false} />
                   </div>
                   <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />
                 </div>
@@ -8705,6 +8711,12 @@ const NAV_ITEMS: { id: HubSection; label: string; icon: React.FC<{ className?: s
   { id: "trade", label: "Trade Comp", icon: ArrowLeftRight },
 ];
 
+/** What approving did: the contract exists, and was either sent or needs something first. */
+function approvalToast(data: any): { title: string; description?: string } {
+  const phase = data?.contractPhase;
+  return phase?.sent ? { title: "Approved. Contract sent for signature" } : { title: "Approved. Contract created", description: phase?.message };
+}
+
 export default function ContractorHubPage() {
   const { toast } = useToast();
   const initialSection = (() => {
@@ -8819,12 +8831,13 @@ export default function ContractorHubPage() {
   });
 
   const proposalActionMutation = useMutation({
-    mutationFn: ({ id, action, body }: { id: string; action: string; body?: any }) =>
-      apiRequest("POST", `/api/contractor-proposals/${id}/${action}`, body || {}),
-    onSuccess: () => {
+    mutationFn: async ({ id, action, body }: { id: string; action: string; body?: any }) =>
+      (await apiRequest("POST", `/api/contractor-proposals/${id}/${action}`, body || {})).json().catch(() => null),
+    onSuccess: (data: any, vars) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contractor-contracts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contractor-invoices"] });
-      toast({ title: "Done" });
+      toast(vars.action === "accept" ? approvalToast(data) : { title: "Done" });
     },
     onError: (e: any) => toast({ title: e?.message || "Action failed", variant: "destructive" }),
   });
@@ -9182,6 +9195,7 @@ export default function ContractorHubPage() {
                                     <span>·</span>
                                     <span className="font-semibold text-foreground">{fmt(proposal.amount)}</span>
                                   </div>
+                                  <WorkflowNote workflow={proposal.workflow} viewer="administrator" />
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                                   <Button size="sm" variant="ghost" className="h-8 px-2 text-green-600 text-xs" onClick={() => proposalActionMutation.mutate({ id: proposal.id, action: "accept" })} disabled={proposalActionMutation.isPending} data-testid={`btn-accept-awaiting-${proposal.id}`}>
@@ -9234,6 +9248,7 @@ export default function ContractorHubPage() {
                                 <span className="font-semibold text-foreground">{fmt(proposal.amount)}</span>
                               </div>
                               {proposal.description && <p className="text-xs text-muted-foreground mt-1 truncate">{proposal.description}</p>}
+                              <WorkflowNote workflow={proposal.workflow} viewer={isAdmin ? "administrator" : "contractor"} />
                             </div>
                             <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                               {isAdmin && proposal.status === "approved" && proposalLifecycleGroup !== 'archived' && (

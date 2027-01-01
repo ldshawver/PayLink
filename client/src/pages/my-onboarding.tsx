@@ -24,7 +24,7 @@ const STEP_STATUS: Record<string, string> = {
  */
 export default function MyOnboardingPage() {
   const { toast } = useToast();
-  const { data, isLoading, error } = useQuery<Mine>({ queryKey: ["/api/my-onboarding"], retry: false });
+  const { data, isLoading, error } = useQuery<Mine>({ queryKey: ["/api/my-onboarding"], retry: false, refetchInterval: 20000, refetchOnWindowFocus: true });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["/api/my-onboarding"] });
 
   const sign = useMutation({

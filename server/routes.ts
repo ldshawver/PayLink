@@ -149,6 +149,7 @@ import { notifyStaffWhenReadySafe } from "./contractor-onboarding/completion";
 import { isContractorOnboarding, listReviewQueue, normalizeReviewInput, reauthenticateReviewer, reviewOnboarding } from "./contractor-onboarding/review";
 import { provisionDemoTenant } from "./demo-seed";
 import { copyPublishedScheduleWeek } from "./schedule-copy-week";
+import { attachWorkflow, contractSendBlockers, ensureContractForProposal, ensureRequiredSigners, inTransaction, withContractSendLock } from "./contractor-marketplace/contract-phase";
 import { autoCreateProposalBackedInvoice, buildContractDocumensoReturnUrl, buildContractSigningUrl, canSignContract, findSignerSpecificDocumensoLink, resolveDocumensoSenderIdentity } from "./contract-signing-flow";
 import { assertContractorTradeCreditsPrintable, calculateContractorTradeSettlement } from "./contractor-trade-compensation";
 import { buildMicrString, buildFractionalRouting, formatCheckNumber } from "./check-micr";
@@ -167,7 +168,7 @@ import {
 } from "./expense-payments";
 import { renderPaymentDocumentPdf, type PaymentDocInput } from "./payment-documents";
 import {
-  jobBoardSchemaReady, listBidsForReview, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
+  jobBoardSchemaReady, listBidsForReview, notifyCompanyAdmins, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
   createPost, listPostsForAdmin, getPost, updatePost, transitionPost, listPostEvents,
   listAvailablePosts, listMyBids, createBid, updateBid, submitBid, withdrawBid, listBidVersions,
   listBidsForPost, reviewBid, awardBid, inviteContractors, listInvitations, revokeInvitation,
@@ -15293,13 +15294,17 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   }));
 
   // ── Contractor path: proposals (contractor postings only) ──
+  async function bidsWithWorkflow(r: any, admin: boolean) {
+    if (!r.ok || !Array.isArray(r.body)) return r;
+    return { ...r, body: await attachWorkflow((db as any).$client, r.body, { admin, esignReady: validateDocumensoConfig().ok, ids: (b: any) => ({ proposalId: b.convertedProposalId, contractId: b.convertedContractId }) }) };
+  }
   app.get("/api/contractor-job-bids/mine", requireAuth, JOB_FEATURE, jobBoardRoute("my proposals", async (_req, res, actor) => {
-    sendJobBoard(res, await listMyBids(jobBoardDeps, actor));
+    sendJobBoard(res, await bidsWithWorkflow(await listMyBids(jobBoardDeps, actor), false));
   }));
   // Contractor Hub → Proposals: submitted proposals across every posting the administrator manages.
   app.get("/api/contractor-job-bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("proposal review queue", async (req, res, actor) => {
     const requested = normalizeListCompanyId(req.query.companyId);
-    sendJobBoard(res, await listBidsForReview(jobBoardDeps, actor, { companyId: requested ?? null }));
+    sendJobBoard(res, await bidsWithWorkflow(await listBidsForReview(jobBoardDeps, actor, { companyId: requested ?? null }), true));
   }));
   app.get("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("list proposals", async (req, res, actor) => {
     sendJobBoard(res, await listBidsForPost(jobBoardDeps, actor, req.params.id));
@@ -15354,7 +15359,12 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   app.post("/api/contractor-job-bids/:bidId/request-revision", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, bidReview("request_revision"));
   app.post("/api/contractor-job-bids/:bidId/reject", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, bidReview("reject"));
   app.post("/api/contractor-job-bids/:bidId/award", requireAuth, JOB_FEATURE, JOB_ADMIN, requireCsrfToken, blockDemoWrites, contractorGate("bid_award", { record: "contractor_job_bids", param: "bidId" }), jobBoardRoute("award", async (req, res, actor) => {
-    sendJobBoard(res, await awardBid(jobBoardDeps, actor, req.params.bidId, String(req.get("Idempotency-Key") ?? "")));
+    const r: any = await awardBid(jobBoardDeps, actor, req.params.bidId, String(req.get("Idempotency-Key") ?? ""));
+    if (!r.ok || !r.body.contractId) return sendJobBoard(res, r);
+    if (!r.body.replayed) await archiveApprovedProposal(r.body.proposalId, actor.userId);
+    // A replay (lost response, retry) also continues here; sending is exactly-once per contract.
+    const contractPhase = await startContractPhase(r.body.contractId, actor.userId, getAppBaseUrl(req));
+    sendJobBoard(res, { ...r, body: { ...r.body, contractPhase } });
   }));
 
   // ── Employee path: applications (employee postings only; no proposal/contract/invoice linkage) ──
@@ -15647,7 +15657,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         `);
         rows = result.rows ?? (result as any);
       }
-      res.json(rows);
+      res.json(await attachWorkflow((db as any).$client, rows, { admin: isAdminRole, esignReady: validateDocumensoConfig().ok, ids: (p) => ({ proposalId: p.id, contractId: p.converted_to_contract_id }) }));
     } catch (e: any) {
       console.error("[contractor-proposals] fetch error:", e?.message, e?.stack);
       res.status(500).json({ message: "Failed to fetch proposals", detail: e?.message });
@@ -15672,6 +15682,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         WHERE status IN ('approved', 'converted_to_contract')
           AND converted_to_contract_id IS NULL
           AND deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM workers w WHERE w.id = contractor_proposals.contractor_id AND w.status = 'active')
           ${companyClause}
         LIMIT 50
       `);
@@ -15679,22 +15690,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         // PR 8 gate: never create a contract for a contractor whose onboarding is not verified.
         if (!(await gateAllowsStoredContractor("backfill_contract", p.contractor_id, p.company_id, { actorId: req.session.userId!, actor: "administrator" }))) { results.gateSkipped++; continue; }
         try {
-          const contractNumber = `CON-${Date.now()}-${p.id.slice(0, 6)}`;
-          const cRes = await db.execute(sql`
-            INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, contract_number, title, description, scope_of_work, payment_terms, total_value, currency, payment_type, trade_details, trade_value, start_date, contract_type, status, created_by_user_id, job_id, cost_center_id)
-            VALUES (${p.company_id}, ${p.contractor_id}, ${p.id}, ${contractNumber},
-              ${p.title || "Service Contract"}, ${p.description || null}, ${p.scope_of_work || null},
-              ${p.payment_terms || null}, ${p.amount || 0}, ${p.currency || "USD"},
-              ${p.payment_type || "monetary"}, ${p.trade_offered || null}, ${p.trade_value || null},
-              ${p.issue_date || null}, 'service', 'draft', ${req.session.userId},
-              ${p.job_id || null}, ${p.cost_center_id || null})
-            RETURNING id
-          `);
-          const newContractId = (cRes.rows[0] as any)?.id;
-          if (newContractId) {
-            await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${newContractId} WHERE id = ${p.id} AND converted_to_contract_id IS NULL`);
-            results.orphanContracts++;
-          }
+          const { created } = await inTransaction((db as any).$client, (c) => ensureContractForProposal(c, p.id, { actorUserId: req.session.userId! }));
+          if (created) results.orphanContracts++;
         } catch { results.errors++; }
       }
 
@@ -15827,6 +15824,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         WHERE status IN ('approved', 'converted_to_contract')
           AND converted_to_contract_id IS NULL
           AND deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM workers w WHERE w.id = contractor_proposals.contractor_id AND w.status = 'active')
           ${companyClause}
         LIMIT 100
       `);
@@ -15847,20 +15845,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           continue;
         }
         try {
-          const contractNumber = `CON-RPR-${Date.now()}-${p.id.slice(0, 6)}`;
-          const cRes = await db.execute(sql`
-            INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, contract_number, title, description, scope_of_work, payment_terms, total_value, currency, payment_type, trade_details, trade_value, start_date, contract_type, status, created_by_user_id, job_id, cost_center_id)
-            VALUES (${p.company_id}, ${p.contractor_id}, ${p.id}, ${contractNumber},
-              ${p.title || "Service Contract"}, ${p.description || null}, ${p.scope_of_work || null},
-              ${p.payment_terms || null}, ${p.amount || 0}, ${p.currency || "USD"},
-              ${p.payment_type || "monetary"}, ${p.trade_offered || null}, ${p.trade_value || null},
-              ${p.issue_date || null}, 'service', 'draft', ${req.session.userId},
-              ${p.job_id || null}, ${p.cost_center_id || null})
-            RETURNING *
-          `);
-          const newContract = cRes.rows[0] as any;
+          const { contract: newContract } = await inTransaction((db as any).$client, (c) => ensureContractForProposal(c, p.id, { actorUserId: req.session.userId!, numberPrefix: "CON-RPR" }));
           if (newContract?.id) {
-            await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${newContract.id} WHERE id = ${p.id} AND converted_to_contract_id IS NULL`);
             // Archive proposal PDF if missing
             if (!p.archived_document_id) {
               generateProposalPdf(p.id, p, req.session.userId!).then(async pp => {
@@ -15871,7 +15857,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
                 }
               }).catch(() => {});
             }
-            repaired.push({ proposalId: p.id, contractId: newContract.id, contractNumber });
+            repaired.push({ proposalId: p.id, contractId: newContract.id, contractNumber: newContract.contract_number });
           }
         } catch (err: any) {
           skipped.push({ proposalId: p.id, reason: err?.message || "unknown error" });
@@ -15907,28 +15893,18 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         const contract = existingContract.rows[0] as any;
         await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${contract.id}, updated_at = NOW() WHERE id = ${p.id} AND converted_to_contract_id IS NULL`).catch(() => {});
         await writeAuditLog({ actorUserId: req.session.userId!, targetResource: `contractor_proposal:${p.id}`, changeType: "repair_contract_relink", companyId: p.company_id || null, note: `Re-linked proposal to existing contract ${contract.id}` }).catch(() => {});
-        return res.json({ repaired: false, linked: true, contract });
+        const contractPhase = await startContractPhase(contract.id, req.session.userId!, getAppBaseUrl(req));
+        return res.json({ repaired: false, linked: true, contract, contractPhase });
       }
       if (p.converted_to_contract_id) {
         return res.status(409).json({ message: "Proposal already references a contract", contractId: p.converted_to_contract_id });
       }
       await autoSnapshot(req.params.id, p, "Repair missing contract requested", req.session.userId || null);
-      const contractNumber = `CON-RPR-${Date.now()}-${p.id.slice(0, 6)}`;
-      const cRes = await db.execute(sql`
-        INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, contract_number, title, description, scope_of_work, payment_terms, total_value, currency, payment_type, trade_details, trade_value, start_date, contract_type, status, created_by_user_id, job_id, cost_center_id)
-        VALUES (${p.company_id}, ${p.contractor_id}, ${p.id}, ${contractNumber},
-          ${p.title || "Service Contract"}, ${p.description || null}, ${p.scope_of_work || null},
-          ${p.payment_terms || null}, ${p.amount || 0}, ${p.currency || "USD"},
-          ${p.payment_type || "monetary"}, ${p.trade_offered || null}, ${p.trade_value || null},
-          ${p.issue_date || null}, 'service', 'draft', ${req.session.userId},
-          ${p.job_id || null}, ${p.cost_center_id || null})
-        RETURNING *
-      `);
-      const contract = cRes.rows[0] as any;
-      await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${contract.id}, updated_at = NOW() WHERE id = ${p.id} AND converted_to_contract_id IS NULL`);
+      const { contract } = await inTransaction((db as any).$client, (c) => ensureContractForProposal(c, p.id, { actorUserId: req.session.userId!, numberPrefix: "CON-RPR" }));
       await db.execute(sql`INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, actor_name, notes, ip_address) VALUES (${p.id}, 'contract_repaired', ${p.status}, ${p.status}, ${req.session.userId}, NULL, ${"Created missing contract " + contract.contract_number}, ${req.ip || null})`).catch(() => {});
       await writeAuditLog({ actorUserId: req.session.userId!, targetResource: `contractor_proposal:${p.id}`, changeType: "repair_contract_create", companyId: p.company_id || null, note: `Created missing contract ${contract.id}` }).catch(() => {});
-      res.status(201).json({ repaired: true, linked: true, contract });
+      const contractPhase = await startContractPhase(contract.id, req.session.userId!, getAppBaseUrl(req));
+      res.status(201).json({ repaired: true, linked: true, contract, contractPhase });
     } catch (e: any) {
       res.status(500).json({ message: "Repair failed: " + (e?.message || String(e)) });
     }
@@ -16311,6 +16287,50 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
     } catch (e) { res.status(500).json({ message: "Failed to submit proposal" }); }
   });
 
+  /** File the approved proposal's PDF (read-only reference for both sides). Best effort. */
+  async function archiveApprovedProposal(proposalId: string, userId: string): Promise<string | null> {
+    const row = firstRow<any>(await db.execute(sql`SELECT * FROM contractor_proposals WHERE id = ${proposalId}`));
+    const pdfPath = row ? await generateProposalPdf(proposalId, row, userId).catch((e: unknown) => { console.warn("[Proposal accept] PDF generation failed:", e instanceof Error ? e.message : String(e)); return null; }) : null;
+    if (!pdfPath) { console.warn("[Proposal accept] DMS record may be missing for proposal", proposalId); return null; }
+    const damRes = await db.execute(sql`SELECT id FROM dam_documents WHERE linked_entity_type = 'proposal' AND linked_entity_id = ${proposalId} AND document_type = 'proposal_pdf' ORDER BY created_at DESC LIMIT 1`).catch(() => null);
+    await db.execute(sql`UPDATE contractor_proposals SET archived_to_documents_at = NOW(), archived_document_id = ${(damRes?.rows[0] as any)?.id || null} WHERE id = ${proposalId}`).catch(() => {});
+    return pdfPath;
+  }
+
+  /**
+   * After an administrator approved a proposal: send its contract for signature when everything
+   * needed is in place, otherwise leave the draft and give the administrator the exact task.
+   * Safe to repeat: only a draft contract is sent, once at a time. Never throws.
+   */
+  async function startContractPhase(contractId: string, actorUserId: string, appBaseUrl: string): Promise<{ contractId: string; sent: boolean; message: string; blockers: Array<{ code: string; message: string }> }> {
+    const pool = (db as any).$client;
+    try {
+      const contract = firstRow<any>(await db.execute(sql`SELECT * FROM contractor_contracts WHERE id = ${contractId}`));
+      if (!contract) return { contractId, sent: false, message: "The contract could not be found.", blockers: [] };
+      if (contract.status !== "draft") return { contractId, sent: !!contract.sent_at, message: `The contract is ${String(contract.status).replace(/_/g, " ")}.`, blockers: [] };
+      const blockers = await contractSendBlockers(pool, contractId, { esignReady: validateDocumensoConfig().ok, preferredUserIds: [actorUserId] });
+      if (!(await gateAllowsStoredContractor("contract_send_for_signature", contract.contractor_id, contract.company_id, { actorId: actorUserId, actor: "administrator" }))) {
+        blockers.push({ code: "contractor_onboarding_incomplete", message: "Finish the contractor's onboarding." });
+      }
+      let error: string | null = null;
+      if (!blockers.length) {
+        const r = await sendContractForSignature(contractId, actorUserId, appBaseUrl);
+        if (r.status === 200) return { contractId, sent: true, message: "The contract was sent for signature.", blockers: [] };
+        if (r.body?.code === "send_in_progress") return { contractId, sent: false, message: r.body.message, blockers: [] };
+        error = String(r.body?.message || "The signature request could not be sent.");
+      }
+      const message = error ?? blockers.map((b) => b.message).join(" ");
+      await notifyCompanyAdmins(pool, {
+        companyId: contract.company_id, type: error ? "contract_send_failed" : "contract_needs_setup", title: `${error ? "Contract not sent" : "Contract needs your attention"}: ${contract.title}`,
+        body: message, entityType: "contract", entityId: contractId, actionUrl: `/app/contractor-hub?section=contracts&id=${contractId}`,
+      });
+      return { contractId, sent: false, message, blockers };
+    } catch (e: unknown) {
+      console.error("[Contract phase] failed for contract", contractId, e instanceof Error ? e.message : String(e));
+      return { contractId, sent: false, message: "The contract was created but could not be sent. Open it and send it again.", blockers: [] };
+    }
+  }
+
   // POST /api/contractor-proposals/:id/accept — admin/manager accepts the proposal
   app.post("/api/contractor-proposals/:id/accept", requireAuth, requireRole("admin", "manager"), contractorGate("proposal_accept", { record: "contractor_proposals", param: "id" }), async (req, res) => {
     try {
@@ -16324,13 +16344,37 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       if (!["submitted", "sent", "viewed", "countered", "negotiated"].includes(proposal.status || "")) return res.status(400).json({ message: "Proposal cannot be accepted from its current status" });
       const oldStatus = proposal.status;
       await autoSnapshot(req.params.id, proposal, `Approved by ${user?.username || "reviewer"}`, userId);
-      await db.execute(sql`
-        UPDATE contractor_proposals SET status = 'approved', reviewed_by_user_id = ${userId}, reviewed_at = NOW(), updated_at = NOW()
-        WHERE id = ${req.params.id}
-      `);
-      await db.execute(sql`INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, actor_name, ip_address) VALUES (${req.params.id}, 'approved', ${oldStatus}, 'approved', ${userId}, ${user?.username || null}, ${req.ip || null})`);
+      // The approval and its contract commit together: a proposal is never left approved without one.
+      let autoContract: any;
+      try {
+        autoContract = await inTransaction((db as any).$client, async (c) => {
+          const upd = await c.query(
+            `UPDATE contractor_proposals SET status = 'approved', reviewed_by_user_id = $2, reviewed_at = now(), updated_at = now() WHERE id = $1 AND status = $3`,
+            [req.params.id, userId, oldStatus]);
+          if (!upd.rowCount) return null; // another request approved or changed it first
+          await c.query(
+            `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, actor_name, ip_address) VALUES ($1,'approved',$2,'approved',$3,$4,$5)`,
+            [req.params.id, oldStatus, userId, user?.username || null, req.ip || null]);
+          const made = await ensureContractForProposal(c, req.params.id, { actorUserId: userId });
+          if (made.created) {
+            await c.query(
+              `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes) VALUES ($1,'contract_created','approved','approved',$2,$3)`,
+              [req.params.id, userId, `Contract ${made.contract.contract_number}`]);
+          }
+          return made.contract;
+        });
+      } catch (contractErr: unknown) {
+        console.error("[Proposal accept] Auto-contract creation failed:", contractErr instanceof Error ? contractErr.message : String(contractErr));
+        createWorkflowException({
+          title: `Auto-contract creation failed for proposal ${req.params.id}`,
+          errorMessage: contractErr instanceof Error ? contractErr.message : String(contractErr),
+          companyId: proposal.company_id, route: req.path, context: { proposalId: req.params.id },
+        }).catch(() => {});
+        return res.status(500).json({ message: "The contract could not be created, so the proposal was not approved. Nothing changed. Please try again." });
+      }
+      if (!autoContract) return res.status(409).json({ message: "This proposal was just updated by someone else. Refresh to see its current status." });
       const updated = await db.execute(sql`SELECT * FROM contractor_proposals WHERE id = ${req.params.id}`);
-      createContractorNotification({ workerId: proposal.contractor_id, notificationType: "proposal_approved", title: `Proposal Approved: ${proposal.title || proposal.proposal_number}`, body: "Your proposal has been approved.", entityType: "proposal", entityId: req.params.id, actionUrl: `/app/contractor-hub?section=proposals&id=${req.params.id}` }).catch(() => {});
+      createContractorNotification({ workerId: proposal.contractor_id, notificationType: "proposal_approved", title: `Proposal Approved: ${proposal.title || proposal.proposal_number}`, body: "Your proposal has been approved. The company is preparing your contract; you will be asked to sign it.", entityType: "proposal", entityId: req.params.id, actionUrl: `/app/contractor-hub?section=proposals&id=${req.params.id}` }).catch(() => {});
       // Email contractor
       try {
         const { sendGenericNotificationEmail } = await import("./notifications.js");
@@ -16354,76 +16398,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       } catch (emailErr) { console.warn("[Proposal accept] Contractor email failed:", emailErr); }
       // Generate PDF and store in DMS — awaited so failure is deterministically logged
       const acceptedProposal = firstRow<ProposalRow & { id: string }>(updated) || proposal;
-      const pdfPath = await generateProposalPdf(req.params.id, acceptedProposal, userId).catch((e: unknown) => { console.warn("[Proposal accept] PDF generation failed:", e instanceof Error ? e.message : String(e)); return null; });
-      if (!pdfPath) console.warn("[Proposal accept] DMS record may be missing for proposal", req.params.id);
-      if (pdfPath) {
-        const damRes = await db.execute(sql`SELECT id FROM dam_documents WHERE linked_entity_type = 'proposal' AND linked_entity_id = ${req.params.id} AND document_type = 'proposal_pdf' ORDER BY created_at DESC LIMIT 1`).catch(() => null);
-        const damDocId = (damRes?.rows[0] as any)?.id || null;
-        await db.execute(sql`UPDATE contractor_proposals SET archived_to_documents_at = NOW(), archived_document_id = ${damDocId} WHERE id = ${req.params.id}`).catch(() => {});
-      }
+      const pdfPath = await archiveApprovedProposal(req.params.id, userId);
 
-      // ── Auto-create draft contract on proposal approval ──────────────────────
-      const freshPropRes = await db.execute(sql`SELECT converted_to_contract_id FROM contractor_proposals WHERE id = ${req.params.id}`).catch(() => null);
-      const existingAutoContractRes = await db.execute(sql`SELECT id FROM contractor_contracts WHERE proposal_id = ${req.params.id} ORDER BY created_at ASC LIMIT 1`).catch(() => null);
-      const existingAutoContractId = (existingAutoContractRes?.rows[0] as any)?.id || null;
-      const alreadyHasContract = (freshPropRes?.rows[0] as any)?.converted_to_contract_id || existingAutoContractId;
-      if (existingAutoContractId && !(freshPropRes?.rows[0] as any)?.converted_to_contract_id) {
-        await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${existingAutoContractId}, updated_at = NOW() WHERE id = ${req.params.id} AND converted_to_contract_id IS NULL`).catch(() => {});
-      }
-      if (!alreadyHasContract) {
-        try {
-          const contractNumber = `CON-${Date.now()}`;
-          const autoContractRes = await db.execute(sql`
-            INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, contract_number, title, description, scope_of_work, payment_terms, total_value, currency, payment_type, trade_details, trade_value, start_date, contract_type, status, created_by_user_id, job_id, cost_center_id)
-            VALUES (
-              ${acceptedProposal.company_id}, ${acceptedProposal.contractor_id}, ${req.params.id},
-              ${contractNumber},
-              ${acceptedProposal.title || "Service Contract"},
-              ${acceptedProposal.description || null},
-              ${(acceptedProposal as any).scope_of_work || null},
-              ${(acceptedProposal as any).payment_terms || null},
-              ${(acceptedProposal as any).amount || 0},
-              ${(acceptedProposal as any).currency || "USD"},
-              ${(acceptedProposal as any).payment_type || "monetary"},
-              ${(acceptedProposal as any).trade_offered || null},
-              ${(acceptedProposal as any).trade_value || null},
-              ${(acceptedProposal as any).issue_date || null},
-              'service', 'draft', ${userId},
-              ${(acceptedProposal as any).job_id || null},
-              ${(acceptedProposal as any).cost_center_id || null}
-            )
-            RETURNING *
-          `);
-          const autoContract = autoContractRes.rows[0] as any;
-          if (autoContract?.id) {
-            await db.execute(sql`UPDATE contractor_proposals SET converted_to_contract_id = ${autoContract.id} WHERE id = ${req.params.id}`).catch(() => {});
-            createContractorNotification({
-              workerId: acceptedProposal.contractor_id,
-              companyId: acceptedProposal.company_id,
-              notificationType: "proposal_converted_contract",
-              title: `Contract Ready for Signature: ${autoContract.title}`,
-              body: `Your proposal has been approved and a draft contract (${contractNumber}) is ready for review and signature.`,
-              entityType: "contract", entityId: autoContract.id,
-              actionUrl: `/app/contractor-hub?section=contracts&id=${autoContract.id}`,
-            }).catch(() => {});
-            console.log(`[Proposal accept] Auto-created contract ${contractNumber} for proposal ${req.params.id}`);
-          }
-        } catch (contractErr: unknown) {
-          console.error("[Proposal accept] Auto-contract creation failed:", contractErr);
-          createWorkflowException({
-            title: `Auto-contract creation failed for proposal ${req.params.id}`,
-            errorMessage: contractErr instanceof Error ? contractErr.message : String(contractErr),
-            companyId: acceptedProposal.company_id,
-            route: req.path,
-            context: { proposalId: req.params.id },
-          }).catch(() => {});
-        }
-      }
+      const contractPhase = await startContractPhase(autoContract.id, userId, getAppBaseUrl(req));
 
       const returnedProp = firstRow<ProposalRow & { id: string }>(
         await db.execute(sql`SELECT * FROM contractor_proposals WHERE id = ${req.params.id}`)
       ) || acceptedProposal;
-      res.json({ ...returnedProp, _pdfGenerated: !!pdfPath });
+      res.json({ ...returnedProp, _pdfGenerated: !!pdfPath, contractId: autoContract.id, contractPhase });
     } catch (e) { res.status(500).json({ message: "Failed to accept proposal" }); }
   });
 
@@ -18195,36 +18177,13 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         return res.status(200).json(existingContract || { id: contractId, proposal_id: prop.id, duplicatePrevented: true });
       }
 
-      const contractNumber = `CON-${Date.now()}`;
-      // Allow caller to override any field; fall back to proposal values
-      const {
-        title, description, scopeOfWork, paymentTerms, totalValue, startDate, endDate,
-        contractType, specialTerms, bodyMarkdown
-      } = req.body;
-
-      const contractRes = await db.execute(sql`
-        INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, contract_number, title, description, scope_of_work, payment_terms, total_value, currency, payment_type, trade_details, trade_value, start_date, end_date, contract_type, special_terms, body_markdown, status, created_by_user_id, job_id, cost_center_id)
-        VALUES (
-          ${prop.company_id}, ${prop.contractor_id}, ${prop.id}, ${contractNumber},
-          ${title || prop.title || "Service Contract"},
-          ${description || prop.description},
-          ${scopeOfWork || prop.scope_of_work},
-          ${paymentTerms || prop.payment_terms},
-          ${totalValue || prop.amount},
-          ${prop.currency || "USD"},
-          ${prop.payment_type || "monetary"},
-          ${prop.trade_offered}, ${prop.trade_value},
-          ${startDate || prop.issue_date},
-          ${endDate || null},
-          ${contractType || "service"},
-          ${specialTerms || null},
-          ${bodyMarkdown || null},
-          'draft', ${req.session.userId},
-          ${prop.job_id || null}, ${prop.cost_center_id || null}
-        )
-        RETURNING *
-      `);
-      const contract = contractRes.rows[0] as any;
+      // The caller may set any of these; the proposal's agreed values fill the rest.
+      const { title, description, scopeOfWork, paymentTerms, totalValue, startDate, endDate, contractType, specialTerms, bodyMarkdown } = req.body;
+      const { contract, created } = await inTransaction((db as any).$client, (c) => ensureContractForProposal(c, prop.id, {
+        actorUserId: req.session.userId!, overrides: { title, description, scopeOfWork, paymentTerms, totalValue, startDate, endDate, contractType, specialTerms, bodyMarkdown },
+      }));
+      if (!created) return res.status(200).json(contract);
+      const contractNumber = contract.contract_number;
 
       await db.execute(sql`UPDATE contractor_proposals SET status = 'converted_to_contract', converted_to_contract_id = ${contract.id} WHERE id = ${req.params.id}`);
 
@@ -18434,7 +18393,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           : await db.execute(sql`SELECT cc.*, w.first_name || ' ' || w.last_name AS contractor_name, co.name AS company_name FROM contractor_contracts cc LEFT JOIN workers w ON w.id = cc.contractor_id LEFT JOIN companies co ON co.id = cc.company_id WHERE cc.contractor_id = ${wId} AND cc.is_archived IS NOT TRUE ${completedFilterC} ORDER BY cc.created_at DESC`);
         rows = result.rows;
       }
-      res.json(rows);
+      res.json(await attachWorkflow((db as any).$client, rows as any[], { admin: isAdmin, esignReady: validateDocumensoConfig().ok, ids: (c) => ({ proposalId: c.proposal_id, contractId: c.id }) }));
     } catch (e: any) { res.status(500).json({ message: "Failed to fetch contracts" }); }
   });
 
@@ -18472,7 +18431,8 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const invoiceInfo = (await db.execute(sql`SELECT id, status FROM contractor_invoices WHERE contract_id = ${req.params.id} AND company_id = ${contract.company_id} ORDER BY created_at DESC LIMIT 1`)).rows[0] as any;
       const documensoInfo = (await db.execute(sql`SELECT documenso_document_id, status, raw_response FROM documenso_signature_requests WHERE document_type = 'contract' AND related_record_id = ${req.params.id} AND company_id = ${contract.company_id} ORDER BY created_at DESC LIMIT 1`).catch(() => ({ rows: [] } as any))).rows[0] as any;
       const rawResponse = typeof documensoInfo?.raw_response === "string" ? JSON.parse(documensoInfo.raw_response || "{}") : (documensoInfo?.raw_response || {});
-      res.json({ ...contract, signers: signers.rows, approved_proposal_title: proposalInfo?.title || null, approved_proposal_number: proposalInfo?.proposal_number || null, invoice_id: invoiceInfo?.id || null, invoice_status: invoiceInfo?.status || null, documenso_document_id: documensoInfo?.documenso_document_id || null, documenso_signing_url: rawResponse?.signingUrl || rawResponse?.signing_url || rawResponse?.documentUrl || rawResponse?.document_url || null, signed_document_url: rawResponse?.signedDocumentUrl || rawResponse?.signed_document_url || null });
+      const [{ workflow }] = await attachWorkflow((db as any).$client, [{ id: contract.id, proposalId: contract.proposal_id } as any], { admin: isAdmin, esignReady: validateDocumensoConfig().ok, ids: (c: any) => ({ proposalId: c.proposalId, contractId: c.id }) });
+      res.json({ ...contract, workflow, signers: signers.rows, approved_proposal_title: proposalInfo?.title || null, approved_proposal_number: proposalInfo?.proposal_number || null, invoice_id: invoiceInfo?.id || null, invoice_status: invoiceInfo?.status || null, documenso_document_id: documensoInfo?.documenso_document_id || null, documenso_signing_url: rawResponse?.signingUrl || rawResponse?.signing_url || rawResponse?.documentUrl || rawResponse?.document_url || null, signed_document_url: rawResponse?.signedDocumentUrl || rawResponse?.signed_document_url || null });
     } catch (e: any) { res.status(500).json({ message: "Failed to fetch contract" }); }
   });
 
@@ -20733,18 +20693,28 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const contractId = req.params.id;
       const contract = await assertContractCompanyAccess(contractId, req.session.userId!);
       if (!contract) return res.status(403).json({ message: "Access denied or contract not found" });
+      const r = await sendContractForSignature(contractId, req.session.userId!, getAppBaseUrl(req));
+      res.status(r.status).json(r.body);
+    } catch (e: any) { res.status(500).json({ message: "Failed to send for signature: " + (e?.message || "unknown error") }); }
+  });
+
+  async function deliverContractForSignature(contractId: string, actorUserId: string, appBaseUrl: string): Promise<{ status: number; body: any }> {
+    const reply = (status: number, body: any) => ({ status, body });
+    try {
+      const contract = firstRow<any>(await db.execute(sql`SELECT * FROM contractor_contracts WHERE id = ${contractId}`));
+      if (!contract) return reply(404, { message: "Contract not found" });
       if (!["draft", "pending", "awaiting_signatures", "sent", "partially_signed"].includes(contract.status)) {
-        return res.status(400).json({ message: `Cannot send a contract in '${contract.status}' status for signature` });
+        return reply(400, { message: `Cannot send a contract in '${contract.status}' status for signature` });
       }
       const signersRes = await db.execute(sql`SELECT * FROM contract_signers WHERE contract_id = ${contractId} AND status IN ('pending','sent','viewed','unsent','draft','failed') ORDER BY "order" ASC`);
       const signers = signersRes.rows as any[];
       const seenEmails = new Set<string>();
-      const senderUser = await storage.getUser(req.session.userId!);
+      const senderUser = await storage.getUser(actorUserId);
       const senderWorker = senderUser?.workerId ? await storage.getWorker(senderUser.workerId) : null;
       const senderCompany = await storage.getCompany(contract.company_id);
       const senderIdentity = resolveDocumensoSenderIdentity({ user: senderUser, worker: senderWorker, company: senderCompany });
       if (senderIdentity.source === "fallback") {
-        return res.status(400).json({ message: "Cannot send for signature: no valid sender identity (worker, user, or company) is configured for this company. Configure a sender before sending." });
+        return reply(400, { message: "Cannot send for signature: no valid sender identity (worker, user, or company) is configured for this company. Configure a sender before sending." });
       }
       const recipients = signers.filter(s => {
         const email = normalizeSignerEmail(s.email);
@@ -20753,7 +20723,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         return true;
       }).map((s, i) => ({ name: s.name as string, email: normalizeSignerEmail(s.email) || s.email as string, role: "SIGNER" as const, routingOrder: i + 1 }));
       if (recipients.length === 0) {
-        return res.status(400).json({ message: "Add at least one signer with an email address before sending for signature." });
+        return reply(400, { message: "Add at least one signer with an email address before sending for signature." });
       }
 
       const existingReqRes = await db.execute(sql`
@@ -20769,7 +20739,6 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
       const existingReq = existingReqRes.rows[0] as any;
 
       const { sendDocumentForSignature, getDocumensoDocument } = await import("./services/documenso.js");
-      const appBaseUrl = getAppBaseUrl(req);
       const isReusingExistingEnvelope = !!existingReq?.documenso_document_id;
 
       // Fix A: before reusing an existing envelope, confirm its live recipient set still matches
@@ -20784,14 +20753,14 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         try {
           existingEnvelopeRemote = await getDocumensoDocument(existingReq.documenso_document_id);
         } catch (err: any) {
-          return res.status(502).json({
+          return reply(502, {
             code: "documenso_envelope_verification_failed",
             message: "Could not verify the existing Documenso envelope before reuse. No signing request was sent, resent, or modified.",
           });
         }
         const remoteRecipientsList = Array.isArray(existingEnvelopeRemote?.recipients) ? existingEnvelopeRemote.recipients : null;
         if (!remoteRecipientsList || remoteRecipientsList.length === 0) {
-          return res.status(503).json({
+          return reply(503, {
             code: "documenso_envelope_verification_unavailable",
             message: "The existing Documenso envelope's recipient list could not be verified. No signing request was sent, resent, or modified.",
           });
@@ -20810,7 +20779,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         const missingRemotely = [...localEmailSet].filter((e) => !remoteEmailSet.has(e)).sort();
         const unexpectedRemotely = [...remoteEmailSet].filter((e) => !localEmailSet.has(e)).sort();
         if (missingRemotely.length > 0 || unexpectedRemotely.length > 0) {
-          return res.status(409).json({
+          return reply(409, {
             code: "documenso_signer_set_mismatch",
             message: "The contract signer list has changed since this Documenso envelope was created. A replacement signing request is required.",
             missingRemotely,
@@ -20881,7 +20850,7 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         };
       } else {
         const pdfBuffer = await generateContractPdf(contractId);
-        if (!pdfBuffer) return res.status(500).json({ message: "Failed to generate contract PDF for signing" });
+        if (!pdfBuffer) return reply(500, { message: "Failed to generate contract PDF for signing" });
         docResult = await sendDocumentForSignature({
           title: contract.title || `Contract #${contract.contract_number || contractId.slice(0, 8)}`,
           pdfBuffer,
@@ -20914,13 +20883,13 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
           INSERT INTO documenso_signature_requests
             (document_type, related_record_id, company_id, documenso_document_id, documenso_signing_url, documenso_recipient_ids, status, signer_name, signer_email, sent_at, raw_response, created_by_user_id)
           VALUES ('contract', ${contractId}, ${contract.company_id}, ${docResult.documentId}, ${primarySigningUrl}, ${JSON.stringify(recipientMetadata)}::jsonb, 'sent_for_signature',
-                  ${primarySigner.name}, ${primarySigner.email}, NOW(), ${JSON.stringify({ provider: docResult.rawResponse, sender: senderIdentity })}, ${req.session.userId})
+                  ${primarySigner.name}, ${primarySigner.email}, NOW(), ${JSON.stringify({ provider: docResult.rawResponse, sender: senderIdentity })}, ${actorUserId})
           ON CONFLICT DO NOTHING
         `);
       } catch (persistError: any) {
         if (externalSendSucceeded) {
           console.error("[CRITICAL] Documenso send succeeded but local signature request persistence failed", { contractId, companyId: contract.company_id, documensoDocumentId: docResult.documentId, error: persistError?.message });
-          return res.status(202).json({
+          return reply(202, {
             success: false,
             documensoDocumentId: docResult.documentId,
             message: "Documenso emails may have been sent, but MyPayLink could not save the signing status. Please do not resend until this is reviewed.",
@@ -20970,18 +20939,47 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
         actionUrl: `/app/contractor-hub?section=contracts&id=${contractId}`,
       }).catch(() => {});
 
-      res.json({ success: true, reusedExistingDocumensoRequest, documensoDocumentId: docResult.documentId, signingLinks: recipientMetadata });
+      return reply(200, { success: true, reusedExistingDocumensoRequest, documensoDocumentId: docResult.documentId, signingLinks: recipientMetadata });
     } catch (e: any) {
       const msg = e?.message || "";
       if (msg.includes("Documenso not configured") || msg.includes("Documenso is not configured") || msg.includes("DOCUMENSO_API_KEY") || msg.includes("MYPAYLINK_DOCUMENSO_API_KEY")) {
-        return res.status(503).json({ message: "Documenso is not configured. Set DOCUMENSO_API_KEY in Replit Secrets." });
+        return reply(503, { message: "Documenso is not configured. Set DOCUMENSO_API_KEY in Replit Secrets." });
       }
       if (msg.includes("401") || msg.toLowerCase().includes("not authenticated") || msg.toLowerCase().includes("unauthorized")) {
-        return res.status(503).json({ message: "Documenso rejected the configured API token. Please verify DOCUMENSO_API_KEY in Replit Secrets and try again." });
+        return reply(503, { message: "Documenso rejected the configured API token. Please verify DOCUMENSO_API_KEY in Replit Secrets and try again." });
       }
-      res.status(500).json({ message: "Failed to send for signature: " + msg });
+      return reply(500, { message: "Failed to send for signature: " + msg });
     }
-  });
+  }
+
+  /**
+   * Send one contract for signature (the button above, and startContractPhase after an approval).
+   * The caller has authorized `actorUserId` for the contract's company. One send at a time per
+   * contract; the outcome is recorded on the proposal so a failure stays visible until a send succeeds.
+   */
+  async function sendContractForSignature(contractId: string, actorUserId: string, appBaseUrl: string): Promise<{ status: number; body: any }> {
+    const pool = (db as any).$client;
+    const r = await withContractSendLock(pool, contractId, async () => {
+      // A contract nobody set signers on gets its contractor and the company's authorized signer.
+      await ensureRequiredSigners(pool, contractId, [actorUserId]);
+      const none = !firstRow(await db.execute(sql`SELECT 1 FROM contract_signers WHERE contract_id = ${contractId} LIMIT 1`));
+      if (none) {
+        const blockers = await contractSendBlockers(pool, contractId, { esignReady: validateDocumensoConfig().ok, preferredUserIds: [actorUserId] });
+        return { status: 400, body: { code: "contract_setup_required", message: blockers.map((b) => b.message).join(" ") || "Add the signers before sending for signature.", blockers } };
+      }
+      return deliverContractForSignature(contractId, actorUserId, appBaseUrl);
+    });
+    if (!r) return { status: 409, body: { code: "send_in_progress", message: "This contract is being sent right now. Refresh in a moment." } };
+    // A 400 is a setup task shown live from the stored records; only real send outcomes are logged.
+    const note = r.status === 400 ? null : r.status === 200 ? (r.body?.reusedExistingDocumensoRequest ? null : "Contract sent for signature") : String(r.body?.message || "The signature request could not be sent.");
+    if (note) {
+      await db.execute(sql`
+        INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes)
+        SELECT p.id, ${r.status === 200 ? "contract_sent" : "workflow_error"}, p.status, p.status, ${actorUserId}, ${note}
+          FROM contractor_contracts c JOIN contractor_proposals p ON p.id = c.proposal_id WHERE c.id = ${contractId}`).catch((e: any) => console.warn("[Contract send] event not recorded:", e?.message));
+    }
+    return r;
+  }
 
   // ── Fix B: explicit, authorized replacement of a mismatched Documenso envelope ──
   // Creates a brand-new envelope for the contract's current signer set. Never voids or otherwise
@@ -44320,6 +44318,19 @@ ${dueDate ? `<p style="margin:8px 0;font-size:13px;color:#dc2626;font-weight:600
       return;
     }
     await logProposalEvent(req.params.id, "approved", oldStatus, "approved", req, approvalName, approvalEmail);
+    // The client approved, not a company administrator: create the contract, and ask an administrator to send it.
+    try {
+      const { contract } = await inTransaction((db as any).$client, (c) => ensureContractForProposal(c, req.params.id, { actorUserId: null }));
+      await notifyCompanyAdmins((db as any).$client, {
+        companyId: proposal.company_id, type: "proposal_converted_contract", title: `Contract ready: ${contract.title}`, body: "The client approved the proposal. Send the contract for signature.",
+        entityType: "contract", entityId: contract.id, actionUrl: `/app/contractor-hub?section=contracts&id=${contract.id}`,
+      });
+    } catch (contractErr: unknown) {
+      const message = contractErr instanceof Error ? contractErr.message : String(contractErr);
+      console.error("[Portal approve] contract creation failed:", message);
+      await logProposalEvent(req.params.id, "contract_creation_failed", "approved", "approved", req, undefined, undefined, "The contract could not be created. Use Create Missing Contract.");
+      createWorkflowException({ title: `Auto-contract creation failed for proposal ${req.params.id}`, errorMessage: message, companyId: proposal.company_id, route: req.path, context: { proposalId: req.params.id } }).catch(() => {});
+    }
     res.json({ message: "Proposal approved", proposalId: req.params.id });
   }
 
