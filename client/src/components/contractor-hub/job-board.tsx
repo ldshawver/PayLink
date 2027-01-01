@@ -41,7 +41,7 @@ import {
   CalendarClock, ListChecks, Trash2, Globe, KeyRound, Copy, Inbox,
 } from "lucide-react";
 import {
-  ACTIVE_APPLICATION_STATUSES, ACTIVE_BID_STATUSES, APPLICANT_EDITABLE, APPLICANT_WITHDRAWABLE,
+  ACTIVE_APPLICATION_STATUSES, ACTIVE_BID_STATUSES, PROPOSAL_QUEUE_GROUPS, acceptBlockedReason, APPLICANT_EDITABLE, APPLICANT_WITHDRAWABLE,
   APPLICATION_ACKNOWLEDGEMENTS, APPLICATION_STATUS_LABEL, AWARDED_STATUSES, BID_STATUS_LABEL, CLASSIFICATION_NOTICE,
   COMPENSATION_LABEL, CONTRACTOR_EDITABLE, CONTRACTOR_WITHDRAWABLE, EMPLOYMENT_INDICATOR_LABELS, EMPTY_FILTERS,
   FREQUENCY_LABEL, LOCATION_LABEL, OPPORTUNITY_LABEL, POST_ACTIONS, POST_STATUS_LABEL, PUBLIC_VISIBILITY_LABEL, SCHEDULE_LABEL,
@@ -51,7 +51,7 @@ import {
   postBadges, postPayload, schedulesFor, unacknowledgedIndicators,
   type ApplicationDocument, type ApplicationForm, type ApplicationStatus, type BidForm, type BidStatus,
   type JobApplication, type JobAttachment, type JobBid, type JobBoardNavigate, type JobEvent, type JobFilters,
-  type JobInvitation, type JobPost, type JobQuestion, type PostForm, type PostStatus, type PublicVisibility, type ScheduleType,
+  type JobInvitation, type JobPost, type QueuedProposal, type JobQuestion, type PostForm, type PostStatus, type PublicVisibility, type ScheduleType,
   type ScreeningQuestion, type WorkerClassification,
 } from "@/lib/job-board";
 export { jobBoardViewsFor } from "@/lib/job-board";
@@ -1196,17 +1196,13 @@ function bidPrice(b: JobBid, currency = "USD") {
   return `${money(b.proposedAmount, currency)}${b.rateType === "recurring" ? " / period" : ""}`;
 }
 
-function AdminBidsPanel({ post, onNavigate }: { post: JobPost; onNavigate: JobBoardNavigate }) {
+/** Review, revision, decline and accept for submitted proposals — shared by the posting's panel and the review queue. */
+function useBidReview(all: JobBid[], postFor: (b: JobBid) => JobPost | undefined, onNavigate: JobBoardNavigate) {
   const { toast } = useToast();
-  const bids = useQuery<JobBid[], JobBoardError>({
-    queryKey: ["job-board", "bids", post.id],
-    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
-    queryFn: () => jobGet<JobBid[]>(`/api/job-posts/${post.id}/bids`),
-  });
-  const [showClosed, setShowClosed] = useState(false);
   const [detail, setDetail] = useState<JobBid | null>(null);
   const [noteFor, setNoteFor] = useState<{ bid: JobBid; action: "request_revision" | "reject" } | null>(null);
   const [awardFor, setAwardFor] = useState<JobBid | null>(null);
+  const canAward = (b: JobBid) => ["published", "paused"].includes(postFor(b)?.status ?? "");
 
   const review = useMutation({
     mutationFn: ({ bid, action, note }: { bid: JobBid; action: "review" | "shortlist" | "request_revision" | "reject"; note?: string }) =>
@@ -1219,9 +1215,150 @@ function AdminBidsPanel({ post, onNavigate }: { post: JobPost; onNavigate: JobBo
     onError: (e: any) => toast({ title: e?.message || "Action failed", variant: "destructive" }),
   });
 
+  const dialogs = (
+    <>
+      {detail && (
+        <BidDetailDialog bid={all.find((b) => b.id === detail.id) ?? detail} currency={postFor(detail)?.currency || "USD"} onClose={() => setDetail(null)}
+          actions={(b) => (
+            <>
+              {canDo("review", b.status) && <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ bid: b, action: "review" })}><Eye className="h-3.5 w-3.5 mr-1" />Mark under review</Button>}
+              {canDo("shortlist", b.status) && <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ bid: b, action: "shortlist" })}><Star className="h-3.5 w-3.5 mr-1" />Shortlist</Button>}
+              {canDo("request_revision", b.status) && <Button size="sm" variant="outline" onClick={() => setNoteFor({ bid: b, action: "request_revision" })} data-testid="btn-bid-request-revision"><RotateCcw className="h-3.5 w-3.5 mr-1" />Request revision</Button>}
+              {canDo("reject", b.status) && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setNoteFor({ bid: b, action: "reject" })} data-testid="btn-bid-reject"><Ban className="h-3.5 w-3.5 mr-1" />Decline</Button>}
+              {canDo("award", b.status) && canAward(b) && <Button size="sm" onClick={() => setAwardFor(b)}><Award className="h-3.5 w-3.5 mr-1" />Accept</Button>}
+            </>
+          )}
+        />
+      )}
+
+      {noteFor && (
+        <NoteDialog
+          title={noteFor.action === "reject" ? "Decline this proposal?" : "Request a revision"}
+          description={noteFor.action === "reject"
+            ? "The contractor is told their proposal was not selected. Your note is shown to them."
+            : "The contractor can edit and resubmit. Your note is shown to them."}
+          required={noteFor.action === "request_revision"}
+          confirmLabel={noteFor.action === "reject" ? "Decline proposal" : "Request revision"}
+          pending={review.isPending}
+          onCancel={() => setNoteFor(null)}
+          onConfirm={(note) => review.mutate({ bid: noteFor.bid, action: noteFor.action, note })}
+        />
+      )}
+
+      {awardFor && postFor(awardFor) && (
+        <AwardDialog post={postFor(awardFor)!} bid={awardFor} onClose={() => setAwardFor(null)}
+          onAwarded={(proposalId) => { setAwardFor(null); setDetail(null); if (proposalId) onNavigate("proposals", proposalId); }} />
+      )}
+    </>
+  );
+  return { review, setDetail, setNoteFor, setAwardFor, dialogs };
+}
+
+const PROPOSAL_QUEUE_KEY = ["job-board", "review-queue"];
+
+/** Every submitted job proposal the administrator manages, across postings and companies. */
+export function useProposalQueue(enabled: boolean) {
+  return useQuery<QueuedProposal[], JobBoardError>({
+    queryKey: PROPOSAL_QUEUE_KEY, enabled,
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
+    queryFn: () => jobGet<QueuedProposal[]>("/api/contractor-job-bids"),
+  });
+}
+export const awaitingReviewCount = (rows: QueuedProposal[] | undefined) =>
+  (rows ?? []).filter((b) => PROPOSAL_QUEUE_GROUPS[0].statuses.includes(b.status)).length;
+
+/** Contractor Hub → Proposals: submitted job proposals, listed directly (not by posting). */
+export function ProposalReviewQueue({ onNavigate }: { onNavigate: JobBoardNavigate }) {
+  const queue = useProposalQueue(true);
+  const all = queue.data ?? [];
+  const [group, setGroup] = useState<string>("awaiting");
+  const [company, setCompany] = useState("all");
+  const [search, setSearch] = useState("");
+  const { review, setDetail, setNoteFor, setAwardFor, dialogs } = useBidReview(all, (b) => (b as QueuedProposal).post, onNavigate);
+
+  const companies = Array.from(new Map(all.map((b) => [b.companyId, b.companyName || "Company"])).entries());
+  const q = search.trim().toLowerCase();
+  const scoped = all.filter((b) => (company === "all" || b.companyId === company)
+    && (!q || [b.jobTitle, b.contractorName, b.companyName].some((v) => String(v ?? "").toLowerCase().includes(q))));
+  const statuses = PROPOSAL_QUEUE_GROUPS.find((g) => g.id === group)?.statuses;
+  const rows = statuses ? scoped.filter((b) => statuses.includes(b.status)) : scoped;
+  const count = (st: BidStatus[]) => scoped.filter((b) => st.includes(b.status)).length;
+
+  if (queue.isLoading) return <Skeleton className="h-32 w-full" />;
+  if (queue.error) return <LoadProblem error={queue.error} />;
+  return (
+    <div className="space-y-3" data-testid="proposal-review-queue">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search job, contractor or company" className="h-8 max-w-xs" data-testid="input-search-proposal-queue" />
+        {companies.length > 1 && (
+          <Select value={company} onValueChange={setCompany}>
+            <SelectTrigger className="h-8 w-48" data-testid="select-proposal-queue-company"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All companies</SelectItem>
+              {companies.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+      <Tabs value={group} onValueChange={setGroup}>
+        <TabsList className="flex-wrap h-auto justify-start">
+          {PROPOSAL_QUEUE_GROUPS.map((g) => (
+            <TabsTrigger key={g.id} value={g.id} data-testid={`tab-proposal-queue-${g.id}`}>{g.label} ({count(g.statuses)})</TabsTrigger>
+          ))}
+          <TabsTrigger value="all" data-testid="tab-proposal-queue-all">All ({scoped.length})</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {rows.length === 0 ? (
+        <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{all.length === 0 ? "No contractor has submitted a job proposal yet." : "No proposals here."}</CardContent></Card>
+      ) : rows.map((b) => {
+        const blocked = acceptBlockedReason(b);
+        return (
+          <Card key={b.id} data-testid={`row-proposal-queue-${b.id}`}>
+            <CardContent className="p-4 space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <button type="button" className="font-medium text-left hover:underline" onClick={() => setDetail(b)}>{b.jobTitle || "Job"}</button>
+                  <p className="text-xs text-muted-foreground">{b.contractorName || "Contractor"} · {b.companyName} · submitted {dateLabel(b.submittedAt)}{(b.revisionNumber ?? 1) > 1 ? ` · revision ${b.revisionNumber}` : ""}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium">{bidPrice(b, b.post?.currency || "USD")}</span>
+                  <BidStatusBadge status={b.status} />
+                </div>
+              </div>
+              {b.scopeAndDeliverables && <p className="text-sm whitespace-pre-line line-clamp-3">{b.scopeAndDeliverables}</p>}
+              {b.status === "revision_requested" && b.revisionRequestNote && <p className="text-xs">Requested change: {b.revisionRequestNote}</p>}
+              {blocked && <p className="text-xs text-amber-700 dark:text-amber-300">{blocked}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground mr-auto"><Paperclip className="h-3 w-3 inline mr-1" />{b.attachmentCount ? `${b.attachmentCount} attachment${b.attachmentCount > 1 ? "s" : ""}` : "No attachments"}</span>
+                <Button size="sm" variant="outline" onClick={() => setDetail(b)} data-testid={`btn-queue-view-${b.id}`}><Eye className="h-3.5 w-3.5 mr-1" />Review</Button>
+                {canDo("request_revision", b.status) && <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => setNoteFor({ bid: b, action: "request_revision" })} data-testid={`btn-queue-revision-${b.id}`}><RotateCcw className="h-3.5 w-3.5 mr-1" />Request revision</Button>}
+                {canDo("reject", b.status) && <Button size="sm" variant="outline" className="text-destructive" disabled={review.isPending} onClick={() => setNoteFor({ bid: b, action: "reject" })} data-testid={`btn-queue-decline-${b.id}`}><Ban className="h-3.5 w-3.5 mr-1" />Decline</Button>}
+                {canDo("award", b.status) && !blocked && <Button size="sm" onClick={() => setAwardFor(b)} data-testid={`btn-queue-accept-${b.id}`}><Award className="h-3.5 w-3.5 mr-1" />Accept</Button>}
+                {b.convertedContractId
+                  ? <Button size="sm" variant="outline" onClick={() => onNavigate("contracts", b.convertedContractId!)}><FileText className="h-3.5 w-3.5 mr-1" />Contract</Button>
+                  : b.convertedProposalId && <Button size="sm" variant="outline" onClick={() => onNavigate("proposals", b.convertedProposalId!)}><FileText className="h-3.5 w-3.5 mr-1" />Contract proposal</Button>}
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })}
+      {dialogs}
+    </div>
+  );
+}
+
+function AdminBidsPanel({ post, onNavigate }: { post: JobPost; onNavigate: JobBoardNavigate }) {
+  const bids = useQuery<JobBid[], JobBoardError>({
+    queryKey: ["job-board", "bids", post.id],
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
+    queryFn: () => jobGet<JobBid[]>(`/api/job-posts/${post.id}/bids`),
+  });
+  const [showClosed, setShowClosed] = useState(false);
+
   const all = bids.data ?? [];
   const rows = showClosed ? all : all.filter((b) => !["withdrawn", "rejected"].includes(b.status));
   const hidden = all.length - rows.length;
+  const { review, setDetail, setAwardFor, dialogs } = useBidReview(all, () => post, onNavigate);
   const canAwardPost = post.status === "published" || post.status === "paused";
 
   if (bids.isLoading) return <Skeleton className="h-32 w-full mt-3" />;
@@ -1287,38 +1424,7 @@ function AdminBidsPanel({ post, onNavigate }: { post: JobPost; onNavigate: JobBo
         </Table>
       </div>
 
-      {detail && (
-        <BidDetailDialog bid={all.find((b) => b.id === detail.id) ?? detail} currency={post.currency || "USD"} onClose={() => setDetail(null)}
-          actions={(b) => (
-            <>
-              {canDo("review", b.status) && <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ bid: b, action: "review" })}><Eye className="h-3.5 w-3.5 mr-1" />Mark under review</Button>}
-              {canDo("shortlist", b.status) && <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ bid: b, action: "shortlist" })}><Star className="h-3.5 w-3.5 mr-1" />Shortlist</Button>}
-              {canDo("request_revision", b.status) && <Button size="sm" variant="outline" onClick={() => setNoteFor({ bid: b, action: "request_revision" })} data-testid="btn-bid-request-revision"><RotateCcw className="h-3.5 w-3.5 mr-1" />Request revision</Button>}
-              {canDo("reject", b.status) && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setNoteFor({ bid: b, action: "reject" })} data-testid="btn-bid-reject"><Ban className="h-3.5 w-3.5 mr-1" />Decline</Button>}
-              {canDo("award", b.status) && canAwardPost && <Button size="sm" onClick={() => setAwardFor(b)}><Award className="h-3.5 w-3.5 mr-1" />Award</Button>}
-            </>
-          )}
-        />
-      )}
-
-      {noteFor && (
-        <NoteDialog
-          title={noteFor.action === "reject" ? "Decline this proposal?" : "Request a revision"}
-          description={noteFor.action === "reject"
-            ? "The contractor is told their proposal was not selected. Your note is shown to them."
-            : "The contractor can edit and resubmit. Your note is shown to them."}
-          required={noteFor.action === "request_revision"}
-          confirmLabel={noteFor.action === "reject" ? "Decline proposal" : "Request revision"}
-          pending={review.isPending}
-          onCancel={() => setNoteFor(null)}
-          onConfirm={(note) => review.mutate({ bid: noteFor.bid, action: noteFor.action, note })}
-        />
-      )}
-
-      {awardFor && (
-        <AwardDialog post={post} bid={awardFor} onClose={() => setAwardFor(null)}
-          onAwarded={(proposalId) => { setAwardFor(null); setDetail(null); if (proposalId) onNavigate("proposals", proposalId); }} />
-      )}
+      {dialogs}
     </div>
   );
 }

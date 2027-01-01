@@ -164,7 +164,7 @@ import {
 } from "./expense-payments";
 import { renderPaymentDocumentPdf, type PaymentDocInput } from "./payment-documents";
 import {
-  jobBoardSchemaReady, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
+  jobBoardSchemaReady, listBidsForReview, JOB_ATTACHMENT_MAX_BYTES, type JobBoardActor, type JobBoardDeps,
   createPost, listPostsForAdmin, getPost, updatePost, transitionPost, listPostEvents,
   listAvailablePosts, listMyBids, createBid, updateBid, submitBid, withdrawBid, listBidVersions,
   listBidsForPost, reviewBid, awardBid, inviteContractors, listInvitations, revokeInvitation,
@@ -15218,6 +15218,11 @@ If a field cannot be determined, use null. Always return valid JSON only, no mar
   // ── Contractor path: proposals (contractor postings only) ──
   app.get("/api/contractor-job-bids/mine", requireAuth, JOB_FEATURE, jobBoardRoute("my proposals", async (_req, res, actor) => {
     sendJobBoard(res, await listMyBids(jobBoardDeps, actor));
+  }));
+  // Contractor Hub → Proposals: submitted proposals across every posting the administrator manages.
+  app.get("/api/contractor-job-bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("proposal review queue", async (req, res, actor) => {
+    const requested = normalizeListCompanyId(req.query.companyId);
+    sendJobBoard(res, await listBidsForReview(jobBoardDeps, actor, { companyId: requested ?? null }));
   }));
   app.get("/api/job-posts/:id/bids", requireAuth, JOB_FEATURE, JOB_ADMIN, jobBoardRoute("list proposals", async (req, res, actor) => {
     sendJobBoard(res, await listBidsForPost(jobBoardDeps, actor, req.params.id));

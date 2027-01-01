@@ -94,6 +94,7 @@ async function main() {
   const C = { workerClassification: "contractor" } as const;
 
   const postIds: string[] = [];
+  const extraUsers: string[] = [];
   try {
     // ── Migration (strip psql meta-commands) ─────────────────────────────────
     const migration = fs.readFileSync("migrations/0029_job_board.sql", "utf8").split("\n").filter((l) => !l.startsWith("\\")).join("\n");
@@ -246,6 +247,29 @@ async function main() {
     const a2View = (await svc.getPost(deps, CA2, oneTime.id) as any).body;
     ok("A2's posting view shows only A2's own bid", a2View.myBid?.id === bidA2.id && JSON.stringify(a2View).indexOf("3900") === -1);
 
+    // ── Review queue: submitted proposals across postings ───────────────────
+    console.log("review queue");
+    const queueOf = async (actor: any, companyId?: string) => (await svc.listBidsForReview(deps, actor, { companyId })) as any;
+    let queue = (await queueOf(ADMIN_A)).body;
+    ok("queue lists submitted proposals without opening a posting", [bidA1.id, bidA2.id].every((id) => queue.some((b: any) => b.id === id)));
+    const queued = queue.find((b: any) => b.id === bidA1.id);
+    ok("queue row carries job, contractor, company, amount, date, attachments and status",
+      queued.jobTitle === oneTime.title && !!queued.contractorName && queued.companyId === ids.coA && !!queued.companyName && queued.proposedAmount === "3900.00" && !!queued.submittedAt && queued.attachmentCount === 0 && queued.status === "submitted" && queued.post?.id === oneTime.id);
+    const draftOnly = (await pool.query(`SELECT id FROM contractor_job_bids WHERE company_id = $1 AND revision_number = 0`, [ids.coA])).rows;
+    ok("queue never shows an unsent draft", !draftOnly.some((d: any) => queue.some((b: any) => b.id === d.id)));
+    ok("queue omits other companies' proposals", (await queueOf(ADMIN_B)).body.every((b: any) => b.companyId === ids.coB) && queue.every((b: any) => b.companyId === ids.coA));
+    okR("admin B cannot request company A's queue", await queueOf(ADMIN_B, ids.coA), 404);
+    ok("someone who manages no company gets an empty queue", (await queueOf(PLATFORM_SUPPORT)).body.length === 0);
+    ok("a contractor gets an empty queue", (await queueOf(CA1)).body.length === 0);
+    const bothCompanies = { userId: ids.adminA, worker: null, canManageCompany: async (cid: string) => cid === ids.coA || cid === ids.coB };
+    ok("an administrator of several companies sees each one's proposals once", new Set((await queueOf(bothCompanies)).body.map((b: any) => b.id)).size === (await queueOf(bothCompanies)).body.length);
+    // Sent before the company joined its tenant: no stamp, still visible and reviewable.
+    await pool.query(`UPDATE contractor_job_bids SET tenant_id = NULL WHERE id IN ($1,$2)`, [bidA1.id, bidA2.id]);
+    ok("a proposal with no tenant stamp is still in the queue", (await queueOf(ADMIN_A)).body.some((b: any) => b.id === bidA1.id));
+    await pool.query(`UPDATE contractor_job_bids SET tenant_id = $2 WHERE id = $1`, [bidA2.id, tenantB]);
+    ok("a proposal stamped with another tenant is not", !(await queueOf(ADMIN_A)).body.some((b: any) => b.id === bidA2.id));
+    await pool.query(`UPDATE contractor_job_bids SET tenant_id = NULL WHERE id = $1`, [bidA2.id]);
+
     okR("request revision needs a note", await svc.reviewBid(deps, ADMIN_A, bidA2.id, "request_revision", {}), 400);
     okR("admin requests a revision", (r = await svc.reviewBid(deps, ADMIN_A, bidA2.id, "request_revision", { note: "Fixed price please" })), 200);
     ok("A2 sees the admin's note", (await svc.listMyBids(deps, CA2) as any).body[0].revisionRequestNote === "Fixed price please");
@@ -290,6 +314,10 @@ async function main() {
 
     // ── 9/10/12. Award (one-time, idempotent, concurrent) ───────────────────
     console.log("award");
+    // bidA1 and bidA2 carry no tenant stamp from here on: awarding them covers proposals sent before the company joined a tenant.
+    await pool.query(`UPDATE contractor_job_bids SET tenant_id = $2 WHERE id = $1`, [bidA1.id, tenantB]);
+    okR("a proposal stamped with another tenant cannot be awarded", await svc.awardBid(deps, ADMIN_A, bidA1.id, `xt-${sfx}`), 404);
+    await pool.query(`UPDATE contractor_job_bids SET tenant_id = NULL WHERE id = $1`, [bidA1.id]);
     okR("award without Idempotency-Key is a 400", await svc.awardBid(deps, ADMIN_A, bidA1.id, ""), 400);
     const [x1, x2] = await Promise.all([
       svc.awardBid(deps, ADMIN_A, bidA1.id, `key-a1-${sfx}`),
@@ -704,6 +732,25 @@ async function main() {
     ok("maintenance is idempotent (second run changes nothing for these rows)", m2.contractsLinked === 0 && (await pool.query(`SELECT count(*)::int c FROM contractor_job_bid_events WHERE job_post_id = $1 AND event_type = 'deadline_reminder_sent'`, [soon.id])).rows[0].c === 1 && (await pool.query(`SELECT count(*)::int c FROM job_post_events WHERE job_post_id = $1 AND event_type = 'post_closed'`, [fixedTerm.id])).rows[0].c === 1);
     okR("cannot reopen a fixed-term posting past its end date", await svc.transitionPost(deps, ADMIN_A, fixedTerm.id, "reopen"), 409);
 
+    // ── Who is told about a submission ──────────────────────────────────────
+    console.log("reviewer notifications");
+    const told = async (type: string) => (await pool.query(`SELECT user_id, action_url FROM contractor_notifications WHERE notification_type = $1 ORDER BY user_id`, [type])).rows;
+    const note = (type: string, companyId: string) => svc.notifyCompanyAdmins(pool, { companyId, type, title: "ZZ", entityType: "job_post", entityId: oneTime.id, actionUrl: "/app/contractor-hub?section=proposals" } as any);
+    const granted = crypto.randomUUID(), revoked = crypto.randomUUID(), viewer = crypto.randomUUID(), platform = crypto.randomUUID();
+    extraUsers.push(granted, revoked, viewer, platform);
+    for (const [id, role] of [[granted, "employee"], [revoked, "employee"], [viewer, "employee"], [platform, "platform_super_admin"]] as const)
+      await pool.query(`INSERT INTO users (id, username, password, role) VALUES ($1,$2,'x',$3)`, [id, `zz_jb_${id.slice(0, 8)}`, role]);
+    for (const [id, role, active] of [[granted, "tenant_owner", true], [revoked, "tenant_owner", false], [viewer, "employee", true]] as const)
+      await pool.query(`INSERT INTO company_user_access (user_id, company_id, role, is_active) VALUES ($1,$2,$3,$4)`, [id, ids.coA, role, active]);
+    await note(`zz_a_${sfx}`, ids.coA);
+    const toldA = (await told(`zz_a_${sfx}`)).map((n: any) => n.user_id);
+    ok("home administrators and granted owners are told", toldA.includes(ids.adminA) && toldA.includes(granted));
+    ok("revoked grants, non-administrator grants and platform staff are not", ![revoked, viewer, platform].some((u) => toldA.includes(u)));
+    ok("the notification opens the proposals section", (await told(`zz_a_${sfx}`)).every((n: any) => n.action_url === "/app/contractor-hub?section=proposals"));
+    await pool.query(`UPDATE users SET is_active = false WHERE company_id = $1 AND role IN ('admin','manager')`, [ids.coB]);
+    await note(`zz_b_${sfx}`, ids.coB);
+    ok("a company with no administrator of its own: platform administrators are told", (await told(`zz_b_${sfx}`)).some((n: any) => n.user_id === platform));
+
     // ── Archive (soft) ──────────────────────────────────────────────────────
     okR("closed posting archives", await svc.transitionPost(deps, ADMIN_A, fixedTerm.id, "archive"), 200);
     ok("archived posting still exists (soft delete)", (await pool.query(`SELECT archived_at FROM job_posts WHERE id = $1`, [fixedTerm.id])).rows[0].archived_at !== null);
@@ -728,7 +775,9 @@ async function main() {
     await q(`DELETE FROM contractor_proposals WHERE company_id = ANY($1::varchar[]) OR contractor_id IN (SELECT id FROM workers WHERE company_id = ANY($1::varchar[]))`);
     await q(`DELETE FROM contractor_job_bids WHERE company_id = ANY($1::varchar[])`);
     await q(`DELETE FROM job_posts WHERE company_id = ANY($1::varchar[])`);
+    await q(`DELETE FROM company_user_access WHERE company_id = ANY($1::varchar[])`);
     await q(`DELETE FROM users WHERE company_id = ANY($1::varchar[])`);
+    await q(`DELETE FROM users WHERE id = ANY($1::varchar[])`, [extraUsers]);
     await q(`DELETE FROM jobs WHERE company_id = ANY($1::varchar[])`);
     await q(`DELETE FROM workers WHERE company_id = ANY($1::varchar[])`);
     await q(`DELETE FROM tenant_companies WHERE company_id = ANY($1::varchar[])`);

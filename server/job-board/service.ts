@@ -289,14 +289,39 @@ export async function notifyWorkers(pool: Pool, workerIds: string[], n: Note) {
   }
 }
 
+/** Where an administrator reviews submitted proposals. */
+const PROPOSAL_QUEUE_URL = "/app/contractor-hub?section=proposals";
+
+/** Home roles and company grants whose holders review a company's submissions. */
+const REVIEWER_HOME_ROLES = ["admin", "manager", "owner", "tenant_owner", "tenant_admin", "tenant_manager"];
+const REVIEWER_GRANT_ROLES = REVIEWER_HOME_ROLES;
+const REVIEWER_PLATFORM_ROLES = ["platform_super_admin", "platform_admin", "platform_owner"];
+
+/**
+ * Everyone who reviews this company's submissions: its own administrators and
+ * the people granted an administrator role in it. A company with neither is run
+ * by platform administrators, so they are told instead — otherwise a submission
+ * would reach nobody.
+ */
 export async function notifyCompanyAdmins(pool: Pool, n: Note) {
   try {
     await pool.query(
-      `INSERT INTO contractor_notifications (worker_id, user_id, company_id, notification_type, title, body, entity_type, entity_id, action_url)
-       SELECT NULL, u.id, $1::varchar, $2::text, $3::text, $4::text, $5::text, $6::varchar, $7::text FROM users u
-        WHERE u.company_id = $1::varchar AND u.role IN ('admin','manager','owner','tenant_owner','tenant_admin','tenant_manager')
-        LIMIT 25`,
-      [n.companyId, n.type, n.title, n.body ?? null, n.entityType, n.entityId, n.actionUrl ?? "/app/contractor-hub?section=jobs"],
+      `WITH own AS (
+         SELECT u.id FROM users u
+          WHERE u.is_active IS NOT FALSE
+            AND ((u.company_id = $1::varchar AND u.role = ANY($8::text[]))
+              OR (u.role NOT LIKE 'platform\\_%' AND u.role <> 'applicant' AND EXISTS (
+                    SELECT 1 FROM company_user_access a WHERE a.user_id = u.id AND a.company_id = $1::varchar
+                       AND a.is_active AND a.role = ANY($9::text[]))))
+       ), recipients AS (
+         SELECT id FROM own
+         UNION
+         SELECT u.id FROM users u WHERE u.is_active IS NOT FALSE AND u.role = ANY($10::text[]) AND NOT EXISTS (SELECT 1 FROM own)
+       )
+       INSERT INTO contractor_notifications (worker_id, user_id, company_id, notification_type, title, body, entity_type, entity_id, action_url)
+       SELECT NULL, r.id, $1::varchar, $2::text, $3::text, $4::text, $5::text, $6::varchar, $7::text FROM recipients r LIMIT 25`,
+      [n.companyId, n.type, n.title, n.body ?? null, n.entityType, n.entityId, n.actionUrl ?? "/app/contractor-hub?section=jobs",
+        REVIEWER_HOME_ROLES, REVIEWER_GRANT_ROLES, REVIEWER_PLATFORM_ROLES],
     );
   } catch (e) {
     console.error("[job-board] admin notification failed:", (e as Error)?.message);
@@ -895,7 +920,7 @@ export function updateBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: strin
     if (out.isRevision) {
       await notifyCompanyAdmins(deps.pool, {
         companyId: out.post.company_id, type: "job_bid_revised", title: `Bid revised: ${out.post.title}`,
-        body: "A contractor revised their bid.", entityType: "job_post", entityId: out.post.id,
+        body: "A contractor revised their bid.", entityType: "job_post", entityId: out.post.id, actionUrl: PROPOSAL_QUEUE_URL,
       });
     }
     return { body: projectBidForContractor(out.bid) };
@@ -928,7 +953,7 @@ export function submitBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: strin
     await notifyCompanyAdmins(deps.pool, {
       companyId: out.post.company_id, type: out.resubmitted ? "job_bid_revised" : "job_bid_submitted",
       title: `${out.resubmitted ? "Revised bid" : "New bid"}: ${out.post.title}`, body: "A contractor submitted a proposal for review.",
-      entityType: "job_post", entityId: out.post.id,
+      entityType: "job_post", entityId: out.post.id, actionUrl: PROPOSAL_QUEUE_URL,
     });
     return { body: projectBidForContractor(out.bid) };
   });
@@ -952,7 +977,7 @@ export function withdrawBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: str
     if (out.wasVisible) {
       await notifyCompanyAdmins(deps.pool, {
         companyId: out.post.company_id, type: "job_bid_withdrawn", title: `Bid withdrawn: ${out.post.title}`,
-        entityType: "job_post", entityId: out.post.id,
+        entityType: "job_post", entityId: out.post.id, actionUrl: PROPOSAL_QUEUE_URL,
       });
     }
     return { body: projectBidForContractor(out.bid) };
@@ -986,6 +1011,51 @@ export function listBidsForPost(deps: JobBoardDeps, actor: JobBoardActor, postId
         ORDER BY b.submitted_at NULLS LAST, b.created_at`,
       [post.id, post.company_id]);
     return { body: r.rows.map((b: any) => ({ ...projectBidForAdmin(b), attachmentCount: b.attachment_count })) };
+  });
+}
+
+/**
+ * Contractor Hub → Proposals: every submitted proposal the administrator may
+ * review, across all postings (and, without `companyId`, across every company
+ * they manage). Same rows, statuses and actions as listBidsForPost; unsent
+ * drafts stay private. Each row carries its posting so it can be reviewed and
+ * awarded without opening the job first.
+ */
+export function listBidsForReview(deps: JobBoardDeps, actor: JobBoardActor, opts: { companyId?: string | null } = {}) {
+  return run(async () => {
+    let companyIds: string[];
+    if (opts.companyId) {
+      await requireManage(actor, opts.companyId, "Company not found");
+      companyIds = [opts.companyId];
+    } else {
+      const c = await deps.pool.query(`SELECT DISTINCT company_id FROM contractor_job_bids WHERE revision_number > 0`);
+      companyIds = [];
+      for (const row of c.rows) if (await canManage(actor, row.company_id)) companyIds.push(row.company_id);
+    }
+    if (!companyIds.length) return { body: [] };
+    const tenantOf = new Map<string, string | null>();
+    for (const id of companyIds) tenantOf.set(id, (await deps.tenantIdForCompany(id)) ?? null);
+    const r = await deps.pool.query(
+      `SELECT b.*, TRIM(COALESCE(w.first_name,'') || ' ' || COALESCE(w.last_name,'')) AS contractor_name, c.name AS company_name,
+              p.title AS job_title, p.status AS job_status,
+              (SELECT count(*)::int FROM job_post_attachments a WHERE a.bid_id = b.id AND a.removed_at IS NULL) AS attachment_count
+         FROM contractor_job_bids b
+         JOIN job_posts p ON p.id = b.job_post_id AND p.company_id = b.company_id
+         JOIN workers w ON w.id = b.contractor_id
+         JOIN companies c ON c.id = b.company_id
+        WHERE b.company_id = ANY($1::varchar[]) AND b.revision_number > 0
+        ORDER BY b.submitted_at DESC NULLS LAST, b.created_at DESC LIMIT 1000`,
+      [companyIds]);
+    // Same rule as loadBid: a row stamped with a tenant its company has left is unreachable.
+    const bids = r.rows.filter((b: any) => !b.tenant_id || b.tenant_id === tenantOf.get(b.company_id));
+    const posts = bids.length
+      ? (await deps.pool.query(`SELECT * FROM job_posts WHERE id = ANY($1::varchar[])`, [Array.from(new Set(bids.map((b: any) => b.job_post_id)))])).rows
+      : [];
+    const postById = new Map(posts.map((p: any) => [p.id, projectPostForAdmin(p)]));
+    return { body: bids.map((b: any) => ({
+      ...projectBidForAdmin(b), attachmentCount: b.attachment_count, companyId: b.company_id, companyName: b.company_name,
+      post: postById.get(b.job_post_id),
+    })) };
   });
 }
 
@@ -1048,7 +1118,9 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
       const post = await loadPost(deps, c, peek.job_post_id, "FOR UPDATE");
       const bid = await loadBid(deps, c, bidId, "FOR UPDATE");
       if (bid.company_id !== post.company_id || bid.job_post_id !== post.id) fail(404, NOT_FOUND_BID);
-      if ((bid.tenant_id ?? null) !== (post.tenant_id ?? null)) fail(404, NOT_FOUND_BID);
+      // A bid sent before its company joined a tenant has no tenant stamp. Company and posting
+      // already match above, and loadPost/loadBid verified any stamp against the company's tenant.
+      if (bid.tenant_id && bid.tenant_id !== post.tenant_id) fail(404, NOT_FOUND_BID);
       requireContractorPost(post);
 
       // Replay of this exact award.

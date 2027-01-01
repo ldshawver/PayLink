@@ -34,7 +34,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { JobBoardSection, JobBoardSummaryCard, jobBoardViewsFor } from "@/components/contractor-hub/job-board";
+import { JobBoardSection, JobBoardSummaryCard, ProposalReviewQueue, awaitingReviewCount, jobBoardViewsFor, useProposalQueue } from "@/components/contractor-hub/job-board";
 import { InvoiceAdminActions } from "@/components/contractor-hub/invoice-admin-actions";
 import { MyContractorRequirementsCard, ExistingWorkerNotice, type ExistingWorkerSummary } from "@/components/contractor-hub/contractor-requirements";
 import { canShowContractSignatureActions, getDocumensoDisabledReason, buildContractorHubProposalRoute, buildContractorHubInvoiceRoute, isDocumensoManagedContract, canManuallyActivateContract } from "@/lib/contractSignatureActions";
@@ -8915,6 +8915,9 @@ export default function ContractorHubPage() {
     if (found) { setSelectedProposal(found); setPendingProposalId(null); }
   }, [pendingProposalId, proposals]);
   const jobViews = jobBoardViewsFor(user);
+  // Submitted job proposals wait for the same administrators: count them with the contract proposals.
+  const proposalQueue = useProposalQueue(jobViews.canManage);
+  const proposalsToReview = pendingProposals + awaitingReviewCount(proposalQueue.data);
 
   function handleSectionChange(s: HubSection, entityId?: string, statusFilterOverride?: string) {
     setSection(s);
@@ -8974,7 +8977,7 @@ export default function ContractorHubPage() {
             <p className="text-xs text-muted-foreground mt-0.5 hidden sm:block">
               {section === "dashboard" && (isAdmin ? "Review and manage all contractor activity" : "Your hub overview")}
               {section === "jobs" && (jobViews.canManage ? "Post contractor work and employee positions, then review proposals and applications" : "Browse opportunities, send proposals and apply for positions")}
-              {section === "proposals" && (isAdmin ? `${proposals.length} total · ${pendingProposals} awaiting review` : `${proposals.length} total · ${revisionNeeded} need revision`)}
+              {section === "proposals" && (isAdmin ? `${proposals.length + (proposalQueue.data?.length ?? 0)} total · ${proposalsToReview} awaiting review` : `${proposals.length} total · ${revisionNeeded} need revision`)}
               {section === "contracts" && `${contracts.length} contract${contracts.length !== 1 ? "s" : ""}`}
               {section === "invoices" && `${invoices.length} invoice${invoices.length !== 1 ? "s" : ""} · ${overdueInvoices} overdue`}
               {section === "documents" && "Active working documents — drafts, pending review, and supporting files"}
@@ -9003,7 +9006,7 @@ export default function ContractorHubPage() {
         <div className="border-b shrink-0 flex overflow-x-auto scrollbar-none bg-background">
           {NAV_ITEMS.map(item => {
             const badge =
-              item.id === "proposals" ? (isAdmin ? pendingProposals : revisionNeeded) :
+              item.id === "proposals" ? (isAdmin ? proposalsToReview : revisionNeeded) :
               item.id === "invoices" ? overdueInvoices :
               item.id === "messages" ? unreadMessages : 0;
             return (
@@ -9054,9 +9057,13 @@ export default function ContractorHubPage() {
               <div className="space-y-4">
                 {(jobViews.canManage || jobViews.canBrowse) && (
                   <div className="space-y-2" data-testid="proposals-job-board">
-                    <h2 className="text-base font-semibold">Job proposals and applications</h2>
-                    <p className="text-xs text-muted-foreground">Review job submissions here. Awarded job proposals become separate contract proposals below.</p>
-                    <JobBoardSection user={user} initialWorkerTab="proposals" onNavigate={(s, id) => handleSectionChange(s, id)} />
+                    <h2 className="text-base font-semibold">{jobViews.canManage ? "Job Board proposals" : "Job proposals and applications"}</h2>
+                    <p className="text-xs text-muted-foreground">{jobViews.canManage
+                      ? "Every proposal contractors submitted for your jobs. Accepting one creates its contract proposal below."
+                      : "Review job submissions here. Awarded job proposals become separate contract proposals below."}</p>
+                    {jobViews.canManage
+                      ? <ProposalReviewQueue onNavigate={(s, id) => handleSectionChange(s, id)} />
+                      : <JobBoardSection user={user} initialWorkerTab="proposals" onNavigate={(s, id) => handleSectionChange(s, id)} />}
                     <h2 className="text-base font-semibold pt-3 border-t">Contract proposals</h2>
                   </div>
                 )}
