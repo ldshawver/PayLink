@@ -172,4 +172,3 @@ export async function listIntegrationInvoices(companyId: string, page: { limit: 
   const rows = await db.select().from(invoices).where(where).orderBy(asc(invoices.id)).limit(page.limit).offset(page.offset);
   return rows.map(toIntegrationInvoice);
 }
-
