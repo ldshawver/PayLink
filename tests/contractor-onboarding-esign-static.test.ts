@@ -20,7 +20,7 @@ check("fail-closed order: 0042 → flag → Documenso config before any lookup",
 check("step row locked, then active request read in a later statement", /step_key = \$\{k\.stepKey\} FOR UPDATE`\)\);[\s\S]*FROM documenso_signature_requests[\s\S]{0,200}status NOT IN/.test(svc));
 check("Documenso failure logs status code only (no error message/body)", /console\.warn\(`\[contractor-onboarding\] Documenso template send failed \(kind=\$\{args\.kind\}, status=\$\{e\?\.status \?\? "n\/a"\}\)`\)/.test(svc) && !/console\.(log|warn|error)\([^)]*e\.message/.test(svc));
 check("raw response / signing URL / signer email are never written", !/raw_response|documenso_signing_url|signer_email/.test(svc));
-check("template client sends only templateId, recipients (id,email,name,signingOrder), prefillFields, distributeDocument", /"\/template\/use", \{\s*templateId:[\s\S]{0,700}distributeDocument: req\.distribute,\s*\}\)/.test(doc));
+check("template client sends only templateId, recipients (id,email,name,signingOrder), prefillFields, distributeDocument and where to return", /"\/template\/use", \{\s*templateId:[\s\S]{0,700}distributeDocument: req\.distribute,\s*\.\.\.\(req\.returnUrl \? \{ override: \{ redirectUrl: req\.returnUrl \} \} : \{\}\),\s*\}\)/.test(doc));
 check("prefill values come only from company + contact columns (never a tax id)", (() => {
   const i = svc.indexOf("prefillValues("); const call = i < 0 ? "" : svc.slice(i, i + 400);
   return i > 0 && !/ssn|tax_id|\btin\b|\bein\b/i.test(call);

@@ -134,7 +134,7 @@ async function main() {
     check("findings never contain names, emails or numbers", !r.text.includes("Jo") && !r.text.includes("@") && !/\b26\d\d\b/.test(r.text), r.text.slice(0, 200));
     r = await adminA.req("POST", `/api/contractor-onboarding/${c1.onboardingId}/review`, OK);
     check("approve while incomplete → 409 not_ready with the blocking findings", r.status === 409 && r.body.code === "not_ready" && r.body.findings.length >= 5, r.body);
-    check("…nothing changed", (await pool.query(`SELECT status FROM worker_onboarding WHERE id=$1`, [c1.onboardingId])).rows[0].status === "invite_pending");
+    check("…nothing changed", (await pool.query(`SELECT status FROM worker_onboarding WHERE id=$1`, [c1.onboardingId])).rows[0].status === "invite_failed"); // no mail server here: the automatic invitation failed
 
     console.log("\n— building a complete onboarding —");
     for (const c of [c1, c2]) {

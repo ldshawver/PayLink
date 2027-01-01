@@ -193,6 +193,7 @@ export async function createContractorForOnboarding(args: {
 export interface OnboardingListRow {
   workerId: string; onboardingId: string; firstName: string; lastName: string; email: string | null;
   employeeNumber: string | null; status: string; createdAt: string;
+  emailVerified: boolean;
   steps: { key: string; title: string; status: string; assignedToRole: string }[];
 }
 
@@ -200,6 +201,7 @@ export interface OnboardingListRow {
 export async function listContractorOnboarding(companyId: string): Promise<OnboardingListRow[]> {
   const rows = (await db.execute(sql`
     SELECT o.id AS onboarding_id, o.status, o.created_at, w.id AS worker_id, w.first_name, w.last_name, w.email, w.employee_number,
+           EXISTS (SELECT 1 FROM users u WHERE u.worker_id = w.id AND u.email_verified_at IS NOT NULL AND COALESCE(u.is_active, true)) AS email_verified,
            COALESCE((SELECT json_agg(json_build_object('key', s.step_key, 'title', s.title, 'status', s.status, 'assignedToRole', s.assigned_to_role)
                                      ORDER BY s.sequence)
                        FROM onboarding_steps s WHERE s.onboarding_id = o.id), '[]'::json) AS steps
@@ -210,6 +212,6 @@ export async function listContractorOnboarding(companyId: string): Promise<Onboa
   const list = Array.isArray(rows) ? rows : rows.rows;
   return list.map((r: any) => ({
     workerId: r.worker_id, onboardingId: r.onboarding_id, firstName: r.first_name, lastName: r.last_name, email: r.email,
-    employeeNumber: r.employee_number, status: r.status, createdAt: new Date(r.created_at).toISOString(), steps: r.steps,
+    employeeNumber: r.employee_number, status: r.status, createdAt: new Date(r.created_at).toISOString(), steps: r.steps, emailVerified: !!r.email_verified,
   }));
 }
