@@ -15,6 +15,10 @@
  * workflow applies it after a verified backup. Until 0054 is recorded in the
  * ledger, runs are not recorded and the platform read reports migrationApplied=false.
  *
+ * The table is deliberately not mapped in shared/schema.ts: the deploy's schema
+ * drift gate refuses a mapped table that is missing, and this one exists only
+ * after the migration workflow has run.
+ *
  * Recording never throws: a broken health table must not stop the job itself.
  * `nextJobHealth` and `jobHealthView` are pure so they can be tested directly.
  */
