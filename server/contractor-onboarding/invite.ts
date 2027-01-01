@@ -181,22 +181,24 @@ export async function sendSetupInvite(args: {
 /**
  * Called INSIDE the invite-accept transaction. If the accepted invite is a
  * contractor invite for a contractor_hub_v2 onboarding, complete the
- * account_setup step and move onboarding to 'in_progress'. Idempotent.
+ * account_setup step and move onboarding to 'in_progress'. Idempotent; true only
+ * when this call completed the step (the caller then sends outstanding documents).
  */
-export async function completeAccountSetupStep(tx: Exec, args: { companyId: string | null; workerId: string | null; userId: string }) {
-  if (!args.companyId || !args.workerId) return;
+export async function completeAccountSetupStep(tx: Exec, args: { companyId: string | null; workerId: string | null; userId: string }): Promise<boolean> {
+  if (!args.companyId || !args.workerId) return false;
   const row = firstRow<any>(await tx.execute(sql`
     SELECT id, company_id, worker_id FROM worker_onboarding
      WHERE company_id = ${args.companyId} AND worker_id = ${args.workerId} AND package_key = ${CONTRACTOR_ONBOARDING_PACKAGE}
      ORDER BY created_at DESC LIMIT 1 FOR UPDATE`));
-  if (!row) return;
+  if (!row) return false;
   const changed = await tx.execute(sql`
     UPDATE onboarding_steps SET status = 'completed', completed_at = NOW(), updated_at = NOW()
      WHERE onboarding_id = ${row.id} AND step_key = 'account_setup' AND status <> 'completed' RETURNING id`);
   const n = Array.isArray(changed) ? changed.length : changed?.rows?.length ?? 0;
-  if (!n) return;
+  if (!n) return false;
   await tx.execute(sql`
     UPDATE worker_onboarding SET status = 'in_progress', started_at = COALESCE(started_at, NOW()), current_step_key = 'contractor_agreement', updated_at = NOW()
      WHERE id = ${row.id}`);
   await audit(tx, row, args.userId, "worker", "account_setup_completed", { userId: args.userId });
+  return true;
 }

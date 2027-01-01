@@ -92,9 +92,10 @@ async function main() {
 
   try {
     for (const k of ["A", "B", "P"]) await mkCompany(k);
+    const YY = String(new Date().getUTCFullYear() % 100).padStart(2, "0"); // numbers are <year><sequence>
     // Company A already has 2611 in use → next allocation must be 2612.
     await pool.query(`INSERT INTO workers (company_id, first_name, last_name, worker_type, status, is_active, employee_number, email)
-                      VALUES ($1,'ZZ','Existing','employee','active',true,'2611',$2)`, [co.A, `existing-${sfx}@example.test`]);
+                      VALUES ($1,'ZZ','Existing','employee','active',true,$3,$2)`, [co.A, `existing-${sfx}@example.test`, `${YY}11`]);
     await mkUser("adminA", "admin", co.A); await mkUser("adminB", "admin", co.B);
     await mkUser("mgrA", "manager", co.A); await mkUser("empA", "employee", co.A);
     await mkUser("platform", "platform_super_admin", null);
@@ -140,23 +141,24 @@ async function main() {
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "  Pat ", lastName: "Doe", email, employeeNumber: "9999", status: "active", isActive: true, workerType: "employee" });
     check("admin A creates → 201", r.status === 201, r);
     const created = r.body;
-    check("next company-scoped number after 2611 → 2612", created?.employeeNumber === "2612", created);
-    check("response carries only ids, number and status", created && Object.keys(created).sort().join(",") === "employeeNumber,ok,onboardingId,status,workerId", created && Object.keys(created));
+    check("next company-scoped number after 2611 → 2612", created?.employeeNumber === `${YY}12`, created);
+    check("response carries only ids, number, status and delivery outcomes", created && Object.keys(created).sort().join(",") === "delivery,employeeNumber,ok,onboardingId,status,workerId", created && Object.keys(created));
     const w = (await pool.query(`SELECT * FROM workers WHERE id=$1`, [created.workerId])).rows[0];
     check("worker is in the ADMIN's company", w?.company_id === co.A, w?.company_id);
-    check("client-supplied employeeNumber / status / isActive / workerType ignored", w?.employee_number === "2612" && w?.status === "inactive_temporary");
+    check("client-supplied employeeNumber / status / isActive / workerType ignored", w?.employee_number === `${YY}12` && w?.status === "inactive_temporary");
     check("fail closed: inactive invoiced contractor until verified", w?.is_active === false && w?.worker_type === "contractor" && w?.contractor_type === "invoice");
     check("names trimmed, email lower-cased", w?.first_name === "Pat" && w?.email === email.toLowerCase());
     const onb = (await pool.query(`SELECT * FROM worker_onboarding WHERE id=$1`, [created.onboardingId])).rows[0];
-    check("onboarding row: same company + worker, package contractor_hub_v2, invite_pending", onb?.company_id === co.A && onb?.worker_id === created.workerId && onb?.package_key === "contractor_hub_v2" && onb?.status === "invite_pending");
+    check("onboarding row: same company + worker, package contractor_hub_v2; no mail server → invite_failed, worker kept", onb?.company_id === co.A && onb?.worker_id === created.workerId && onb?.package_key === "contractor_hub_v2" && onb?.status === "invite_failed");
     const steps = (await pool.query(`SELECT step_key, status, required, company_id FROM onboarding_steps WHERE onboarding_id=$1 ORDER BY sequence`, [created.onboardingId])).rows;
     check("checklist: 6 required steps, all not_started, all company A", steps.map((s: any) => s.step_key).join(",") === "account_setup,contractor_agreement,government_id,emergency_contact,w9,admin_review" && steps.every((s: any) => s.status === "not_started" && s.required && s.company_id === co.A), steps);
     const audit = (await pool.query(`SELECT * FROM onboarding_audit_log WHERE onboarding_id=$1`, [created.onboardingId])).rows;
     const auditText = JSON.stringify(audit);
-    check("one audit event 'contractor_created'", audit.length === 1 && audit[0].event_type === "contractor_created");
+    check("one 'contractor_created' event, and each unsent item is recorded", audit.filter((a: any) => a.event_type === "contractor_created").length === 1
+      && audit.some((a: any) => a.event_type === "setup_invite_failed") && audit.filter((a: any) => a.event_type === "esign_not_sent").length === 2, audit.map((a: any) => a.event_type));
     check("audit carries no name or email", !/pat|doe|example\.test/i.test(auditText), auditText.slice(0, 200));
     const notif = (await pool.query(`SELECT (SELECT count(*) FROM notifications WHERE company_id=$1)::int + (SELECT count(*) FROM sms_messages WHERE company_id=$1)::int AS n`, [co.A]).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n;
-    check("nothing emailed, notified or texted (PR 1 sends nothing)", notif === 0, notif);
+    check("nothing emailed, notified or texted (no mail server here)", notif === 0, notif);
 
     console.log("\n— duplicates —");
     r = await adminA.req("POST", "/api/contractor-onboarding", { firstName: "Other", lastName: "Name", email: email.toUpperCase() });
@@ -166,7 +168,7 @@ async function main() {
     check("email already used by an existing employee in the company → 409", r.status === 409, r.status);
     r = await adminB.req("POST", "/api/contractor-onboarding", { firstName: "Pat", lastName: "Doe", email });
     check("same email in ANOTHER company → 201 (independent record)", r.status === 201, r);
-    check("…company B starts its own series (2601) — same number space reused across companies is allowed", r.body?.employeeNumber === "2601", r.body);
+    check("…company B starts its own series (2601) — same number space reused across companies is allowed", r.body?.employeeNumber === `${YY}01`, r.body);
     check("…and the response does not reveal company A's record", r.body?.workerId !== created.workerId && !JSON.stringify(r.body).includes(co.A));
 
     console.log("\n— concurrency —");
@@ -174,7 +176,7 @@ async function main() {
       adminA.req("POST", "/api/contractor-onboarding", { firstName: "ZZ", lastName: `Conc${i}`, email: `conc${i}-${sfx}@example.test` })));
     const nums = conc.map((x) => x.body?.employeeNumber).filter(Boolean).sort();
     check("10 concurrent creates (distinct emails) → all 201", conc.every((x) => x.status === 201), conc.map((x) => x.status));
-    check("…10 distinct consecutive numbers 2613–2622", nums.join(",") === Array.from({ length: 10 }, (_, i) => String(2613 + i)).join(","), nums);
+    check("…10 distinct consecutive numbers 2613–2622", nums.join(",") === Array.from({ length: 10 }, (_, i) => `${YY}${13 + i}`).join(","), nums);
     const same = await Promise.all(Array.from({ length: 8 }, () =>
       adminA.req("POST", "/api/contractor-onboarding", { firstName: "ZZ", lastName: "Race", email: `race-${sfx}@example.test` })));
     const sameStatuses = same.map((x) => x.status).sort();
@@ -189,7 +191,7 @@ async function main() {
     check("admin A lists 12 rows (1 + 10 + 1), all company A", r.status === 200 && r.body.length === 12 && !r.text.includes(co.B), r.body?.length);
     check("…each row carries its 6-step checklist", r.body.every((x: any) => x.steps.length === 6));
     r = await adminB.req("GET", "/api/contractor-onboarding");
-    check("admin B lists only B's single row", r.status === 200 && r.body.length === 1 && r.body[0].employeeNumber === "2601", r.body?.length);
+    check("admin B lists only B's single row", r.status === 200 && r.body.length === 1 && r.body[0].employeeNumber === `${YY}01`, r.body?.length);
     r = await mgrA.req("GET", "/api/contractor-onboarding");
     check("manager A can view A's checklist", r.status === 200 && r.body.length === 12);
     r = await empA.req("GET", "/api/contractor-onboarding");

@@ -289,6 +289,11 @@ export async function createDocumensoDocument({
   const distributed = await apiJson<any>("POST", "/envelope/distribute", {
     envelopeId: documentId,
     meta: payload.meta,
+  }).catch(async (error) => {
+    // The caller records this as not sent and may retry with a new document. Withdraw this one, in case
+    // it did go out and only the answer was lost, so a signer never has two live requests.
+    await voidDocumensoDocument(documentId).catch((e: any) => console.warn(`[Documenso] could not withdraw undelivered envelope ${documentId}:`, e?.message || e));
+    throw error;
   });
 
   return {
@@ -460,6 +465,8 @@ export interface TemplateDocumentRequest {
    */
   /** `label` is ours (for matching); it is NOT sent, so the signer still sees the template's own label. */
   prefillFields?: Array<{ id: string; type: string; value: string; label?: string }>;
+  /** Where Documenso sends each signer after signing. */
+  returnUrl?: string;
 }
 export interface TemplateDocumentResult {
   documentId: string;
@@ -481,6 +488,7 @@ export async function createDocumentFromDocumensoTemplate(req: TemplateDocumentR
       ? { prefillFields: req.prefillFields.map((f) => ({ id: asApiId(f.id), type: f.type, value: f.value })) }
       : {}),
     distributeDocument: req.distribute,
+    ...(req.returnUrl ? { override: { redirectUrl: req.returnUrl } } : {}),
   });
   // /template/use answers with the legacy numeric `id` AND the `envelopeId`; every later
   // lookup (status, signing link, signed PDF) is GET /envelope/{envelopeId}, so keep that.

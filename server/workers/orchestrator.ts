@@ -207,6 +207,16 @@ async function jobPaypalSeatSync(): Promise<void> {
 }
 
 /**
+ * Trial-ending reminder emails (7, 3 and 1 days left), once per company and
+ * stage. Scheduled only when TRIAL_REMINDER_EMAILS_ENABLED=true.
+ */
+async function jobTrialReminders(): Promise<void> {
+  const { runTrialReminders } = await import("../trial-reminders.js");
+  const t = await runTrialReminders();
+  if (t.sent || t.failed) console.log(`[Orchestrator][TrialReminders] sent=${t.sent} failed=${t.failed} skipped=${t.skipped}`);
+}
+
+/**
  * Contractor job board maintenance (migration 0029). Idempotent and row-scoped:
  * closes fixed-term recurring postings past their end date, links awarded bids
  * to the contract their proposal became, and sends one deadline reminder per
@@ -214,8 +224,8 @@ async function jobPaypalSeatSync(): Promise<void> {
  */
 async function jobContractorJobBoardMaintenance(): Promise<void> {
   const r = await runJobBoardMaintenance((db as any).$client);
-  if (r.expired || r.contractsLinked || r.deadlineReminders) {
-    console.log(`[Orchestrator][ContractorJobBoard] closed=${r.expired} contractsLinked=${r.contractsLinked} reminders=${r.deadlineReminders}`);
+  if (r.expired || r.contractsLinked || r.awardsRecovered || r.deadlineReminders) {
+    console.log(`[Orchestrator][ContractorJobBoard] closed=${r.expired} contractsLinked=${r.contractsLinked} awardsRecovered=${r.awardsRecovered} reminders=${r.deadlineReminders}`);
   }
 }
 
@@ -356,6 +366,9 @@ export function startWorkerOrchestrator(): void {
   }
   if (process.env.PAYPAL_SEAT_SYNC_ENABLED === "true") {
     scheduleJob("PaypalSeatSync", jobPaypalSeatSync, 6 * HOUR_MS, 45_000);
+  }
+  if (process.env.TRIAL_REMINDER_EMAILS_ENABLED === "true") {
+    scheduleJob("TrialReminders", jobTrialReminders, HOUR_MS, 50_000);
   }
   // Contractor welcome email outbox (migration 0045). Off unless explicitly enabled,
   // so no environment sends real email by accident.
