@@ -210,6 +210,9 @@ async function main() {
     r = await accept(adminB); check("an account of another organization cannot accept", r.status === 409 && r.body?.code === "other_organization", r.body);
     r = await accept(notAdmin); check("a contractor account cannot accept", r.status === 403 && r.body?.code === "not_administrator", r.body);
     r = await accept(owner, tok, "wrong"); check("accepting needs the recipient's password", r.status === 403, r.status);
+    await pool.query(`UPDATE users SET email=$1 WHERE username=$2`, [ownerMail.toUpperCase(), `zz_auto_mgr_${sfx}`]);
+    r = await accept(owner); check("an address another account already uses is refused", r.status === 409 && r.body?.code === "email_in_use", r.body);
+    await pool.query(`UPDATE users SET email=NULL WHERE username=$1`, [`zz_auto_mgr_${sfx}`]);
     const two = await Promise.all([accept(owner), accept(owner)]);
     check("accepted exactly once under a double click", two.filter((x) => x.status === 200).length === 1, two.map((x) => x.status));
     const g = (await pool.query(`SELECT company_id, role, is_active FROM company_user_access WHERE user_id=$1 AND role='tenant_owner'`, [ownerId])).rows;

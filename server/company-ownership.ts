@@ -12,8 +12,7 @@
  *            grant for that one company, and the address is verified on their
  *            account. Someone without one creates it (identity-db.ts).
  *
- * Platform accounts can never accept, so the platform cannot make itself an
- * owner. An account in another tenant cannot accept either. An offer made by
+ * Platform accounts can never accept. An account in another tenant cannot accept either. An offer made by
  * the platform dies as soon as the company has an owner. Every step is written
  * to authorization_audit_log (ids only; no addresses). Ownership of one
  * company never extends to another.
@@ -128,6 +127,8 @@ export async function acceptOwnership(args: { userId: string; rawToken: unknown 
     if (!sameTenant?.ok) return fail(409, "other_organization", "This account belongs to another organization. Sign out and create an account for this company from the link.");
     const current = String(u.email ?? "").trim().toLowerCase();
     if (current && current !== invite.email) return fail(409, "different_email", "This link was sent to a different address than the one on your account. Ask for it to be sent to your account's address.");
+    const taken = firstRow(await tx.execute(sql`SELECT id FROM users WHERE LOWER(email) = ${invite.email} AND id <> ${u.id} LIMIT 1`));
+    if (taken) return fail(409, "email_in_use", "Another account already uses this address. Sign in with that account, or ask for the link to be sent to a different address.");
     await tx.execute(sql`UPDATE users SET email = ${invite.email}, email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ${u.id}`);
     await tx.execute(sql`
       INSERT INTO company_user_access (user_id, company_id, role, is_active, granted_by_user_id)

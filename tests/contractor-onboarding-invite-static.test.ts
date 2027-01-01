@@ -16,7 +16,8 @@ const accept = at('app.post("/api/account-invites/accept",');
 
 check("send route: requireAuth + requireRole(\"admin\") + CSRF + demo-write block", /requireAuth, requireRole\("admin"\), requireCsrfToken, blockDemoWrites/.test(send));
 check("send route: company from the onboarding record, authorized for the session user (manage)", /resolveOnboardingRecordCompany\(actingUser, String\(req\.params\.id\), "manage"\)/.test(send) && !/req\.body/.test(send));
-check("send route: production base URL only from APP_BASE_URL (never the Host header)", /process\.env\.NODE_ENV === "production" \? null : getAppBaseUrl\(req\)/.test(send));
+check("send route: production base URL only from APP_BASE_URL (never the Host header)", /onboardingBaseUrl\(req\)/.test(send)
+  && /function onboardingBaseUrl[\s\S]{0,200}process\.env\.NODE_ENV === "production" \? null : getAppBaseUrl\(req\)/.test(routes));
 check("send route: unknown company/record → 404 (non-revealing)", /status\(404\)/.test(send));
 check("service: row lock + sending claim inside one transaction", /db\.transaction[\s\S]*FROM worker_onboarding o[\s\S]{0,200}FOR UPDATE`[\s\S]*status = 'invite_sending'/.test(svc));
 // The state read must be a separate statement AFTER the lock: a subquery inside a
