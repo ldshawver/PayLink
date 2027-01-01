@@ -233,6 +233,16 @@ async function main() {
     check("W-9 template saved", r.status === 200, r.body);
     r = await ready(owner); check("every readiness item is ready", r.body?.ready === true, r.body?.items?.filter((i: any) => !i.ready));
 
+    {
+      process.env.CONTRACTOR_ONBOARDING_ESIGN_ENABLED = "false";
+      const off = await startTestServer(url).finally(() => { process.env.CONTRACTOR_ONBOARDING_ESIGN_ENABLED = "true"; });
+      try {
+        const d = new Device(off.baseUrl); await d.req("POST", "/api/auth/login", { username: `zz_auto_owner_${sfx}`, password: pw });
+        r = await ready(d); const open = (r.body?.items ?? []).filter((i: any) => !i.ready).map((i: any) => i.key).join();
+        check("templates can be confirmed before the e-signature switch is on; only the switch is left", open === "esign_integration,contractor_onboarding" && r.body?.ready === false, open);
+      } finally { await off.stop(); }
+    }
+
     console.log("\n— one action onboards a contractor —");
     const add = (email: string) => owner.req("POST", "/api/contractor-onboarding", { companyId: A, firstName: "Ann", lastName: "Auto", email });
     const e1 = `ann-${sfx}@example.test`;
