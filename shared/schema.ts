@@ -70,6 +70,10 @@ export const companies = pgTable("companies", {
   paypalPlanId: text("paypal_plan_id"),
   paypalQuantity: integer("paypal_quantity"),
   paypalNextBillingAt: timestamp("paypal_next_billing_at"),
+  // paypal_pending_quantity, paypal_revision_approve_url and paypal_seat_synced_at
+  // (migration 0052) are deliberately not mapped here: they exist only after the
+  // migration workflow applies 0052, and server/paypal-seat-sync.ts reads them with
+  // raw SQL behind paypalSeatSyncReady(), so every other companies query keeps working.
   createdAt: timestamp("created_at").defaultNow(),
 });
 

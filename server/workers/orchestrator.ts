@@ -196,6 +196,17 @@ async function jobTrialGraceSweep(): Promise<void> {
 }
 
 /**
+ * PayPal seat sync: revise each live PayPal subscription's quantity to match
+ * the active employee count. Charges nothing itself; PayPal bills on its own
+ * cycle. Scheduled only when PAYPAL_SEAT_SYNC_ENABLED=true.
+ */
+async function jobPaypalSeatSync(): Promise<void> {
+  const { runPaypalSeatSync } = await import("../paypal-seat-sync.js");
+  const t = await runPaypalSeatSync();
+  console.log(`[Orchestrator][PaypalSeatSync] revised=${t.revised} approvalRequired=${t.approval_required} failed=${t.failed} skipped=${t.skipped}`);
+}
+
+/**
  * Trial-ending reminder emails (7, 3 and 1 days left), once per company and
  * stage. Scheduled only when TRIAL_REMINDER_EMAILS_ENABLED=true.
  */
@@ -352,6 +363,9 @@ export function startWorkerOrchestrator(): void {
   scheduleJob("ContractorJobBoard",          jobContractorJobBoardMaintenance, 15 * MIN_MS, 30_000);
   if (process.env.TRIAL_GRACE_SWEEP_ENABLED === "true") {
     scheduleJob("TrialGraceSweep", jobTrialGraceSweep, HOUR_MS, 40_000);
+  }
+  if (process.env.PAYPAL_SEAT_SYNC_ENABLED === "true") {
+    scheduleJob("PaypalSeatSync", jobPaypalSeatSync, 6 * HOUR_MS, 45_000);
   }
   if (process.env.TRIAL_REMINDER_EMAILS_ENABLED === "true") {
     scheduleJob("TrialReminders", jobTrialReminders, HOUR_MS, 50_000);

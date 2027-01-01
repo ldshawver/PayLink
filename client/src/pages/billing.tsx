@@ -162,6 +162,17 @@ export default function BillingPage() {
                   {" "}· ${billingData.paypal.monthlyTotal}/mo
                   {billingData.paypal.sandbox ? " (PayPal sandbox)" : ""}
                 </p>
+                {billingData.paypal.revisionApproveUrl && (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" data-testid="banner-paypal-revision">
+                    <p className="mb-2">
+                      Your active employee count changed, so your monthly total is now ${billingData.paypal.pendingQuantity}/mo.
+                      PayPal asks you to approve the new amount.
+                    </p>
+                    <Button asChild size="sm" data-testid="button-approve-paypal-revision">
+                      <a href={billingData.paypal.revisionApproveUrl} target="_blank" rel="noopener noreferrer">Approve in PayPal</a>
+                    </Button>
+                  </div>
+                )}
                 <Button type="button" variant="outline" onClick={cancelPaypal} data-testid="button-cancel-paypal">
                   Cancel PayPal subscription
                 </Button>
