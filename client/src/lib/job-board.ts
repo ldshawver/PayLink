@@ -129,6 +129,8 @@ export interface JobBid {
   awardedAt?: string | null;
   convertedProposalId?: string | null;
   convertedContractId?: string | null;
+  /** Stage and next action once approved (proposal lists only). */
+  workflow?: import("@/components/contractor-hub/workflow-note").Workflow;
   updatedAt?: string | null;
   jobTitle?: string;
   jobStatus?: PostStatus;

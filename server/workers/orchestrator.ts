@@ -203,8 +203,8 @@ async function jobTrialGraceSweep(): Promise<void> {
  */
 async function jobContractorJobBoardMaintenance(): Promise<void> {
   const r = await runJobBoardMaintenance((db as any).$client);
-  if (r.expired || r.contractsLinked || r.deadlineReminders) {
-    console.log(`[Orchestrator][ContractorJobBoard] closed=${r.expired} contractsLinked=${r.contractsLinked} reminders=${r.deadlineReminders}`);
+  if (r.expired || r.contractsLinked || r.awardsRecovered || r.deadlineReminders) {
+    console.log(`[Orchestrator][ContractorJobBoard] closed=${r.expired} contractsLinked=${r.contractsLinked} awardsRecovered=${r.awardsRecovered} reminders=${r.deadlineReminders}`);
   }
 }
 

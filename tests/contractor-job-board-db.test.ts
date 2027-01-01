@@ -337,7 +337,9 @@ async function main() {
     const winWorker = win.bid.id === bidA1.id ? ids.cA1 : ids.cA2;
     ok("proposal keeps company, contractor, posting + bid linkage", prop.company_id === ids.coA && prop.contractor_id === winWorker && prop.job_post_id === oneTime.id && prop.job_bid_id === win.bid.id);
     ok("proposal.job_id is the posting's cost job (not the posting id)", prop.job_id === ids.jobA);
-    ok("proposal starts as a contractor-review draft", prop.status === "draft");
+    ok("awarding approves the proposal (it does not go back to the contractor)", prop.status === "approved" && !!prop.reviewed_at && !!prop.reviewed_by_user_id);
+    const made = (await pool.query(`SELECT * FROM contractor_contracts WHERE proposal_id = $1`, [prop.id])).rows;
+    ok("awarding creates exactly one draft contract, linked to the proposal and the bid", made.length === 1 && made[0].status === "draft" && prop.converted_to_contract_id === made[0].id && win.contractId === made[0].id && win.bid.status === "converted_to_contract");
     ok("proposal amount copied from the awarded terms", win.bid.id === bidA1.id ? prop.amount === "3900.00" : prop.amount === "4400.00");
     ok("proposal created event recorded", (await pool.query(`SELECT 1 FROM proposal_approval_events WHERE proposal_id = $1 AND event_type = 'created'`, [prop.id])).rows.length === 1);
     let dup = false;
@@ -715,7 +717,8 @@ async function main() {
     await pool.query(`UPDATE job_posts SET status = 'published', published_at = now() WHERE id = $1`, [fixedTerm.id]);
     // A contract for the first recurring award's proposal.
     const recProp = recProps[0];
-    await pool.query(`INSERT INTO contractor_contracts (company_id, contractor_id, proposal_id, title) VALUES ($1,$2,$3,'ZZ JB contract')`, [ids.coA, recProp.contractor_id, recProp.id]);
+    // (an older award, whose contract was created later by hand)
+    await pool.query(`UPDATE contractor_job_bids SET status = 'converted_to_proposal', converted_contract_id = NULL WHERE converted_proposal_id = $1`, [recProp.id]);
     // A draft bid on a posting closing within 24h.
     r = await svc.createPost(deps, ADMIN_A, ids.coA, { ...C, scheduleType: "one_time", title: "Closing soon", summary: "s", applicationDeadline: new Date(Date.now() + 6 * 3600e3).toISOString() });
     const soon = r.body; postIds.push(soon.id);

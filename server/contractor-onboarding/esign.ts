@@ -483,6 +483,7 @@ async function sendOnboardingSignature(args: {
         : [contractor],
       distribute: true,
       ...(prefillFields.length ? { prefillFields } : {}),
+      ...(process.env.APP_BASE_URL ? { returnUrl: `${process.env.APP_BASE_URL.replace(/\/+$/, "")}/sign/onboarding-complete` } : {}),
     });
   } catch (e: any) {
     // Status code only — the error body may echo the signer's details.

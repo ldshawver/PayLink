@@ -20,6 +20,7 @@
  * Dependencies are injected (pool, tenant gate, tenant lookup) so the DB test
  * suite drives the real SQL against a disposable database.
  */
+import { ensureContractForProposal } from "../contractor-marketplace/contract-phase";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -1103,7 +1104,10 @@ export function reviewBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: strin
 }
 
 /**
- * Award a bid exactly once and convert it into an existing-workflow proposal.
+ * Award a bid exactly once: the administrator's approval of the submitted terms.
+ * One transaction creates the approved proposal and its draft contract in the
+ * existing workflow, so an awarded bid never goes back to the contractor and
+ * never waits without a contract. Sending for signature follows in the route.
  * Retries with the same Idempotency-Key return the original result; the
  * posting row lock serializes concurrent awards against award capacity, and
  * uq_contractor_proposals_job_bid_id backs "one proposal per bid" in the DB.
@@ -1159,14 +1163,14 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
         `INSERT INTO contractor_proposals (
             company_id, contractor_id, proposal_number, title, description, scope_of_work, assumptions, exclusions,
             schedule_notes, issue_date, subtotal, amount, currency, payment_terms, job_id, estimated_hours,
-            status, notes, job_post_id, job_bid_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,'draft',$16,$17,$18)
+            status, submitted_at, reviewed_at, reviewed_by_user_id, notes, job_post_id, job_bid_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,'approved',$19,now(),$20,$16,$17,$18)
          RETURNING id, proposal_number`,
         [post.company_id, bid.contractor_id, proposalNumber, post.title, post.summary,
           bid.scope_and_deliverables || post.scope_of_work, bid.assumptions, bid.exclusions, scheduleNotes,
           isoDate(deps.now?.() ?? new Date()), amount, post.currency || "USD", post.payment_terms, post.cost_job_id,
           bid.estimated_hours, `Generated from job board award (posting ${post.id}, bid revision ${bid.revision_number}).`,
-          post.id, bid.id],
+          post.id, bid.id, bid.submitted_at, actor.userId],
       );
       const proposalId = prop.rows[0].id as string;
       // Carry the agreed pricing model onto the proposal (migration 0049; absent → legacy amount-only proposal).
@@ -1178,14 +1182,19 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
       }
       await c.query(
         `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes)
-         VALUES ($1, 'created', NULL, 'draft', $2, $3)`,
-        [proposalId, actor.userId, "Created from an awarded job-board bid"]);
+         VALUES ($1, 'created', NULL, 'approved', $2, $3)`,
+        [proposalId, actor.userId, `Approved by awarding job-board bid revision ${bid.revision_number}`]);
+      const { contract } = await ensureContractForProposal(c, proposalId, { actorUserId: actor.userId });
+      await c.query(
+        `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes)
+         VALUES ($1, 'contract_created', 'approved', 'approved', $2, $3)`,
+        [proposalId, actor.userId, `Contract ${contract.contract_number}`]);
 
       const updBid = await c.query(
-        `UPDATE contractor_job_bids SET status = 'converted_to_proposal', awarded_at = now(), awarded_by_user_id = $2,
+        `UPDATE contractor_job_bids SET status = 'converted_to_contract', converted_contract_id = $5, awarded_at = now(), awarded_by_user_id = $2,
             reviewed_at = now(), reviewed_by_user_id = $2, award_idempotency_key = $3, converted_proposal_id = $4, updated_at = now()
           WHERE id = $1 RETURNING *`,
-        [bid.id, actor.userId, key, proposalId]);
+        [bid.id, actor.userId, key, proposalId, contract.id]);
       const close = (cap as any).closeAfter as boolean;
       const updPost = await c.query(
         `UPDATE job_posts SET filled_count = filled_count + 1,
@@ -1198,6 +1207,7 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
 
       await event(c, { post, bidId: bid.id, type: "bid_awarded", oldStatus: bid.status, newStatus: "awarded", actorUserId: actor.userId, details: { filledCount: updPost.rows[0].filled_count, workerClassification: post.worker_classification } });
       await event(c, { post, bidId: bid.id, type: "bid_converted_to_proposal", oldStatus: "awarded", newStatus: "converted_to_proposal", actorUserId: actor.userId, details: { proposalId, proposalNumber: prop.rows[0].proposal_number } });
+      await event(c, { post, bidId: bid.id, type: "bid_converted_to_contract", oldStatus: "converted_to_proposal", newStatus: "converted_to_contract", actorUserId: actor.userId, details: { contractId: contract.id } });
       if (close) await event(c, { post, type: "post_closed", oldStatus: post.status, newStatus: "closed", actorUserId: actor.userId, details: { reason: "award_capacity_reached" } });
       return { replayed: false, post: updPost.rows[0], bid: updBid.rows[0], closed: close };
     });
@@ -1205,8 +1215,8 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
     if (!out.replayed) {
       await notifyWorkers(deps.pool, [out.bid.contractor_id], {
         companyId: out.post.company_id, type: "job_bid_awarded", title: `You were awarded: ${out.post.title}`,
-        body: "Review the generated proposal in Contractor Hub to continue.", entityType: "contractor_proposal",
-        entityId: out.bid.converted_proposal_id, actionUrl: "/app/contractor-hub?section=proposals",
+        body: "Your proposal is approved. The company is preparing your contract; you will be asked to sign it.", entityType: "contract",
+        entityId: out.bid.converted_contract_id, actionUrl: `/app/contractor-hub?section=contracts&id=${out.bid.converted_contract_id}`,
       });
       if (out.closed) {
         const others = (await activeBidderIds(deps.pool, out.post.id)).filter((id) => id !== out.bid.contractor_id);
@@ -1218,7 +1228,7 @@ export function awardBid(deps: JobBoardDeps, actor: JobBoardActor, bidId: string
     }
     return {
       status: out.replayed ? 200 : 201,
-      body: { replayed: out.replayed, bid: projectBidForAdmin(out.bid), proposalId: out.bid.converted_proposal_id, post: projectPostForAdmin(out.post) },
+      body: { replayed: out.replayed, bid: projectBidForAdmin(out.bid), proposalId: out.bid.converted_proposal_id, contractId: out.bid.converted_contract_id as string | null, post: projectPostForAdmin(out.post) },
     };
   });
 }
@@ -1469,6 +1479,10 @@ export function listBidAttachments(deps: JobBoardDeps, actor: JobBoardActor, bid
   });
 }
 
+/** `p` is exactly as the award left it: both timestamps are the insert's, and only 'created' was logged. */
+const UNTOUCHED_AWARD_DRAFT = `p.status = 'draft' AND p.updated_at = p.created_at AND p.deleted_at IS NULL AND p.is_archived IS NOT TRUE
+  AND NOT EXISTS (SELECT 1 FROM proposal_approval_events e WHERE e.proposal_id = p.id AND e.event_type <> 'created')`;
+
 /** Authorize an attachment download; returns the absolute path + headers. Never via /uploads. */
 export function authorizeAttachmentDownload(deps: JobBoardDeps, actor: JobBoardActor, attachmentId: string) {
   return run(async () => {
@@ -1578,10 +1592,10 @@ export function workerSummary(deps: JobBoardDeps, actor: JobBoardActor) {
 }
 
 // ── Background maintenance (idempotent; every row keeps its own tenant/company) ──
-export async function runJobBoardMaintenance(pool: Pool, now: Date = new Date()): Promise<{ expired: number; contractsLinked: number; deadlineReminders: number }> {
-  if (!(await jobBoardSchemaReady(pool))) return { expired: 0, contractsLinked: 0, deadlineReminders: 0 };
+export async function runJobBoardMaintenance(pool: Pool, now: Date = new Date()): Promise<{ expired: number; contractsLinked: number; awardsRecovered: number; deadlineReminders: number }> {
+  if (!(await jobBoardSchemaReady(pool))) return { expired: 0, contractsLinked: 0, awardsRecovered: 0, deadlineReminders: 0 };
   const today = isoDate(now);
-  let expired = 0, contractsLinked = 0, deadlineReminders = 0;
+  let expired = 0, awardsRecovered = 0, contractsLinked = 0, deadlineReminders = 0;
 
   // 1. Fixed-term recurring postings whose end date has passed → closed.
   const toClose = await pool.query(
@@ -1605,7 +1619,38 @@ export async function runJobBoardMaintenance(pool: Pool, now: Date = new Date())
     }
   }
 
-  // 2. Proposals that became contracts → bid converted_to_contract (once).
+  // 2a. Awards made before an award approved the proposal: the administrator accepted the terms, but the
+  // proposal was left as an untouched draft with the contractor. Finish that approval from the same
+  // record. A proposal anyone has edited, sent or archived since is left for a person.
+  const stranded = await pool.query(
+    `SELECT b.id AS bid_id, p.id AS proposal_id FROM contractor_job_bids b
+       JOIN contractor_proposals p ON p.id = b.converted_proposal_id AND p.job_bid_id = b.id AND p.company_id = b.company_id AND p.contractor_id = b.contractor_id
+       JOIN workers w ON w.id = p.contractor_id AND w.status = 'active'
+      WHERE b.status = 'converted_to_proposal' AND b.awarded_by_user_id IS NOT NULL AND ${UNTOUCHED_AWARD_DRAFT} LIMIT 100`);
+  for (const row of stranded.rows) {
+    const done = await tx(pool, async (c) => {
+      const bid = (await c.query(`SELECT * FROM contractor_job_bids WHERE id = $1 AND status = 'converted_to_proposal' FOR UPDATE SKIP LOCKED`, [row.bid_id])).rows[0];
+      if (!bid) return null;
+      const p = (await c.query(
+        `UPDATE contractor_proposals p SET status = 'approved', submitted_at = $2, reviewed_at = $3, reviewed_by_user_id = $4, updated_at = now()
+          WHERE p.id = $1 AND ${UNTOUCHED_AWARD_DRAFT} RETURNING p.*`, [row.proposal_id, bid.submitted_at, bid.awarded_at, bid.awarded_by_user_id])).rows[0];
+      if (!p) return null;
+      const { contract } = await ensureContractForProposal(c, p.id, { actorUserId: bid.awarded_by_user_id, numberPrefix: "CON-RPR" });
+      await c.query(
+        `INSERT INTO proposal_approval_events (proposal_id, event_type, old_status, new_status, actor_user_id, notes) VALUES ($1, 'contract_repaired', 'draft', 'approved', $2, $3)`,
+        [p.id, bid.awarded_by_user_id, `Completed the approval made when the proposal was accepted on the job board; created contract ${contract.contract_number}`]);
+      return { p, contract };
+    }).catch((e) => { console.error(`[job-board] award recovery failed for bid ${row.bid_id}:`, (e as Error)?.message); return null; });
+    if (!done) continue;
+    awardsRecovered++;
+    await notifyCompanyAdmins(pool, {
+      companyId: done.p.company_id, type: "proposal_converted_contract", title: `Contract ready: ${done.contract.title}`,
+      body: "An approved proposal now has its contract. Send it for signature.", entityType: "contract", entityId: done.contract.id,
+      actionUrl: `/app/contractor-hub?section=contracts&id=${done.contract.id}`,
+    });
+  }
+
+  // 2b. Proposals that became contracts → bid converted_to_contract (once).
   const linked = await pool.query(
     `SELECT DISTINCT ON (b.id) b.id AS bid_id, cc.id AS contract_id
        FROM contractor_job_bids b
@@ -1640,5 +1685,5 @@ export async function runJobBoardMaintenance(pool: Pool, now: Date = new Date())
     });
     deadlineReminders++;
   }
-  return { expired, contractsLinked, deadlineReminders };
+  return { expired, contractsLinked, awardsRecovered, deadlineReminders };
 }
